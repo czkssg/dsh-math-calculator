@@ -17,20 +17,49 @@ for _stream in (sys.stdin, sys.stdout, sys.stderr):
     if hasattr(_stream, "reconfigure"):
         _stream.reconfigure(encoding="utf-8")
 
-CONTRACT = "1.0"
+CONTRACT = "1.1"
 
 SAFE_FUNCS = {
     "sin": None, "cos": None, "tan": None, "asin": None, "acos": None, "atan": None,
     "sinh": None, "cosh": None, "tanh": None, "exp": None, "log": None, "sqrt": None,
     "Abs": None, "floor": None, "ceiling": None, "factorial": None, "gamma": None,
+    "Derivative": None,
 }
 SAFE_CONSTS = {"pi": None, "E": None, "I": None}
 
+#: 能力表。params 里的 ? 表示可选；给 AI 看，也用于参数校验提示。
 CAPABILITIES = {
-    "integrate": {"domain": "calculus", "engine": "sympy", "tier": 2},
-    "differentiate": {"domain": "calculus", "engine": "sympy", "tier": 2},
-    "simplify": {"domain": "algebra", "engine": "sympy", "tier": 2},
-    "solve": {"domain": "equations", "engine": "sympy", "tier": 2},
+    "integrate": {"domain": "calculus", "engine": "sympy", "params": ["expr", "var?", "from?", "to?"],
+                  "desc": "符号积分；给 from/to 为定积分"},
+    "differentiate": {"domain": "calculus", "engine": "sympy", "params": ["expr", "var?", "order?"],
+                      "desc": "求导，order 为阶数"},
+    "simplify": {"domain": "algebra", "engine": "sympy", "params": ["expr"], "desc": "化简"},
+    "solve": {"domain": "equations", "engine": "sympy", "params": ["expr", "equation?", "var?"],
+              "desc": "解方程，返回全部解"},
+    "dsolve": {"domain": "equations", "engine": "sympy", "params": ["equation", "func?", "var?"],
+               "desc": "常微分方程解析解，例如 equation:\"y' + y = 0\""},
+    "series": {"domain": "calculus", "engine": "sympy", "params": ["expr", "var?", "at?", "order?"],
+               "desc": "泰勒/洛朗展开"},
+    "limit": {"domain": "calculus", "engine": "sympy", "params": ["expr", "var?", "to"],
+              "desc": "极限，to 可为 0 / oo / -oo"},
+    "linalg": {"domain": "linear_algebra", "engine": "numpy",
+               "params": ["op", "matrix"], "desc": "op=inv/det/eig/svd/norm/rank"},
+    "stats": {"domain": "statistics", "engine": "scipy",
+              "params": ["op", "data?", "dataY?", "x?", "ci?"],
+              "desc": "op=describe/ttest_1samp/ttest_ind/pearsonr/spearmanr/norm_cdf/norm_ppf"},
+    "optimize": {"domain": "optimization", "engine": "scipy",
+                 "params": ["expr", "vars", "initial?", "bounds?", "maximize?"],
+                 "desc": "无约束/有界最优化，vars 是变量名列表，bounds 形如 [[lo,hi],...]"},
+    "root_find": {"domain": "equations", "engine": "scipy",
+                  "params": ["expr", "var?", "bracket"],
+                  "desc": "区间求根（brentq），bracket 形如 [a,b]"},
+    "number_theory": {"domain": "number_theory", "engine": "sympy",
+                      "params": ["op", "n"], "desc": "op=factor/isprime/divisors/totient/nextprime"},
+    "fft": {"domain": "signal", "engine": "numpy", "params": ["data", "inverse?"],
+            "desc": "离散傅里叶变换；返回前 16 个非零分量"},
+    "ode_num": {"domain": "differential_equations", "engine": "scipy",
+                "params": ["system", "initial", "var?", "t0?", "t1?", "samples?"],
+                "desc": "数值 ODE（solve_ivp RK45），system 形如 {\"y\": \"-k*y\"}"},
 }
 
 
@@ -58,24 +87,27 @@ def check_safe(expr: str) -> None:
         if isinstance(node, ast.Name):
             if node.id in SAFE_FUNCS or node.id in SAFE_CONSTS:
                 continue
-            # 单字母符号放行；其它标识符一律拒绝，避免 __import__ 之类
             if not (len(node.id) == 1 and node.id.isalpha()):
                 raise RpcError("UNKNOWN_IDENTIFIER", "未知标识符：" + node.id, "符号用单字母，或使用白名单函数")
 
 
-def symbolize(expr: str):
+def symbolize(expr: str, extra: dict | None = None):
     import sympy as sp
 
+    # 撇号/等号切分后两侧常带空格；ast.parse 会把前导空格当缩进（IndentationError）。
+    expr = str(expr).strip()
     check_safe(expr)
     local_dict = {name: getattr(sp, name) for name in SAFE_FUNCS if hasattr(sp, name)}
     local_dict.update({"pi": sp.pi, "E": sp.E, "I": sp.I})
+    if extra:
+        local_dict.update(extra)
     try:
         return sp.sympify(expr, locals=local_dict, evaluate=True)
     except Exception as exc:  # noqa: BLE001
         raise RpcError("PARSE_ERROR", "无法解析表达式：" + str(exc), "检查函数名与括号")
 
 
-def result_value(value) -> dict:
+def result_value(value, precision="exact", engine="sympy", extra=None) -> dict:
     """统一 Result：value 是人类可读字符串，numeric 是有限数值（可为空）。"""
     import sympy as sp
 
@@ -87,46 +119,10 @@ def result_value(value) -> dict:
             numeric = approx
     except Exception:  # noqa: BLE001
         pass
-    return {"value": text, "numeric": numeric, "precision": "exact", "engine": "sympy"}
-
-
-def call(capability: str, args: dict) -> dict:
-    import sympy as sp
-
-    if capability not in CAPABILITIES:
-        raise RpcError("NO_CAPABILITY", "未知能力：" + capability, "可用：" + ", ".join(CAPABILITIES))
-
-    expr = args.get("expr")
-    if not isinstance(expr, str) or not expr.strip():
-        raise RpcError("PARSE_ERROR", "缺少 expr", "例如 {\"expr\": \"sin(x)\"}")
-
-    var_name = args.get("var") or "x"
-    if not (isinstance(var_name, str) and len(var_name) == 1 and var_name.isalpha()):
-        raise RpcError("PARSE_ERROR", "var 必须是单个字母", "")
-    sym = sp.Symbol(var_name)
-
-    parsed = symbolize(expr)
-    if capability == "integrate":
-        lo, hi = args.get("from"), args.get("to")
-        if lo is not None and hi is not None:
-            out = sp.integrate(parsed, (sym, parse_bound(lo), parse_bound(hi)))
-        else:
-            out = sp.integrate(parsed, sym)
-    elif capability == "differentiate":
-        order = int(args.get("order") or 1)
-        out = sp.diff(parsed, sym, order)
-    elif capability == "simplify":
-        out = sp.simplify(parsed)
-    else:  # solve
-        eq = args.get("equation") or (expr + "=0")
-        lhs, _, rhs = eq.partition("=")
-        equation = sp.Eq(symbolize(lhs), symbolize(rhs) if rhs.strip() else sp.Integer(0))
-        solutions = sp.solve(equation, sym)
-        if not solutions:
-            raise RpcError("DOMAIN_ERROR", "方程无解", "检查方程或定义域")
-        return {"value": " ∨ ".join(str(s) for s in solutions),
-                "numeric": None, "precision": "exact", "engine": "sympy"}
-    return result_value(out)
+    payload = {"value": text, "numeric": numeric, "precision": precision, "engine": engine}
+    if extra:
+        payload.update(extra)
+    return payload
 
 
 def parse_bound(value):
@@ -135,6 +131,383 @@ def parse_bound(value):
     if isinstance(value, (int, float)):
         return sp.Integer(int(value)) if float(value).is_integer() else sp.Float(value)
     return symbolize(str(value))
+
+
+def need(args: dict, key: str):
+    if key not in args or args[key] in (None, ""):
+        raise RpcError("ARITY_MISMATCH", "缺少参数 " + key, "传 {" + key + ": ...}")
+    return args[key]
+
+
+def need_number_list(value, key: str):
+    if not isinstance(value, list) or len(value) == 0:
+        raise RpcError("ARITY_MISMATCH", key + " 必须是非空数组", "例如 [1, 2, 3]")
+    out = []
+    for item in value:
+        if isinstance(item, bool) or not isinstance(item, (int, float)):
+            raise RpcError("ARITY_MISMATCH", key + " 里必须是数字", "去掉字符串或嵌套数组")
+        out.append(float(item))
+    return out
+
+
+def need_matrix(value):
+    if not isinstance(value, list) or not value:
+        raise RpcError("ARITY_MISMATCH", "matrix 必须是二维数组", "例如 [[1,2],[3,4]]")
+    rows = []
+    width = None
+    for row in value:
+        if not isinstance(row, list) or not row:
+            raise RpcError("ARITY_MISMATCH", "matrix 每行必须是非空数组", "")
+        if width is None:
+            width = len(row)
+        elif len(row) != width:
+            raise RpcError("ARITY_MISMATCH", "matrix 每行长度必须一致", "")
+        rows.append([float(x) for x in row])
+    return rows
+
+
+# ── 符号类能力（sympy） ──────────────────────────────────────────
+
+def cap_integrate(args):
+    import sympy as sp
+
+    expr = need(args, "expr")
+    var = args.get("var") or "x"
+    sym = sp.Symbol(var)
+    parsed = symbolize(expr)
+    lo, hi = args.get("from"), args.get("to")
+    if lo is not None and hi is not None:
+        out = sp.integrate(parsed, (sym, parse_bound(lo), parse_bound(hi)))
+    else:
+        out = sp.integrate(parsed, sym)
+    return result_value(out)
+
+
+def cap_differentiate(args):
+    import sympy as sp
+
+    parsed = symbolize(need(args, "expr"))
+    sym = sp.Symbol(args.get("var") or "x")
+    order = int(args.get("order") or 1)
+    return result_value(sp.diff(parsed, sym, order))
+
+
+def cap_simplify(args):
+    import sympy as sp
+
+    return result_value(sp.simplify(symbolize(need(args, "expr"))))
+
+
+def cap_solve(args):
+    import sympy as sp
+
+    raw = need(args, "expr")
+    sym = sp.Symbol(args.get("var") or "x")
+    equation = args.get("equation")
+    if equation:
+        lhs, _, rhs = str(equation).partition("=")
+        eq = sp.Eq(symbolize(lhs), symbolize(rhs) if rhs.strip() else sp.Integer(0))
+    elif "=" in raw:
+        lhs, _, rhs = raw.partition("=")
+        eq = sp.Eq(symbolize(lhs), symbolize(rhs) if rhs.strip() else sp.Integer(0))
+    else:
+        eq = sp.Eq(symbolize(raw), sp.Integer(0))
+    solutions = sp.solve(eq, sym)
+    if not solutions:
+        raise RpcError("DOMAIN_ERROR", "方程无解", "检查方程或定义域")
+    return {"value": " ∨ ".join(str(s) for s in solutions), "numeric": None,
+            "precision": "exact", "engine": "sympy", "count": len(solutions)}
+
+
+def cap_dsolve(args):
+    import re
+
+    import sympy as sp
+
+    equation = str(need(args, "equation"))
+    var = sp.Symbol(args.get("var") or "x")
+    fname = str(args.get("func") or "y")
+    func = sp.Function(fname)
+    # 把 y' / y'' 归一成 Derivative(y, x) —— 撇号不是合法 Python 表达式。
+    equation = re.sub(re.escape(fname) + r"''", "Derivative({}, {}, 2)".format(fname, var), equation)
+    equation = re.sub(re.escape(fname) + r"'", "Derivative({}, {})".format(fname, var), equation)
+    lhs, _, rhs = equation.partition("=")
+    extra = {fname: func(var), str(var): var}
+    eq = sp.Eq(symbolize(lhs, extra), symbolize(rhs, extra) if rhs.strip() else sp.Integer(0))
+    try:
+        solution = sp.dsolve(eq, func(var))
+    except Exception as exc:  # noqa: BLE001
+        raise RpcError("DOMAIN_ERROR", "解析解求不出：" + str(exc), "改用 ode_num 求数值解")
+    return {"value": str(solution), "numeric": None, "precision": "exact", "engine": "sympy"}
+
+
+def cap_series(args):
+    import sympy as sp
+
+    parsed = symbolize(need(args, "expr"))
+    sym = sp.Symbol(args.get("var") or "x")
+    at = parse_bound(args.get("at") if args.get("at") is not None else 0)
+    order = int(args.get("order") or 6)
+    try:
+        out = sp.series(parsed, sym, at, order)
+    except Exception as exc:  # noqa: BLE001
+        raise RpcError("DOMAIN_ERROR", "展开失败：" + str(exc), "换展开点或降低 order")
+    return {"value": str(out), "numeric": None, "precision": "exact", "engine": "sympy"}
+
+
+def cap_limit(args):
+    import sympy as sp
+
+    parsed = symbolize(need(args, "expr"))
+    sym = sp.Symbol(args.get("var") or "x")
+    target = args.get("to")
+    if target is None:
+        raise RpcError("ARITY_MISMATCH", "limit 需要 to", "例如 to: 0 或 to: \"oo\"")
+    point = sp.oo if str(target) == "oo" else (-sp.oo if str(target) == "-oo" else parse_bound(target))
+    try:
+        out = sp.limit(parsed, sym, point)
+    except Exception as exc:  # noqa: BLE001
+        raise RpcError("DOMAIN_ERROR", "极限求不出：" + str(exc), "检查趋近方向")
+    return result_value(out)
+
+
+# ── 数值类能力（numpy / scipy） ──────────────────────────────────
+
+def cap_linalg(args):
+    import numpy as np
+
+    op = (args.get("op") or "").lower()
+    matrix = np.array(need_matrix(need(args, "matrix")), dtype=float)
+    if op == "inv":
+        try:
+            out = np.linalg.inv(matrix)
+        except np.linalg.LinAlgError:
+            raise RpcError("DOMAIN_ERROR", "矩阵不可逆", "先用 det 看行列式是否接近 0")
+        return {"value": np.array2string(out, precision=6), "numeric": None,
+                "precision": "numeric", "engine": "numpy"}
+    if op == "det":
+        value = float(np.linalg.det(matrix))
+        return {"value": str(value), "numeric": value, "precision": "numeric", "engine": "numpy"}
+    if op == "eig":
+        values = np.linalg.eigvals(matrix)
+        real = [float(v.real) if abs(v.imag) < 1e-12 else complex(v) for v in values]
+        text = ", ".join(str(v) for v in real)
+        return {"value": text, "numeric": float(real[0]) if len(real) == 1 else None,
+                "precision": "numeric", "engine": "numpy", "count": len(real)}
+    if op == "svd":
+        values = np.linalg.svd(matrix, compute_uv=False)
+        return {"value": ", ".join(str(float(v)) for v in values), "numeric": float(values[0]),
+                "precision": "numeric", "engine": "numpy"}
+    if op == "norm":
+        value = float(np.linalg.norm(matrix))
+        return {"value": str(value), "numeric": value, "precision": "numeric", "engine": "numpy"}
+    if op == "rank":
+        value = int(np.linalg.matrix_rank(matrix))
+        return {"value": str(value), "numeric": value, "precision": "exact", "engine": "numpy"}
+    raise RpcError("NO_CAPABILITY", "未知 linalg op：" + op, "可用：inv/det/eig/svd/norm/rank")
+
+
+def cap_stats(args):
+    import numpy as np
+    from scipy import stats as st
+
+    op = (args.get("op") or "describe").lower()
+    if op == "norm_cdf":
+        x = float(need(args, "x"))
+        value = float(st.norm.cdf(x))
+        return {"value": str(value), "numeric": value, "precision": "numeric", "engine": "scipy"}
+    if op == "norm_ppf":
+        x = float(need(args, "x"))
+        if not 0 < x < 1:
+            raise RpcError("DOMAIN_ERROR", "norm_ppf 的 x 必须在 (0,1)", "例如 0.975")
+        value = float(st.norm.ppf(x))
+        return {"value": str(value), "numeric": value, "precision": "numeric", "engine": "scipy"}
+    data = need_number_list(need(args, "data"), "data")
+    arr = np.array(data, dtype=float)
+    if op == "describe":
+        result = {
+            "n": int(arr.size), "mean": float(arr.mean()), "std": float(arr.std(ddof=1)) if arr.size > 1 else 0.0,
+            "min": float(arr.min()), "max": float(arr.max()),
+            "median": float(np.median(arr)),
+        }
+        text = "n={n} mean={mean:.6g} std={std:.6g} median={median:.6g} min={min:.6g} max={max:.6g}".format(**result)
+        return {"value": text, "numeric": result["mean"], "precision": "numeric", "engine": "scipy", "stats": result}
+    if op == "ttest_1samp":
+        popmean = float(args.get("x") if args.get("x") is not None else 0.0)
+        if arr.size < 2:
+            raise RpcError("ARITY_MISMATCH", "ttest_1samp 至少 2 个样本", "")
+        res = st.ttest_1samp(arr, popmean)
+        return {"value": "t={:.6g} p={:.6g}".format(float(res.statistic), float(res.pvalue)),
+                "numeric": float(res.pvalue), "precision": "numeric", "engine": "scipy"}
+    if op == "ttest_ind":
+        other = np.array(need_number_list(need(args, "dataY"), "dataY"), dtype=float)
+        res = st.ttest_ind(arr, other, equal_var=False)
+        return {"value": "t={:.6g} p={:.6g}".format(float(res.statistic), float(res.pvalue)),
+                "numeric": float(res.pvalue), "precision": "numeric", "engine": "scipy"}
+    if op in ("pearsonr", "spearmanr"):
+        other = np.array(need_number_list(need(args, "dataY"), "dataY"), dtype=float)
+        if arr.size != other.size:
+            raise RpcError("ARITY_MISMATCH", "data 与 dataY 长度必须一致", "")
+        res = (st.pearsonr if op == "pearsonr" else st.spearmanr)(arr, other)
+        return {"value": "r={:.6g} p={:.6g}".format(float(res.statistic), float(res.pvalue)),
+                "numeric": float(res.statistic), "precision": "numeric", "engine": "scipy"}
+    raise RpcError("NO_CAPABILITY", "未知 stats op：" + op,
+                   "可用：describe/ttest_1samp/ttest_ind/pearsonr/spearmanr/norm_cdf/norm_ppf")
+
+
+def cap_optimize(args):
+    import sympy as sp
+    from scipy import optimize as opt
+
+    expr = need(args, "expr")
+    names = args.get("vars")
+    if not isinstance(names, list) or not names:
+        raise RpcError("ARITY_MISMATCH", "optimize 需要 vars（变量名数组）", '例如 vars: ["x","y"]')
+    symbols = [sp.Symbol(str(n)) for n in names]
+    parsed = symbolize(expr)
+    f = sp.lambdify(symbols, parsed, "numpy")
+    initial = args.get("initial")
+    x0 = [float(v) for v in initial] if isinstance(initial, list) and len(initial) == len(symbols) else [1.0] * len(symbols)
+    bounds = args.get("bounds")
+    sign = -1.0 if args.get("maximize") else 1.0
+
+    def objective(point):
+        return sign * float(f(*point))
+
+    try:
+        res = opt.minimize(objective, x0, bounds=bounds)
+    except Exception as exc:  # noqa: BLE001
+        raise RpcError("DOMAIN_ERROR", "优化失败：" + str(exc), "检查初值与边界")
+    if not res.success:
+        raise RpcError("NO_CONVERGENCE", "迭代未收敛：" + str(res.message), "换初值或放宽边界")
+    point = ", ".join("{}={:.6g}".format(str(n), float(v)) for n, v in zip(names, res.x))
+    best = (-res.fun if args.get("maximize") else res.fun)
+    return {"value": point + " → " + "{:.8g}".format(float(best)), "numeric": float(best),
+            "precision": "numeric", "engine": "scipy"}
+
+
+def cap_root_find(args):
+    import sympy as sp
+    from scipy import optimize as opt
+
+    bracket = args.get("bracket")
+    if not isinstance(bracket, list) or len(bracket) != 2:
+        raise RpcError("ARITY_MISMATCH", "root_find 需要 bracket: [a,b]", "例如 [0, 2]")
+    a, b = float(bracket[0]), float(bracket[1])
+    sym = sp.Symbol(args.get("var") or "x")
+    f = sp.lambdify(sym, symbolize(need(args, "expr")), "numpy")
+    fa, fb = float(f(a)), float(f(b))
+    if fa * fb > 0:
+        raise RpcError("DOMAIN_ERROR", "区间两端同号，brentq 无法定界",
+                       "换一个跨越根号的区间，例如 [-1, 1]")
+    root = float(opt.brentq(lambda x: float(f(x)), a, b))
+    return {"value": str(root), "numeric": root, "precision": "numeric", "engine": "scipy"}
+
+
+def cap_number_theory(args):
+    import sympy as sp
+
+    op = (args.get("op") or "").lower()
+    n = args.get("n")
+    if isinstance(n, bool) or not isinstance(n, int):
+        raise RpcError("ARITY_MISMATCH", "n 必须是整数", "例如 n: 360")
+    if op == "factor":
+        factors = sp.factorint(n)
+        text = " × ".join("{}^{}".format(p, e) if e > 1 else str(p) for p, e in sorted(factors.items()))
+        return {"value": str(n) + " = " + text, "numeric": None, "precision": "exact", "engine": "sympy"}
+    if op == "isprime":
+        return {"value": str(sp.isprime(n)), "numeric": 1.0 if sp.isprime(n) else 0.0,
+                "precision": "exact", "engine": "sympy"}
+    if op == "divisors":
+        values = sp.divisors(n)
+        return {"value": ", ".join(str(d) for d in values), "numeric": float(len(values)),
+                "precision": "exact", "engine": "sympy", "count": len(values)}
+    if op == "totient":
+        value = int(sp.totient(n))
+        return {"value": str(value), "numeric": float(value), "precision": "exact", "engine": "sympy"}
+    if op == "nextprime":
+        value = int(sp.nextprime(n))
+        return {"value": str(value), "numeric": float(value), "precision": "exact", "engine": "sympy"}
+    raise RpcError("NO_CAPABILITY", "未知 number_theory op：" + op,
+                   "可用：factor/isprime/divisors/totient/nextprime")
+
+
+def cap_fft(args):
+    import numpy as np
+
+    data = need_number_list(need(args, "data"), "data")
+    spectrum = np.fft.ifft(np.array(data)) if args.get("inverse") else np.fft.fft(np.array(data))
+    magnitudes = np.abs(spectrum)
+    top = 16
+    parts = [complex(v) for v in spectrum[:top]]
+    text = ", ".join(("{:.6g}".format(v.real) if abs(v.imag) < 1e-12 else "{:.6g}{:+.6g}i".format(v.real, v.imag)) for v in parts)
+    more = "" if len(data) <= top else " …（共 {} 点）".format(len(data))
+    return {"value": text + more, "numeric": float(magnitudes.max()), "precision": "numeric",
+            "engine": "numpy", "magnitudes": [float(m) for m in magnitudes]}
+
+
+def cap_ode_num(args):
+    import numpy as np
+    from scipy.integrate import solve_ivp
+
+    system = args.get("system")
+    if not isinstance(system, dict) or not system:
+        raise RpcError("ARITY_MISMATCH", "ode_num 需要 system 对象", '例如 {"y": "-k*y"}')
+    initial = args.get("initial")
+    if not isinstance(initial, dict):
+        raise RpcError("ARITY_MISMATCH", "ode_num 需要 initial 对象", '例如 {"y": 1}')
+    var = str(args.get("var") or "t")
+    names = list(system.keys())
+    exprs = [symbolize(str(system[name])) for name in names]
+    sym = __import__("sympy").Symbol(var)
+    subs = {name: __import__("sympy").Symbol(name) for name in names}
+    funcs = [__import__("sympy").lambdify([sym] + [subs[n] for n in names], e, "numpy") for e in exprs]
+    y0 = [float(initial.get(name, 0.0)) for name in names]
+    t0 = float(args.get("t0") if args.get("t0") is not None else 0.0)
+    t1 = float(args.get("t1") if args.get("t1") is not None else 1.0)
+    samples = int(args.get("samples") or 21)
+
+    def rhs(_t, y):
+        return [float(f(_t, *y)) for f in funcs]
+
+    try:
+        sol = solve_ivp(rhs, (t0, t1), y0, t_eval=np.linspace(t0, t1, samples))
+    except Exception as exc:  # noqa: BLE001
+        raise RpcError("DOMAIN_ERROR", "数值积分失败：" + str(exc), "检查方程与初值")
+    if not sol.success:
+        raise RpcError("NO_CONVERGENCE", "求解器未收敛：" + str(sol.message), "换更短的区间")
+    lines = []
+    for idx in range(0, samples, max(1, samples // 5)):
+        point = "{}={:.4g}".format(var, float(sol.t[idx]))
+        values = " ".join("{}={:.6g}".format(n, float(sol.y[i][idx])) for i, n in enumerate(names))
+        lines.append(point + " " + values)
+    return {"value": " | ".join(lines), "numeric": float(sol.y[0][-1]), "precision": "numeric",
+            "engine": "scipy"}
+
+
+HANDLERS = {
+    "integrate": cap_integrate,
+    "differentiate": cap_differentiate,
+    "simplify": cap_simplify,
+    "solve": cap_solve,
+    "dsolve": cap_dsolve,
+    "series": cap_series,
+    "limit": cap_limit,
+    "linalg": cap_linalg,
+    "stats": cap_stats,
+    "optimize": cap_optimize,
+    "root_find": cap_root_find,
+    "number_theory": cap_number_theory,
+    "fft": cap_fft,
+    "ode_num": cap_ode_num,
+}
+
+
+def call(capability: str, args: dict) -> dict:
+    handler = HANDLERS.get(capability)
+    if handler is None:
+        raise RpcError("NO_CAPABILITY", "未知能力：" + capability, "可用：" + ", ".join(HANDLERS))
+    return handler(args or {})
 
 
 def handle(request: dict) -> dict:

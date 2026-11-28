@@ -562,17 +562,23 @@ export function dispatchNew(operation: string, rawArgs: Record<string, unknown>)
           return { result: '内核能力（' + String(list.length) + '）：' + list.join('、'), value: info }
         }) as never
       }
-      const callArgs: Record<string, unknown> = { expr: str(args, 'expression') ?? str(args, 'expr') ?? '' }
-      const variable = str(args, 'variable')
-      if (variable !== undefined) callArgs['var'] = variable
-      const lower = num(args, 'from')
-      if (lower !== undefined) callArgs['from'] = lower
-      const upper = num(args, 'to')
-      if (upper !== undefined) callArgs['to'] = upper
-      const order = num(args, 'degree')
-      if (order !== undefined) callArgs['order'] = order
-      const equation = str(args, 'equation')
-      if (equation !== undefined) callArgs['equation'] = equation
+      /**
+       * 参数透传：内核 14 个能力的参数名与工具参数名不完全一致
+       * （expression/variable/degree 是别名），且不能把 operation/calls/precision
+       * 这些工具级字段送进内核——用白名单，不用黑名单。
+       */
+      const kernelKeys = new Set([
+        'expr', 'var', 'from', 'to', 'order', 'equation', 'func', 'at', 'op', 'matrix',
+        'data', 'dataY', 'x', 'ci', 'vars', 'initial', 'bounds', 'maximize', 'bracket',
+        'n', 'inverse', 'system', 't0', 't1', 'samples',
+      ])
+      const aliases: Record<string, string> = { expression: 'expr', variable: 'var', degree: 'order' }
+      const rawArgs = args as Record<string, unknown>
+      const callArgs: Record<string, unknown> = {}
+      for (const key of Object.keys(rawArgs)) {
+        const target = aliases[key] ?? key
+        if (kernelKeys.has(target) && rawArgs[key] !== undefined) callArgs[target] = rawArgs[key]
+      }
       return kernelCall(capability, callArgs).then((outcome) => ({
         result: '内核（' + outcome.engine + '）：' + outcome.value + (outcome.numeric !== null ? '（≈ ' + String(outcome.numeric) + '）' : ''),
         value: outcome,

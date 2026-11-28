@@ -59,8 +59,13 @@ const CODE_TO_TYPE: Record<string, ErrorType> = {
   PARSE_ERROR: 'syntax',
   UNSAFE_EXPRESSION: 'invalid_argument',
   UNKNOWN_IDENTIFIER: 'unknown_symbol',
+  /** 参数个数/类型不对 —— 缺必填参数归 missing_params，类型错归 invalid_argument。 */
+  ARITY_MISMATCH: 'missing_params',
   NO_CAPABILITY: 'unknown_subcommand',
+  METHOD_NOT_FOUND: 'unknown_subcommand',
   DOMAIN_ERROR: 'no_solution',
+  NO_CONVERGENCE: 'no_solution',
+  RESOURCE_EXHAUSTED: 'invalid_argument',
   TIMEOUT: 'timeout',
   ENGINE_UNAVAILABLE: 'unavailable',
   INTERNAL_ERROR: 'internal',

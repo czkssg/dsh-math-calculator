@@ -12,6 +12,9 @@ npm-debug.log*
 .scratch/
 .dsh-math-calculator/
 %SystemDrive%/
+# Python 内核的编译缓存
+__pycache__/
+*.pyc
 .dsh-mattskillsdeck-cache/
 .dsh-acl-recovery/
 .dsh-market/

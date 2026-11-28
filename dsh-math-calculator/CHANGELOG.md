@@ -196,6 +196,24 @@ PMC 检索拿不到可信的历史区间，按项目原则不编造。
 
 设计见 [双体架构设计](docs/双体架构设计.md)。
 
+### 新增：本地内核 M2——能力 4 → 14（2026-11-29）
+
+M1 只接了 4 个符号能力；M2 把 scipy/numpy 侧也接进来：
+
+| 类别 | 能力 |
+|---|---|
+| 符号（sympy） | `integrate` `differentiate` `simplify` `solve` `dsolve`（ODE 解析解）`series`（级数）`limit` `number_theory` |
+| 数值（numpy/scipy） | `linalg`（inv/det/eig/svd/norm/rank）`stats`（describe/t 检验/相关/norm_cdf/norm_ppf）`optimize` `root_find` `fft` `ode_num`（RK45） |
+
+**关键修正**：
+- `dsolve` 的 `y'` 不是合法 Python 表达式 → 归一成 `Derivative(y, x)`；
+- 等号切分后 `" 0"` 的前导空格让 `ast.parse` 报 IndentationError → `symbolize` 统一 strip；
+- `ode_num` 的方程参数从 `equations` 改名 `system`（`equations` 已被 solve 的数组别名占用）；
+- dispatch 改为**白名单透传**参数（原来只挑 6 个），并补 `ARITY_MISMATCH→missing_params` 等错误码映射。
+
+**验证**：`r111-kernel-m2` 31 项（能力表/符号/数值/数论/错误映射）；`dsolve` 出 `Eq(y(x), C1*exp(-x))`、
+`root_find` 出 `1.4142135623731364`、`ode_num` 末端 `0.36809`（≈ e⁻¹）。
+
 ## [3.2.1] — 2026-11-26
 
 **修复发布后验证发现的缺陷：`5 m/s` 在工具输出里仍显示成 `288.018 日行里快`。**

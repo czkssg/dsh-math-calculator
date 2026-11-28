@@ -47,21 +47,31 @@ whenToUse: 用户提到世界观、架空设定、推演、星球参数、重力
 | 单位换算 / 量纲体检 | `units` / `units_audit` | `unitFrom`/`unitTo`/`unitValue`；`claims` |
 | 账本闭合 / 收支 / 口径冲突 / 区间 / 方案对比 | `ledger` / `balance` / `consistency` / `interval` / `compare` | 分项；冲突判据 ≥10% 或 ≥2 倍 |
 
-### kernel：本地内核（符号计算）
+### kernel：本地内核（符号 + 科学计算，14 个能力）
 
-TS 侧没有 sympy/scipy，**符号积分/化简/解方程要走本地 Python 内核**（常驻进程，JSON-RPC over stdio）：
+TS 侧没有 sympy/scipy，重型数学走本地 Python 内核（常驻进程，JSON-RPC over stdio），是补生态缺口的主力。
 
-| 用途 | 调用 |
+| 能力 | 调用要点 |
 |---|---|
-| 符号积分 | `{operation:"kernel", capability:"integrate", expression:"sin(x)", variable:"x", from:0, to:1}` |
-| 求导 | `{operation:"kernel", capability:"differentiate", expression:"x^3"}` |
-| 化简 | `{operation:"kernel", capability:"simplify", expression:"sin(x)^2+cos(x)^2"}` |
-| 解方程 | `{operation:"kernel", capability:"solve", expression:"x^2-4", equation:"x^2-4=0"}` |
-| 健康检查 | `{operation:"kernel", capability:"health"}` |
+| 能力 | 要点 |
+|---|---|
+| `integrate` | 符号积分；给 `from`/`to` 为定积分 → `1 - cos(1)` |
+| `differentiate` / `simplify` | 求导（`degree` 阶数）/ 化简 |
+| `solve` | 解方程，给 `equation` 或直接写 `x^2-4=0` |
+| `dsolve` | ODE 解析解：`equation:"y' + y = 0"` → `Eq(y(x), C1*exp(-x))` |
+| `series` / `limit` | 级数（`at`、`degree`）/ 极限（`to` 可为 `"oo"`） |
+| `linalg` | `op`=inv/det/eig/svd/norm/rank + `matrix` |
+| `stats` | `op`=describe/ttest_1samp/ttest_ind/pearsonr/spearmanr/norm_cdf/norm_ppf |
+| `optimize` | `expression:"x^2+y^2", vars:["x","y"]`；`bounds`/`maximize` 可选 |
+| `root_find` | 区间求根：`expression:"x^2-2", bracket:[0,2]` → 1.4142136 |
+| `number_theory` | `op`=factor/isprime/divisors/totient/nextprime + `n` |
+| `fft` / `ode_num` | 傅里叶（`data`）/ 数值 ODE（`system:{"y":"-y"}, initial:{"y":1}`） |
+| `health` / `capabilities` | 查内核状态与能力表 |
 
 - **不装内核也能用**：内置 872 条公式照常工作；内核不可用时返回 `unavailable`，不会让整个工具失效。
 - 常驻进程：首次调用约 1 s（冷启动），之后 4~7 ms。
 - 表达式过 AST 白名单（不是 `eval`）：`__import__`、属性访问会被拒。
+- **参数名别猜**：数值类用 `data`/`matrix`/`vars`/`bracket`/`system`，不是 `expression`。不确定先 `{capability:"capabilities"}`。
 
 ### derive：推演与对账
 

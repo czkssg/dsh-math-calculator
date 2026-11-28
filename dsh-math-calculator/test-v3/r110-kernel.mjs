@@ -41,7 +41,8 @@ try {
   {
     const h = await run({ operation: 'kernel', capability: 'health' })
     assert('kernel health 可用', h.ok === true, h.error && h.error.message)
-    assert('返回 Python 版本与契约版本', /3\.\d+/.test(String(h.result)) && /1\.0/.test(String(h.result)), String(h.result).slice(0, 80))
+    // 契约版本会随能力扩展升版（1.0 → 1.1），断言只验「是 1.x」，不写死次版本。
+    assert('返回 Python 版本与契约版本', /3\.\d+/.test(String(h.result)) && /1\.\d/.test(String(h.result)), String(h.result).slice(0, 80))
     const c = await run({ operation: 'kernel', capability: 'capabilities' })
     assert('capabilities 列出能力', c.ok === true && /integrate/.test(String(c.result)), String(c.result).slice(0, 80))
   }

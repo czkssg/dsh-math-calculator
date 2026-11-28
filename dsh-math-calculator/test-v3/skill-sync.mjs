@@ -175,7 +175,17 @@ console.log('-- 3. ★ 新增 operation 必须进 skill（同步的核心）--')
    * `math_execute` 是**工具名**不是 operation，形状却符合 —— 必须显式排除，
    * 否则测试会一直红在一条假问题上，久了就没人看这些断言了。
    */
-  const NOT_OPEARTIONS = new Set(['math_execute'])
+  /**
+   * `kernel` 的能力名（root_find/number_theory/ode_num…）形状像 operation，
+   * 但它们是 `capability` 参数的取值，不是 operation —— 必须显式排除，
+   * 否则会一直红在假问题上（与 math_execute 同理）。
+   */
+  const KERNEL_CAPABILITIES = new Set([
+    'integrate', 'differentiate', 'simplify', 'solve', 'dsolve', 'series', 'limit',
+    'linalg', 'stats', 'optimize', 'root_find', 'number_theory', 'fft', 'ode_num',
+    'health', 'capabilities',
+  ])
+  const NOT_OPEARTIONS = new Set(['math_execute', ...KERNEL_CAPABILITIES])
   const suspicious = [...candidates].filter(
     (word) => !known.has(word) && !NOT_OPEARTIONS.has(word) && /^[a-z]+(_[a-z]+)+$/.test(word),
   )
