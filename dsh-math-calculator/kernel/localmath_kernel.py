@@ -163,6 +163,24 @@ CAPABILITIES = {
     "proof": {"domain": "theorem_proving", "engine": "dpll",
               "params": ["clauses1", "clauses2", "variables?"],
               "desc": "逻辑等价性检查：两侧互为否定是否不可满足"},
+    "groebner": {"domain": "commutative_algebra", "engine": "sympy",
+                 "params": ["polynomials", "vars", "monomialOrder?", "target?"],
+                 "desc": "Gröbner 基与理想成员判定（交换代数基础）"},
+    "category": {"domain": "category_theory", "engine": "python",
+                 "params": ["objects", "morphisms", "composition?"],
+                 "desc": "有限范畴检查：结合律、单位元、复合封闭"},
+    "homology": {"domain": "algebraic_topology", "engine": "numpy",
+                 "params": ["facets"],
+                 "desc": "单纯复形的 Betti 数（边界矩阵秩）"},
+    "operator": {"domain": "functional_analysis", "engine": "numpy",
+                 "params": ["matrix"],
+                 "desc": "算子谱半径/范数/条件数/有界性"},
+    "proofcheck": {"domain": "formal_proof", "engine": "dpll",
+                   "params": ["premises", "proofSteps"],
+                   "desc": "命题逻辑证明步骤校验（每步是否由前件推出）"},
+    "grouprep": {"domain": "representation_theory", "engine": "sympy",
+                 "params": ["generators"],
+                 "desc": "置换群的阶/轨道/共轭类数（表示论基础量）"},
 }
 
 
@@ -2034,6 +2052,227 @@ def cap_proof(args):
             "numeric": 1, "precision": "exact", "engine": "dpll", "equivalent": True}
 
 
+
+# ── 扩展能力（M11：交换代数/范畴论/拓扑/泛函/证明检查/表示论） ──
+
+def cap_groebner(args):
+    import sympy as sp
+
+    polynomial_raw = args.get("polynomials")
+    if not isinstance(polynomial_raw, list) or not polynomial_raw:
+        raise RpcError("ARITY_MISMATCH", "groebner 需要 polynomials（生成元表达式数组）", '例如 ["x^2-y","x*y-1"]')
+    names = args.get("vars")
+    if not isinstance(names, list) or not names:
+        raise RpcError("ARITY_MISMATCH", "groebner 需要 vars（变量名数组）", '例如 ["x","y"]')
+    symbols = [sp.Symbol(str(n)) for n in names]
+    order = str(args.get("monomialOrder") or "lex")
+    exprs = [symbolize(str(p)) for p in polynomial_raw]
+    try:
+        basis = sp.groebner(exprs, *symbols, order=order)
+    except Exception as exc:  # noqa: BLE001
+        raise RpcError("DOMAIN_ERROR", "Gröbner 基计算失败：" + str(exc), "检查多项式与序")
+    members = "；".join(str(g) for g in basis.exprs)
+    result = {"value": "Gröbner 基（{} 序，{} 个生成元）：{}".format(order, len(basis.exprs), members),
+              "numeric": float(len(basis.exprs)), "precision": "exact", "engine": "sympy",
+              "basis": [str(g) for g in basis.exprs]}
+    target = args.get("target")
+    if target is not None:
+        reduced = sp.reduced(symbolize(str(target)), basis.exprs, *symbols)[1]
+        # reduced() 返回 Poly：直接与 0 比较恒为 False，要取 as_expr()。
+        remainder = reduced.as_expr() if hasattr(reduced, "as_expr") else reduced
+        inside = sp.simplify(remainder) == 0
+        result["inIdeal"] = bool(inside)
+        result["value"] += "；{} {} 理想中".format(str(target), "在" if inside else "不在")
+    return result
+
+
+def cap_category(args):
+    objects = args.get("objects")
+    morphisms = args.get("morphisms")
+    if not isinstance(objects, list) or not objects:
+        raise RpcError("ARITY_MISMATCH", "category 需要 objects（对象名数组）", "")
+    if not isinstance(morphisms, list) or not morphisms:
+        raise RpcError("ARITY_MISMATCH", "category 需要 morphisms（[{name,from,to},..]）", "")
+    names = [str(o) for o in objects]
+    morphs = []
+    for item in morphisms:
+        if not isinstance(item, dict):
+            raise RpcError("ARITY_MISMATCH", "每个态射必须是 {name,from,to}", "")
+        source, target = str(item.get("from")), str(item.get("to"))
+        if source not in names or target not in names:
+            raise RpcError("ARITY_MISMATCH", "态射端点必须是已声明对象", "{}→{}".format(source, target))
+        morphs.append((str(item.get("name")), source, target))
+    composition_raw = args.get("composition")
+    compose = {}
+    if isinstance(composition_raw, list):
+        for triple in composition_raw:
+            if not isinstance(triple, list) or len(triple) != 3:
+                raise RpcError("ARITY_MISMATCH", "composition 每项必须是 [f,g,h] 表示 h = g∘f", "")
+            compose[(str(triple[0]), str(triple[1]))] = str(triple[2])
+    # 单位元：每个对象上要有 id
+    identities = {m[1]: m[0] for m in morphs if m[1] == m[2] and m[0].startswith("id")}
+    problems = []
+    for name, source, target in morphs:
+        if name in identities.values():
+            continue
+        ident_target = identities.get(target)
+        ident_source = identities.get(source)
+        if ident_target is not None:
+            composed = compose.get((name, ident_target))
+            if composed is not None and composed != name:
+                problems.append("{} ∘ id{} = {} ≠ {}".format(ident_target, target, composed, name))
+        if ident_source is not None:
+            composed = compose.get((ident_source, name))
+            if composed is not None and composed != name:
+                problems.append("{} ∘ {} = {} ≠ {}".format(name, ident_source, composed, name))
+    # 结合律：(h∘g)∘f = h∘(g∘f)
+    for (f_name, g_name), h_name in compose.items():
+        for (h2_name, f2_name), left in compose.items():
+            if f2_name != f_name:
+                continue
+            for (g3_name, h3_name), right in compose.items():
+                if g3_name != g_name:
+                    continue
+                if left != right and (g3_name, h2_name) in compose:
+                    problems.append("结合律失败：({}∘{})∘{} ≠ {}∘({}∘{})".format(h_name, g_name, f_name, h2_name, g_name, f_name))
+    closed = all(compose.get(key) in [m[0] for m in morphs] for key in compose)
+    status = "合法范畴" if not problems and closed else "有问题"
+    detail = "；".join(problems[:4]) if problems else "结合律与单位元检查通过"
+    return {"value": "{}（{} 个对象，{} 个态射）：{}".format(status, len(names), len(morphs), detail),
+            "numeric": float(len(morphs)), "precision": "exact", "engine": "python",
+            "valid": not problems and closed, "problems": problems}
+
+
+def cap_homology(args):
+    import numpy as np
+    from itertools import combinations
+
+    facets = args.get("facets")
+    if not isinstance(facets, list) or not facets:
+        raise RpcError("ARITY_MISMATCH", "homology 需要 facets（最大面数组）", '例如 [[0,1],[1,2],[2,0]] 是三角形')
+    simplices = {}
+    for facet in facets:
+        if not isinstance(facet, list) or not facet:
+            raise RpcError("ARITY_MISMATCH", "每个 facet 必须是非空顶点数组", "")
+        vertices = sorted(int(v) for v in facet)
+        for dim in range(len(vertices)):
+            for combo in combinations(vertices, dim + 1):
+                simplices.setdefault(dim, set()).add(tuple(combo))
+    max_dim = max(simplices)
+
+    def boundary(dim):
+        source = sorted(simplices.get(dim, set()))
+        target = sorted(simplices.get(dim - 1, set()))
+        matrix = np.zeros((len(target), len(source)))
+        index = {s: i for i, s in enumerate(target)}
+        for column, simplex in enumerate(source):
+            for position in range(len(simplex)):
+                face = simplex[:position] + simplex[position + 1:]
+                matrix[index[face], column] += (-1) ** position
+        return matrix
+
+    ranks = {}
+    for dim in range(max_dim + 1):
+        ranks[dim] = int(np.linalg.matrix_rank(boundary(dim))) if dim > 0 else 0
+    betti = []
+    for dim in range(max_dim + 1):
+        count = len(simplices.get(dim, set()))
+        rank_k = ranks.get(dim, 0)
+        rank_next = ranks.get(dim + 1, 0)
+        betti.append(int(count - rank_k - rank_next))
+    text = ", ".join("β{}={}".format(i, b) for i, b in enumerate(betti))
+    euler = sum((-1) ** i * len(simplices.get(i, set())) for i in range(max_dim + 1))
+    return {"value": "Betti 数：{}；欧拉示性数 χ={}".format(text, int(euler)),
+            "numeric": float(betti[0]) if betti else 0.0, "precision": "exact", "engine": "numpy",
+            "betti": betti, "euler": int(euler)}
+
+
+def cap_operator(args):
+    import numpy as np
+
+    matrix = np.array(need_matrix(need(args, "matrix")), dtype=float)
+    if matrix.shape[0] != matrix.shape[1]:
+        raise RpcError("ARITY_MISMATCH", "operator 需要方阵（线性算子）", "")
+    values = np.linalg.eigvals(matrix)
+    spectral_radius = float(np.max(np.abs(values))) if values.size else 0.0
+    norm2 = float(np.linalg.norm(matrix, 2))
+    condition = float(np.linalg.cond(matrix))
+    bounded = bool(np.all(np.isfinite(values)) and spectral_radius < float("inf"))
+    return {"value": "谱半径 {:.6g}；算子范数 {:.6g}；条件数 {:.4g}；{}".format(
+                spectral_radius, norm2, condition, "有界" if bounded else "无界"),
+            "numeric": spectral_radius, "precision": "numeric", "engine": "numpy",
+            "spectralRadius": spectral_radius, "norm": norm2, "conditionNumber": condition,
+            "bounded": bounded}
+
+
+def cap_proofcheck(args):
+    premises = args.get("premises")
+    steps = args.get("proofSteps")
+    if not isinstance(premises, list) or not isinstance(steps, list) or not steps:
+        raise RpcError("ARITY_MISMATCH", "proofcheck 需要 premises 与 proofSteps（[{clauses,from},..]）", "")
+
+    def normalize(clauses):
+        result = []
+        for clause in clauses:
+            if not isinstance(clause, list) or not clause:
+                raise RpcError("ARITY_MISMATCH", "CNF 每个子句必须是非空文字数组", "")
+            result.append([int(l) for l in clause])
+        return result
+
+    base = normalize(premises)
+    variables = max(abs(l) for clause in base for l in clause) if base else 1
+    proven = []
+    for index, step in enumerate(steps, 1):
+        if not isinstance(step, dict) or not isinstance(step.get("clauses"), list):
+            raise RpcError("ARITY_MISMATCH", "每步必须是 {clauses, note?}", "")
+        conclusion = normalize(step["clauses"])
+        for clause in conclusion:
+            for literal in clause:
+                variables = max(variables, abs(literal))
+        assumptions = base + proven + [[-l] for clause in conclusion for l in clause]
+        if variables > 16:
+            raise RpcError("ARITY_MISMATCH", "变量上限 16", "当前 " + str(variables))
+        refuted = True
+        for mask in range(1 << variables):
+            assignment = {i + 1: bool(mask >> i & 1) for i in range(variables)}
+            ok = all(any((l > 0 and assignment[abs(l)]) or (l < 0 and not assignment[abs(l)]) for l in clause)
+                     for clause in assumptions)
+            if ok:
+                refuted = False
+                break
+        if not refuted:
+            return {"value": "第 {} 步不成立（存在反例）".format(index),
+                    "numeric": float(index), "precision": "exact", "engine": "dpll",
+                    "valid": False, "failedStep": index}
+        proven.extend(conclusion)
+    return {"value": "{} 步全部成立（前提 + 已证步推出每步结论）".format(len(steps)),
+            "numeric": float(len(steps)), "precision": "exact", "engine": "dpll",
+            "valid": True}
+
+
+def cap_grouprep(args):
+    from sympy.combinatorics import Permutation, PermutationGroup
+
+    generators = args.get("generators")
+    if not isinstance(generators, list) or not generators:
+        raise RpcError("ARITY_MISMATCH", "grouprep 需要 generators（置换数组）",
+                       '例如 [[1,2,0],[1,0,2]] 表示两个置换')
+    permutations = []
+    for item in generators:
+        if not isinstance(item, list) or not item:
+            raise RpcError("ARITY_MISMATCH", "每个生成元必须是置换数组", "")
+        permutations.append(Permutation([int(v) for v in item]))
+    group = PermutationGroup(permutations)
+    order = int(group.order())
+    orbits = [sorted(int(v) for v in orbit) for orbit in group.orbits()]
+    degree = group.degree
+    transitive = len(orbits) == 1
+    return {"value": "置换群阶 {}（{} 个生成元，作用在 {} 点上）；轨道 {}；{}".format(
+                order, len(permutations), degree, orbits, "可迁" if transitive else "不可迁"),
+            "numeric": float(order), "precision": "exact", "engine": "sympy",
+            "order": order, "orbits": orbits, "transitive": transitive, "degree": degree}
+
+
 HANDLERS = {
     "integrate": cap_integrate,
     "differentiate": cap_differentiate,
@@ -2084,6 +2323,12 @@ HANDLERS = {
     "complex": cap_complex,
     "econometrics": cap_econometrics,
     "proof": cap_proof,
+    "groebner": cap_groebner,
+    "category": cap_category,
+    "homology": cap_homology,
+    "operator": cap_operator,
+    "proofcheck": cap_proofcheck,
+    "grouprep": cap_grouprep,
 }
 
 

@@ -564,6 +564,7 @@ export function dispatchNew(operation: string, rawArgs: Record<string, unknown>)
         'logic', 'lqr', 'causal', 'ml', 'fem', 'actuarial',
         'crypto', 'finance', 'game', 'dynamics', 'info', 'signalproc',
         'lie', 'diffgeom', 'complex', 'econometrics', 'proof',
+        'groebner', 'category', 'homology', 'operator', 'proofcheck', 'grouprep',
         'health', 'capabilities',
       ])
       if (!knownCapabilities.has(capability)) {
@@ -601,6 +602,8 @@ export function dispatchNew(operation: string, rawArgs: Record<string, unknown>)
         'cashflows', 'payoff', 'payoff2', 'map', 'parameter', 'joint', 'error_rate',
         'cutoff', 'algebra', 'metric', 'coords', 'groups', 'clauses1', 'clauses2',
         'design', 'qMatrix', 'rMatrix', 'probabilities', 'atPoint', 'samplePoints', 'labels',
+        'polynomials', 'monomialOrder', 'target', 'objects', 'morphisms', 'composition', 'facets',
+        'premises', 'proofSteps', 'generators',
       ])
       const aliases: Record<string, string> = { expression: 'expr', variable: 'var', degree: 'order' }
       const rawArgs = args as Record<string, unknown>

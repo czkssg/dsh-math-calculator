@@ -189,6 +189,7 @@ console.log('-- 3. ★ 新增 operation 必须进 skill（同步的核心）--')
     'logic', 'lqr', 'causal', 'ml', 'fem', 'actuarial',
     'crypto', 'finance', 'game', 'dynamics', 'info', 'signalproc',
     'lie', 'diffgeom', 'complex', 'econometrics', 'proof',
+    'groebner', 'category', 'homology', 'operator', 'proofcheck', 'grouprep',
     'health', 'capabilities',
   ])
   const NOT_OPEARTIONS = new Set(['math_execute', ...KERNEL_CAPABILITIES])
