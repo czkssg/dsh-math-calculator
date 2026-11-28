@@ -277,6 +277,48 @@ M1 只接了 4 个符号能力；M2 把 scipy/numpy 侧也接进来：
 
 `r114-kernel-m5` 19 项守护，断言全部用独立锚点（解析值/手算），不拿另一个引擎的结果当标准答案。
 
+### 新增：内核 M6——第二批零新依赖能力（2026-11-29）
+
+延续「先实现再说」，继续用已装的 sympy/scipy/numpy 补齐，仍不引入新依赖：
+
+| 能力 | 补的领域 | 实测锚点 |
+|---|---|---|
+| `tensor` | 46 张量分解 | CP 分解（交替幂迭代），纯 rank-1 张量相对残差 2.2e-16，λ=√125 |
+| `omp` | 47 压缩感知 | 正交匹配追踪，从 4 维观测恢复稀疏支撑 {0,1}、系数 [1,2] |
+| `integral_eq` | 39 积分方程 | 第二类 Fredholm（Nyström + 中点求积），x=1+½∫x → x≡2 |
+| `fuzzy` | 27 模糊数学 | 并/交/补/α截集/模糊基数 |
+| `control` | 16 信号与控制 | 极点/稳定性/可控性/可观性（A=[[0,1],[-2,-3]] → 极点 -1,-2） |
+| `order` | 45 序理论 | 自反+传递闭包检查，全序/偏序/离散序判定，极小元与极大元 |
+
+**两处实现细节**：
+- 复极点不能直接进 JSON → `poles` 实部给 float、复极点给 `[re, im]`；
+- 张量分解用交替幂迭代逐分量贪心（确定性，seed 无关），而非初始化随机的 ALS。
+
+`r115-kernel-m6` 19 项守护（含「不可控系统必须判不可控」「隶属度越界必须报错」这类负向断言）。
+
+### 新增：内核 M7–M10——23 个模块一次补齐（2026-11-29）
+
+按「先做模块，再一次性测」的流程，把剩余可自研领域全部实现，内核能力从 14 → **49 个**：
+
+| 批次 | 能力 | 补的领域 |
+|---|---|---|
+| M7 | `survival`（KM/Weibull/log-rank）`kriging` `kalman` `sensitivity` `doe` `mcmc` | 33 生存、48 空间统计、50 卡尔曼、36 敏感性、37 实验设计、51 MCMC |
+| M8 | `logic`（DPLL）`lqr` `causal`（DID/IV）`ml`（linreg/logreg/kmeans）`fem`（1D 泊松）`actuarial` | 12/28 逻辑、24 最优控制、35 因果、18 ML、32 有限元、34 精算 |
+| M9 | `crypto`（RSA/ECC）`finance`（Black-Scholes）`game`（纳什）`dynamics`（Lyapunov/分岔）`info` `signalproc` | 26 密码学、22 金融、21 博弈、20 动力系统、17 信息论、16 信号 |
+| M10 | `lie` `diffgeom` `complex`（留数）`econometrics`（固定效应）`proof`（等价性） | 43 李代数、23 微分几何、40 复分析、49 计量、28 定理证明 |
+
+**独立锚点验证**（全部与解析/手算一致）：KM S(1)=0.75、log-rank p=0.0018、Black-Scholes 10.4506、
+RSA n=3233/d=2753、ECC 2P=(6,3)、单位球面 R=2、FEM u(0.5)=0.125、生命表 e0=2.12、
+DID 效应 3、LQR 增益 [0.917, 1.682]、MCMC 均值 0/σ=1.02、BSC 容量 0.531。
+
+**踩到的坑（全部是参数名撞类型）**：`x`（number）→ `design`、`y`（number）→ `labels`、
+`samples`（integer）→ `samplePoints`、`q`/`r`（number）→ `qMatrix`/`rMatrix`、
+`p`（integer）→ `probabilities`、`at`（array）→ `atPoint`、`query`（string）→ `queryPoint`、
+`variables`（object）→ `varCount`、`levels`（integer）→ `doeLevels`。
+**教训**：给内核加能力前先查 PARAMETER_SPEC 里这个键的既有类型，否则运行期才炸。
+
+`r116-kernel-m7plus` 37 项守护（全部走 tool.execute，验证接线与参数名）。
+
 ## [3.2.1] — 2026-11-26
 
 **修复发布后验证发现的缺陷：`5 m/s` 在工具输出里仍显示成 `288.018 日行里快`。**

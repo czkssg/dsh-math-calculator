@@ -559,6 +559,11 @@ export function dispatchNew(operation: string, rawArgs: Record<string, unknown>)
         'integrate', 'differentiate', 'simplify', 'solve', 'dsolve', 'series', 'limit', 'linalg',
         'stats', 'optimize', 'root_find', 'number_theory', 'fft', 'ode_num',
         'special', 'combinatorics', 'markov', 'fractal', 'nonparam', 'sysid',
+        'tensor', 'omp', 'integral_eq', 'fuzzy', 'control', 'order',
+        'survival', 'kriging', 'kalman', 'sensitivity', 'doe', 'mcmc',
+        'logic', 'lqr', 'causal', 'ml', 'fem', 'actuarial',
+        'crypto', 'finance', 'game', 'dynamics', 'info', 'signalproc',
+        'lie', 'diffgeom', 'complex', 'econometrics', 'proof',
         'health', 'capabilities',
       ])
       if (!knownCapabilities.has(capability)) {
@@ -586,6 +591,16 @@ export function dispatchNew(operation: string, rawArgs: Record<string, unknown>)
         'data', 'dataY', 'x', 'ci', 'vars', 'initial', 'bounds', 'maximize', 'bracket',
         'n', 'k', 'y', 'inverse', 'system', 't0', 't1', 'samples',
         'transition', 'points', 'sizes', 'output', 'input',
+        'tensor', 'rank', 'signal', 'dictionary', 'sparsity', 'kernel', 'rhs', 'nodes',
+        'a', 'b', 'c', 'alpha', 'elements', 'relations',
+        'observations', 'x0', 'p0', 'q', 'r', 'h', 'step_size', 'burn', 'queryPoint', 'model',
+        'sill', 'range', 'nugget', 'times', 'events', 'times2', 'events2', 'point',
+        'factors', 'doeLevels', 'fraction', 'logpdf', 'clauses', 'varCount', 'treated',
+        'control', 'post', 'instrument', 'source', 'left', 'right', 'qx', 'rate', 'age',
+        'p', 'm', 'e', 'point1', 'point2', 'spot', 'strike', 'time', 'volatility',
+        'cashflows', 'payoff', 'payoff2', 'map', 'parameter', 'joint', 'error_rate',
+        'cutoff', 'algebra', 'metric', 'coords', 'groups', 'clauses1', 'clauses2',
+        'design', 'qMatrix', 'rMatrix', 'probabilities', 'atPoint', 'samplePoints', 'labels',
       ])
       const aliases: Record<string, string> = { expression: 'expr', variable: 'var', degree: 'order' }
       const rawArgs = args as Record<string, unknown>

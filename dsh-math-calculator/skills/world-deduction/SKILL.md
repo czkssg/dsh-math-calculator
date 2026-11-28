@@ -53,13 +53,16 @@ TS 侧没有 sympy/scipy，重型数学走本地 Python 内核（常驻进程，
 
 | 能力 | 调用要点 |
 |---|---|
-| 类别 | 能力（参数要点） |
-|---|---|
-| 符号与代数 | `integrate`(from/to) `differentiate`(degree) `simplify` `solve` `dsolve` `series`(at/degree) `limit`(to) `number_theory`(op/n) `special`(op/x) `combinatorics`(op/n/k) |
-| 数值与统计 | `linalg`(op/matrix) `stats`(op/data) `optimize`(expression/vars) `root_find`(bracket) `fft`(data) `ode_num`(system/initial) `markov`(transition) `fractal`(points) `nonparam`(op/data) `sysid`(output/order) |
+**49 个能力**，参数名一律用 `{capability:"capabilities"}` 查（不要猜）：
 
-例：`{capability:"integrate", expression:"sin(x)", from:0, to:1}` → `1 - cos(1)`；`{capability:"dsolve", equation:"y' + y = 0"}` → `Eq(y(x), C1*exp(-x))`。
-参数名不确定时先调 `{capability:"capabilities"}` 看能力表。
+| 类别 | 能力 |
+|---|---|
+| 符号与代数 | integrate differentiate simplify solve dsolve series limit number_theory special combinatorics lie complex diffgeom |
+| 数值与统计 | linalg stats optimize root_find fft ode_num markov fractal nonparam sysid survival kriging kalman mcmc sensitivity doe info signalproc |
+| 模型与结构 | tensor omp integral_eq fuzzy control order lqr causal ml fem actuarial crypto finance game dynamics econometrics proof |
+
+例：`{capability:"integrate", expression:"sin(x)", from:0, to:1}` → `1 - cos(1)`；
+`{capability:"fem", nodes:11, source:1}` → 1D 泊松解；`{capability:"proof", clauses1:[[1]], clauses2:[[1,2],[1,-2]]}` → 等价性判定。
 
 - **不装内核也能用**：内置 872 条公式照常工作。integrate/differentiate/simplify/solve 自动回退内置（notice 说明）；dsolve/series/limit/linalg 无等价物，直接报 `unavailable`，不硬猜。
 - 常驻进程：首次调用约 1 s（冷启动），之后 4~7 ms。
