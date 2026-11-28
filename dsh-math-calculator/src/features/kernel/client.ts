@@ -75,6 +75,11 @@ let child: ChildProcess | null = null
 let buffer = ''
 let sequence = 0
 /**
+ * 连续崩溃计数：第一次崩允许下次调用重新拉起（瞬时故障，
+ * 例如宿主机杀进程）；连续两次才判定内核不可用，避免一次抖动就永久失效。
+ */
+let consecutiveFailures = 0
+/**
  * 进程退出时杀掉内核，避免留下孤儿 Python（实测：套件 process.exit 后
  * 内核仍驻留，多次运行会堆积多个 python 进程）。
  */
@@ -128,7 +133,10 @@ function handleLine(line: string): void {
   pending.delete(message.id)
   clearTimeout(slot.timer)
   if (message.error !== undefined) slot.reject(toCalcError(message.error))
-  else slot.resolve(message.result)
+  else {
+    consecutiveFailures = 0
+    slot.resolve(message.result)
+  }
 }
 
 /** 启动内核（幂等）。 */
@@ -143,11 +151,15 @@ function ensureChild(): ChildProcess {
     /* 内核 stderr 不进结果；诊断靠 health */
   })
   spawned.on('error', (error: Error) => {
-    lastFailure = error.message
+    consecutiveFailures += 1
+    if (consecutiveFailures >= 2) lastFailure = error.message
     rejectAll()
   })
   spawned.on('exit', (code: number | null) => {
-    if (code !== 0 && code !== null) lastFailure = '内核退出码 ' + String(code)
+    if (code !== 0 && code !== null) {
+      consecutiveFailures += 1
+      if (consecutiveFailures >= 2) lastFailure = '内核连续崩溃（退出码 ' + String(code) + '）'
+    }
     rejectAll()
   })
   child = spawned

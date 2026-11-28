@@ -49,7 +49,7 @@ whenToUse: 用户提到世界观、架空设定、推演、星球参数、重力
 
 ### kernel：本地内核（符号 + 科学计算，14 个能力）
 
-TS 侧没有 sympy/scipy，重型数学走本地 Python 内核（常驻进程，JSON-RPC over stdio），是补生态缺口的主力。
+TS 侧没有 sympy/scipy，重型数学走本地 Python 内核（常驻进程，JSON-RPC over stdio）。
 
 | 能力 | 调用要点 |
 |---|---|
@@ -66,9 +66,8 @@ TS 侧没有 sympy/scipy，重型数学走本地 Python 内核（常驻进程，
 | `root_find` | 区间求根：`expression:"x^2-2", bracket:[0,2]` → 1.4142136 |
 | `number_theory` | `op`=factor/isprime/divisors/totient/nextprime + `n` |
 | `fft` / `ode_num` | 傅里叶（`data`）/ 数值 ODE（`system:{"y":"-y"}, initial:{"y":1}`） |
-| `health` / `capabilities` | 查内核状态与能力表 |
 
-- **不装内核也能用**：内置 872 条公式照常工作；内核不可用时返回 `unavailable`，不会让整个工具失效。
+- **不装内核也能用**：内置 872 条公式照常工作。integrate/differentiate/simplify/solve 自动回退内置（notice 说明）；dsolve/series/limit/linalg 无等价物，直接报 `unavailable`，不硬猜。
 - 常驻进程：首次调用约 1 s（冷启动），之后 4~7 ms。
 - 表达式过 AST 白名单（不是 `eval`）：`__import__`、属性访问会被拒。
 - **参数名别猜**：数值类用 `data`/`matrix`/`vars`/`bracket`/`system`，不是 `expression`。不确定先 `{capability:"capabilities"}`。

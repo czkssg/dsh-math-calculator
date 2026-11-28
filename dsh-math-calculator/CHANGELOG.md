@@ -214,6 +214,30 @@ M1 只接了 4 个符号能力；M2 把 scipy/numpy 侧也接进来：
 **验证**：`r111-kernel-m2` 31 项（能力表/符号/数值/数论/错误映射）；`dsolve` 出 `Eq(y(x), C1*exp(-x))`、
 `root_find` 出 `1.4142135623731364`、`ode_num` 末端 `0.36809`（≈ e⁻¹）。
 
+### 新增：本地内核 M4——降级与健壮性（2026-11-29）
+
+内核是可选增强，不能让它挂了把整个工具拖死，也不能在能力缺失时硬给一个「看起来对」的结果。
+
+**降级**：内核不可用时自动回退内置能力，并在 `notice` 说明：
+
+| 内核能力 | 回退到 |
+|---|---|
+| `integrate` | `integral` |
+| `differentiate` | `derivative` |
+| `simplify` | `simplify` |
+| `solve` | `solve`（自动补 `=0`，内置要求等号） |
+
+`dsolve`/`series`/`limit`/`linalg`/`stats`/`optimize`/`fft`/`ode_num` **不回退**——内置没有等价物，
+硬回退会让调用方拿到错结果，所以直接报 `unavailable` 并提示装 Python + sympy。
+
+**健壮性**：
+- 崩溃重启一次：瞬时故障（宿主杀进程）后下次调用重新拉起；连续两次才判定不可用；
+- 能力名先校验再问内核：内核挂了也能区分「能力名拼错」（`unknown_subcommand`）与「环境没装」（`unavailable`）；
+- 内核参数（capability/vars/bounds/bracket/system/t0/t1…）登记进 `PARAMETER_SPEC`，消除误报「认不出来的参数」。
+
+**验证**：`r112-kernel-fallback` 11 项——用不存在的可执行文件模拟内核不可用，
+验证回退成功、无等价物不硬猜、内置能力不受影响。
+
 ## [3.2.1] — 2026-11-26
 
 **修复发布后验证发现的缺陷：`5 m/s` 在工具输出里仍显示成 `288.018 日行里快`。**

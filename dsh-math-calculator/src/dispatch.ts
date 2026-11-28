@@ -550,6 +550,18 @@ export function dispatchNew(operation: string, rawArgs: Record<string, unknown>)
       if (capability === '') {
         throw new CalcError('missing_params', 'kernel 需要 capability', '例如 {operation:"kernel", capability:"integrate", expr:"sin(x)", var:"x", from:0, to:1}。')
       }
+      /**
+       * 能力名先校验再问内核：内核不可用时也能区分「能力名拼错」与「环境没装」，
+       * 否则两种情况都报 unavailable，排查方向会错。
+       * 清单与 kernel/localmath_kernel.py 的 CAPABILITIES 由 r111 守护同步。
+       */
+      const knownCapabilities = new Set([
+        'integrate', 'differentiate', 'simplify', 'solve', 'dsolve', 'series', 'limit', 'linalg',
+        'stats', 'optimize', 'root_find', 'number_theory', 'fft', 'ode_num', 'health', 'capabilities',
+      ])
+      if (!knownCapabilities.has(capability)) {
+        throw new CalcError('unknown_subcommand', '未知内核能力：' + capability, '可用：' + [...knownCapabilities].join('、'))
+      }
       if (capability === 'health') {
         return kernelHealth().then((health) => ({
           result: '内核健康：Python ' + String(health.python ?? '?') + '，契约 ' + String(health.contract ?? '?'),
@@ -579,10 +591,49 @@ export function dispatchNew(operation: string, rawArgs: Record<string, unknown>)
         const target = aliases[key] ?? key
         if (kernelKeys.has(target) && rawArgs[key] !== undefined) callArgs[target] = rawArgs[key]
       }
-      return kernelCall(capability, callArgs).then((outcome) => ({
-        result: '内核（' + outcome.engine + '）：' + outcome.value + (outcome.numeric !== null ? '（≈ ' + String(outcome.numeric) + '）' : ''),
-        value: outcome,
-      })) as never
+      /**
+       * M4 降级：内核不可用时回退内置能力。
+       *
+       * 只回退**语义真等价**的四项。dsolve/series/limit/linalg… 内置没有对应物，
+       * 硬回退会让调用方拿到「看起来对」的错结果——宁可报 unavailable（不猜）。
+       */
+      const builtinFallback: Record<string, { operation: string; map: (a: Record<string, unknown>) => Record<string, unknown> }> = {
+        integrate: {
+          operation: 'integral',
+          map: (a) => ({ expression: a['expr'], variable: a['var'], from: a['from'], to: a['to'] }),
+        },
+        differentiate: {
+          operation: 'derivative',
+          map: (a) => ({ expression: a['expr'], variable: a['var'], degree: a['order'] }),
+        },
+        simplify: { operation: 'simplify', map: (a) => ({ expression: a['expr'] }) },
+        /** 内置 solve 要求等号；内核 solve 允许只写表达式（默认 =0），回退时要补上。 */
+        solve: {
+          operation: 'solve',
+          map: (a) => ({ expression: a['equation'] ?? (String(a['expr'] ?? '') + '=0'), variable: a['var'] }),
+        },
+      }
+      return kernelCall(capability, callArgs)
+        .then((outcome) => ({
+          result: '内核（' + outcome.engine + '）：' + outcome.value + (outcome.numeric !== null ? '（≈ ' + String(outcome.numeric) + '）' : ''),
+          value: outcome,
+        }))
+        .catch((error: unknown) => {
+          if (error instanceof CalcError && error.type === 'unavailable') {
+            const fallback = builtinFallback[capability]
+            if (fallback !== undefined) {
+              const outcome = dispatchNew(fallback.operation, fallback.map(callArgs)) as { result?: string; value?: unknown }
+              return {
+                result: String(outcome.result ?? ''),
+                value: outcome.value,
+                notice:
+                  '本地内核不可用，已回退内置 ' + fallback.operation +
+                  '（符号能力可能降级为数值/近似；装 Python + sympy 可恢复完整能力）',
+              }
+            }
+          }
+          throw error
+        }) as never
     }
 
     case 'optimize': {

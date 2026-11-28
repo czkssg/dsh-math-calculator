@@ -193,6 +193,27 @@ const PARAMETER_SPEC = {
   steps: { type: 'integer', description: '步数' },
   samples: { type: 'integer', description: '采样点数' },
   at: { type: 'array', items: { type: 'number' }, description: 'ODE 精确输出时点' },
+  /**
+   * 本地内核（kernel operation）的参数。
+   *
+   * 这些键不登记进 PARAMETER_SPEC 的话，tool 层会把它们当「认不出来的参数」
+   * 写进 notice —— 每次 kernel 调用都带一句误导提示（实测）。
+   */
+  capability: {
+    type: 'string',
+    description: 'kernel 的能力名：integrate/differentiate/simplify/solve/dsolve/series/limit/linalg/stats/optimize/root_find/number_theory/fft/ode_num；health/capabilities 查内核状态',
+  },
+  vars: { type: 'array', items: { type: 'string' }, description: 'optimize 的变量名，如 ["x","y"]' },
+  bounds: { type: 'json', description: 'optimize 的边界 [[lo,hi],...]' },
+  maximize: { type: 'boolean', description: 'optimize 求最大（默认求最小）' },
+  bracket: { type: 'json', description: 'root_find 的区间 [a,b]' },
+  n: { type: 'integer', description: 'number_theory 的整数，如 360' },
+  system: { type: 'object', additionalProperties: true, description: 'ode_num 的方程对象，如 {"y":"-k*y"}' },
+  t0: { type: 'number', description: 'ode_num 起始时刻（默认 0）' },
+  t1: { type: 'number', description: 'ode_num 结束时刻（默认 1）' },
+  inverse: { type: 'boolean', description: 'fft 逆变换' },
+  func: { type: 'string', description: 'dsolve 的函数名（默认 y）' },
+  ci: { type: 'number', description: 'stats 的置信水平' },
   world: { type: 'object', additionalProperties: true, description: '世界参数（planetMass/orbitAU/...）' },
   planetRadius: { type: 'number', description: '行星半径（地球=1）' },
   planetMass: { type: 'number', description: '行星质量（地球=1）' },
