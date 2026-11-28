@@ -64,6 +64,7 @@ import { runConflict, runConflictSeries } from './features/deduction/conflict.js
 import { runDiverge } from './features/deduction/diverge.js'
 import { optimize } from './features/math/optimize.js'
 import { simulateSystemDynamics } from './features/deduction/system-dynamics.js'
+import { kernelCall, kernelCapabilities, kernelHealth } from './features/kernel/client.js'
 import { runCrosschecks, type CrosscheckItem } from './features/graph/crosscheck.js'
 import { buildWorldProfile } from './features/deduction/world-build.js'
 import { generateWorldMap } from './features/deduction/world-map.js'
@@ -535,6 +536,47 @@ export function dispatchNew(operation: string, rawArgs: Record<string, unknown>)
       }
       for (const note of result.notes) lines.push('  ' + note)
       return { result: lines.join('\n'), value: result } as never
+    }
+
+    /**
+     * 本地内核（双体架构）：sympy/scipy 能力走 Python 进程，JSON-RPC over stdio。
+     *
+     * ⚠ 这是**异步**的：dispatchNew 签名是同步，但 tool 层已经
+     * `await Promise.resolve(...)`，所以这里返回 Promise 也能被正确等待。
+     * 常驻进程让第二次调用从 ~930 ms 降到 ~5 ms（实测）。
+     */
+    case 'kernel': {
+      const capability = str(args, 'capability') ?? ''
+      if (capability === '') {
+        throw new CalcError('missing_params', 'kernel 需要 capability', '例如 {operation:"kernel", capability:"integrate", expr:"sin(x)", var:"x", from:0, to:1}。')
+      }
+      if (capability === 'health') {
+        return kernelHealth().then((health) => ({
+          result: '内核健康：Python ' + String(health.python ?? '?') + '，契约 ' + String(health.contract ?? '?'),
+          value: health,
+        })) as never
+      }
+      if (capability === 'capabilities') {
+        return kernelCapabilities().then((info) => {
+          const list = Object.keys((info as { capabilities?: Record<string, unknown> }).capabilities ?? {})
+          return { result: '内核能力（' + String(list.length) + '）：' + list.join('、'), value: info }
+        }) as never
+      }
+      const callArgs: Record<string, unknown> = { expr: str(args, 'expression') ?? str(args, 'expr') ?? '' }
+      const variable = str(args, 'variable')
+      if (variable !== undefined) callArgs['var'] = variable
+      const lower = num(args, 'from')
+      if (lower !== undefined) callArgs['from'] = lower
+      const upper = num(args, 'to')
+      if (upper !== undefined) callArgs['to'] = upper
+      const order = num(args, 'degree')
+      if (order !== undefined) callArgs['order'] = order
+      const equation = str(args, 'equation')
+      if (equation !== undefined) callArgs['equation'] = equation
+      return kernelCall(capability, callArgs).then((outcome) => ({
+        result: '内核（' + outcome.engine + '）：' + outcome.value + (outcome.numeric !== null ? '（≈ ' + String(outcome.numeric) + '）' : ''),
+        value: outcome,
+      })) as never
     }
 
     case 'optimize': {
@@ -1440,5 +1482,7 @@ export const MIGRATED_OPERATIONS = [
   'world-map',
   /** PDF/文档解析（来自实践文档 _tools 的整合）。 */
   'document',
+  /** 本地内核（双体架构）：sympy 符号计算走 Python 进程。 */
+  'kernel',
   'auto',
 ] as const

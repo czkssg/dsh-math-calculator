@@ -1,0 +1,220 @@
+/**
+ * 本地内核客户端（双体架构的「转接口」那一半）。
+ *
+ * ## 为什么要有它
+ *
+ * sympy/scipy/statsmodels/z3 在 JS 侧没有等价物，56 个数学领域里有 28 个卡在这里。
+ * 把重型计算交给本地 Python 进程，插件只做协议适配与轻量计算——这是唯一能
+ * 把覆盖推上去的路线（见 docs/双体架构设计.md）。
+ *
+ * ## 设计要点
+ *
+ * - **常驻**：python + sympy 冷启动约 2.4 s，每次 spawn 都付这个代价不可接受；
+ * - **NDJSON**：一行一条 JSON-RPC 2.0 消息，stdin/stdout 双向；
+ * - **惰性启动**：第一次调用才 spawn，失败后记住原因并报 `unavailable`；
+ * - **超时**：每次调用带预算，超时由本侧拒绝（内核里的长任务无法中断，
+ *   但调用方不必等下去）。
+ *
+ * @module dsh-math-calculator/features/kernel/client
+ */
+
+import { spawn, type ChildProcess } from 'node:child_process'
+import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { CalcError, type ErrorType } from '../../core/errors.js'
+
+/** 插件与内核之间的契约版本。 */
+export const KERNEL_CONTRACT = '1.0'
+
+/** 内核脚本位置：lib/features/kernel → 项目根 → kernel/。 */
+const KERNEL_SCRIPT = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', 'kernel', 'localmath_kernel.py')
+
+/** 单次调用默认预算（毫秒）。 */
+const DEFAULT_TIMEOUT_MS = 30000
+
+/** 内核返回的错误体。 */
+interface KernelErrorBody {
+  code: string
+  message: string
+  hint?: string
+  retry?: string
+}
+
+/** 内核调用结果。 */
+export interface KernelResult {
+  value: string
+  numeric: number | null
+  precision: string
+  engine: string
+}
+
+interface PendingRequest {
+  resolve: (value: unknown) => void
+  reject: (error: Error) => void
+  timer: NodeJS.Timeout
+}
+
+/** 内核错误码 → 本插件错误类型（只增不改）。 */
+const CODE_TO_TYPE: Record<string, ErrorType> = {
+  PARSE_ERROR: 'syntax',
+  UNSAFE_EXPRESSION: 'invalid_argument',
+  UNKNOWN_IDENTIFIER: 'unknown_symbol',
+  NO_CAPABILITY: 'unknown_subcommand',
+  DOMAIN_ERROR: 'no_solution',
+  TIMEOUT: 'timeout',
+  ENGINE_UNAVAILABLE: 'unavailable',
+  INTERNAL_ERROR: 'internal',
+}
+
+let child: ChildProcess | null = null
+let buffer = ''
+let sequence = 0
+/**
+ * 进程退出时杀掉内核，避免留下孤儿 Python（实测：套件 process.exit 后
+ * 内核仍驻留，多次运行会堆积多个 python 进程）。
+ */
+process.once('exit', () => {
+  try {
+    child?.kill()
+  } catch {
+    /* 已经退出 */
+  }
+})
+const pending = new Map<number, PendingRequest>()
+let lastFailure: string | null = null
+
+/** 把内核错误体转成 CalcError。 */
+function toCalcError(body: KernelErrorBody): CalcError {
+  const type = CODE_TO_TYPE[body.code] ?? 'internal'
+  return new CalcError(type, body.message, body.hint !== undefined && body.hint !== '' ? body.hint : '检查内核状态：kernel 操作传 capability:"health"')
+}
+
+/** 进程不可用的统一错误。 */
+function unavailableError(): CalcError {
+  return new CalcError(
+    'unavailable',
+    '本地内核不可用' + (lastFailure !== null ? '：' + lastFailure : ''),
+    '内核需要 Python 3.10+ 与 sympy/scipy。装好后重试；不装也能用插件内置的 872 条公式。',
+  )
+}
+
+/** 逐行解析内核输出。 */
+function consume(chunk: string): void {
+  buffer += chunk
+  let index = buffer.indexOf('\n')
+  while (index >= 0) {
+    const line = buffer.slice(0, index).trim()
+    buffer = buffer.slice(index + 1)
+    if (line !== '') handleLine(line)
+    index = buffer.indexOf('\n')
+  }
+}
+
+function handleLine(line: string): void {
+  let message: { id?: number; result?: unknown; error?: KernelErrorBody }
+  try {
+    message = JSON.parse(line) as typeof message
+  } catch {
+    return
+  }
+  if (typeof message.id !== 'number') return
+  const slot = pending.get(message.id)
+  if (slot === undefined) return
+  pending.delete(message.id)
+  clearTimeout(slot.timer)
+  if (message.error !== undefined) slot.reject(toCalcError(message.error))
+  else slot.resolve(message.result)
+}
+
+/** 启动内核（幂等）。 */
+function ensureChild(): ChildProcess {
+  if (child !== null && child.exitCode === null && !child.killed) return child
+  if (lastFailure !== null) throw unavailableError()
+  const executable = process.env['LOCALMATH_PYTHON'] ?? 'python'
+  const spawned = spawn(executable, [KERNEL_SCRIPT], { stdio: ['pipe', 'pipe', 'pipe'] })
+  spawned.stdout?.setEncoding('utf8')
+  spawned.stdout?.on('data', (chunk: string) => consume(chunk))
+  spawned.stderr?.on('data', () => {
+    /* 内核 stderr 不进结果；诊断靠 health */
+  })
+  spawned.on('error', (error: Error) => {
+    lastFailure = error.message
+    rejectAll()
+  })
+  spawned.on('exit', (code: number | null) => {
+    if (code !== 0 && code !== null) lastFailure = '内核退出码 ' + String(code)
+    rejectAll()
+  })
+  child = spawned
+  return spawned
+}
+
+function rejectAll(): void {
+  for (const [id, slot] of pending) {
+    clearTimeout(slot.timer)
+    slot.reject(unavailableError())
+    pending.delete(id)
+  }
+  child = null
+}
+
+/** 发一条 JSON-RPC 请求。 */
+async function rpc(method: string, params: Record<string, unknown>, timeoutMs: number = DEFAULT_TIMEOUT_MS): Promise<unknown> {
+  let processHandle: ChildProcess
+  try {
+    processHandle = ensureChild()
+  } catch (error) {
+    throw error
+  }
+  const id = ++sequence
+  return await new Promise<unknown>((resolve, reject) => {
+    const timer = setTimeout(() => {
+      pending.delete(id)
+      reject(new CalcError('timeout', '内核调用超时（' + String(timeoutMs) + ' ms）', '把问题拆小，或改用数值近似（ode/integral 的内置实现）。'))
+    }, timeoutMs)
+    pending.set(id, { resolve, reject, timer })
+    const line = JSON.stringify({ jsonrpc: '2.0', id, method, params }) + '\n'
+    processHandle.stdin?.write(line, (error) => {
+      if (error !== undefined && error !== null) {
+        pending.delete(id)
+        clearTimeout(timer)
+        reject(unavailableError())
+      }
+    })
+  })
+}
+
+/**
+ * 调用一个内核能力。
+ *
+ * @param capability - 能力名（integrate / differentiate / simplify / solve）
+ * @param args - 能力参数（expr / var / from / to 等）
+ * @param timeoutMs - 预算
+ * @returns 统一结果
+ */
+export async function kernelCall(capability: string, args: Record<string, unknown>, timeoutMs?: number): Promise<KernelResult> {
+  const result = await rpc('kernel.call', { capability, args }, timeoutMs)
+  return result as KernelResult
+}
+
+/** 内核能力清单。 */
+export async function kernelCapabilities(): Promise<Record<string, unknown>> {
+  return (await rpc('kernel.capabilities', {})) as Record<string, unknown>
+}
+
+/** 健康检查。 */
+export async function kernelHealth(): Promise<{ ok: boolean; python?: string; contract?: string }> {
+  return (await rpc('kernel.health', {})) as { ok: boolean; python?: string; contract?: string }
+}
+
+/** 关闭内核（宿主退出或测试清理时调用）。 */
+export async function shutdownKernel(): Promise<void> {
+  if (child === null) return
+  try {
+    await rpc('kernel.shutdown', {}, 3000)
+  } catch {
+    /* 关不掉也继续 */
+  }
+  child?.kill()
+  child = null
+}

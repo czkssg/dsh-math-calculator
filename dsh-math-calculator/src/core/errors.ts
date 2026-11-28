@@ -26,6 +26,8 @@
  * | `singular` | 矩阵奇异/方程组无唯一解 | 退化方程组 |
  * | `non_finite` | 结果非有限 | `1/0` |
  * | `syntax` | 表达式语法错 | `2++` |
+ * | `timeout` | 内核调用超时 | 符号积分超预算 |
+ * | `unavailable` | 本地内核不可用 | 没装 Python/sympy |
  * | `internal` | 工具自身 bug | 极少数 |
  *
  * **`internal` 是最后一个该用的类型**：用户输入错却报 internal，
@@ -66,6 +68,16 @@ export type ErrorType =
    * 2026-11-25 反馈：工作区不存在却报 unknown_symbol，语义不准。
    */
   | 'not_found'
+  /**
+   * 内核调用超时（双体架构）：结果还没算完，不是「算不出有限值」——
+   * 与 `non_finite` 区分，调用方可以决定缩范围重试。
+   */
+  | 'timeout'
+  /**
+   * 本地内核不可用：未安装 Python/依赖，或内核进程崩溃。
+   * 与 `internal` 区分——这是环境问题，不是工具 bug。
+   */
+  | 'unavailable'
   | 'internal'
 
 /**

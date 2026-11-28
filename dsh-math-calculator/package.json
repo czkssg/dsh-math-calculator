@@ -45,6 +45,7 @@
     "lib",
     "src",
     "skills",
+    "kernel",
     "docs/CHANGELOG-历史明细-3.x.md",
     "cordis.patch.yml",
     "dsh.plugin.json",

@@ -10,6 +10,8 @@ npm-debug.log*
 # 历史里曾误提交过含凭据的调试日志（.credentials.yaml / web session token），
 # 这些目录一律忽略，避免再次把 token 或会话记录带进仓库。
 .scratch/
+.dsh-math-calculator/
+%SystemDrive%/
 .dsh-mattskillsdeck-cache/
 .dsh-acl-recovery/
 .dsh-market/

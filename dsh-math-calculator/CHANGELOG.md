@@ -175,6 +175,27 @@ PMC 检索拿不到可信的历史区间，按项目原则不编造。
 
 验证：`r109-composite-units` **23 项**；单位相关回归 20 套全绿。
 
+### 新增：本地内核（双体架构 M1，2026-11-29）
+
+**背景**：56 领域评估发现 28 项卡在 TS 生态断层（sympy/scipy/statsmodels/z3 无 JS 等价物）。
+按作者提议改为「插件一分为二」：插件保留为转接口，重型计算交给本地 Python 内核。
+
+**探针实测**（本机）：spawn ✅、回环端口 ✅、Python 3.12.10 ✅、sympy 1.14 / scipy 1.17 已装、
+`∫₀¹ sin x dx → 1-cos(1)` 端到端 1367 ms；冷启动 import 约 2.4 s。
+
+**M1 交付**：
+- `kernel/localmath_kernel.py`：JSON-RPC over stdio（NDJSON），能力 `integrate/differentiate/simplify/solve`；
+  表达式过 **AST 白名单**（不用裸 sympify），`__import__`/属性访问被拒；
+- `src/features/kernel/client.ts`：常驻子进程、请求 id、超时、错误码映射；
+  **常驻后单次调用 4~7 ms**（首次 931 ms）；
+- 新 operation `kernel`：`{operation:"kernel", capability:"integrate", expression:"sin(x)", variable:"x", from:0, to:1}`；
+- 新错误类型 `timeout` / `unavailable`（只增不改）；
+- `r110-kernel` 13 项（握手/符号计算/安全闸/错误映射），无 Python 环境自动跳过。
+
+**底线**：不装内核也能用——内置 872 条公式照常工作，内核不可用返回 `unavailable`。
+
+设计见 [双体架构设计](docs/双体架构设计.md)。
+
 ## [3.2.1] — 2026-11-26
 
 **修复发布后验证发现的缺陷：`5 m/s` 在工具输出里仍显示成 `288.018 日行里快`。**
