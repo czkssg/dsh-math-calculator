@@ -43,7 +43,8 @@ try {
     const caps = await run({ operation: 'kernel', capability: 'capabilities' })
     const body = caps.value && typeof caps.value === 'object' ? caps.value : {}
     const names = Object.keys(body.capabilities ?? {})
-    assert('能力数 = 14', names.length === 14, '实际 ' + names.length + '：' + names.join(','))
+    // 只校验下限：加能力是常态，写死数字会让每次扩展都红一次（M5 就红过）。
+    assert('能力数 ≥ 20', names.length >= 20, '实际 ' + names.length + '：' + names.join(','))
     for (const name of ['dsolve', 'series', 'limit', 'linalg', 'stats', 'optimize', 'root_find', 'number_theory', 'fft', 'ode_num']) {
       assert('能力表含 ' + name, names.includes(name))
     }

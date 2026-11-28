@@ -53,19 +53,13 @@ TS 侧没有 sympy/scipy，重型数学走本地 Python 内核（常驻进程，
 
 | 能力 | 调用要点 |
 |---|---|
-| 能力 | 要点 |
+| 类别 | 能力（参数要点） |
 |---|---|
-| `integrate` | 符号积分；给 `from`/`to` 为定积分 → `1 - cos(1)` |
-| `differentiate` / `simplify` | 求导（`degree` 阶数）/ 化简 |
-| `solve` | 解方程，给 `equation` 或直接写 `x^2-4=0` |
-| `dsolve` | ODE 解析解：`equation:"y' + y = 0"` → `Eq(y(x), C1*exp(-x))` |
-| `series` / `limit` | 级数（`at`、`degree`）/ 极限（`to` 可为 `"oo"`） |
-| `linalg` | `op`=inv/det/eig/svd/norm/rank + `matrix` |
-| `stats` | `op`=describe/ttest_1samp/ttest_ind/pearsonr/spearmanr/norm_cdf/norm_ppf |
-| `optimize` | `expression:"x^2+y^2", vars:["x","y"]`；`bounds`/`maximize` 可选 |
-| `root_find` | 区间求根：`expression:"x^2-2", bracket:[0,2]` → 1.4142136 |
-| `number_theory` | `op`=factor/isprime/divisors/totient/nextprime + `n` |
-| `fft` / `ode_num` | 傅里叶（`data`）/ 数值 ODE（`system:{"y":"-y"}, initial:{"y":1}`） |
+| 符号与代数 | `integrate`(from/to) `differentiate`(degree) `simplify` `solve` `dsolve` `series`(at/degree) `limit`(to) `number_theory`(op/n) `special`(op/x) `combinatorics`(op/n/k) |
+| 数值与统计 | `linalg`(op/matrix) `stats`(op/data) `optimize`(expression/vars) `root_find`(bracket) `fft`(data) `ode_num`(system/initial) `markov`(transition) `fractal`(points) `nonparam`(op/data) `sysid`(output/order) |
+
+例：`{capability:"integrate", expression:"sin(x)", from:0, to:1}` → `1 - cos(1)`；`{capability:"dsolve", equation:"y' + y = 0"}` → `Eq(y(x), C1*exp(-x))`。
+参数名不确定时先调 `{capability:"capabilities"}` 看能力表。
 
 - **不装内核也能用**：内置 872 条公式照常工作。integrate/differentiate/simplify/solve 自动回退内置（notice 说明）；dsolve/series/limit/linalg 无等价物，直接报 `unavailable`，不硬猜。
 - 常驻进程：首次调用约 1 s（冷启动），之后 4~7 ms。

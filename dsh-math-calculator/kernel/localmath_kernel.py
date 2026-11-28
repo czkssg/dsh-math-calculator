@@ -60,6 +60,22 @@ CAPABILITIES = {
     "ode_num": {"domain": "differential_equations", "engine": "scipy",
                 "params": ["system", "initial", "var?", "t0?", "t1?", "samples?"],
                 "desc": "数值 ODE（solve_ivp RK45），system 形如 {\"y\": \"-k*y\"}"},
+    "special": {"domain": "special_functions", "engine": "sympy/scipy",
+                "params": ["op", "x", "n?", "y?"],
+                "desc": "op=besselj/bessely/erf/erfc/gamma/beta/digamma；beta 需要 y"},
+    "combinatorics": {"domain": "discrete_math", "engine": "sympy",
+                      "params": ["op", "n", "k?"],
+                      "desc": "op=nCr/nPr/factorial/stirling1/stirling2/catalan/partition/partitions"},
+    "markov": {"domain": "stochastic_process", "engine": "numpy",
+               "params": ["transition"], "desc": "马尔可夫链稳态分布，transition 为行随机矩阵"},
+    "fractal": {"domain": "fractal_geometry", "engine": "numpy",
+                "params": ["points", "sizes?"], "desc": "盒计数维数，points 为 [[x,y],...]"},
+    "nonparam": {"domain": "statistics", "engine": "scipy",
+                 "params": ["op", "data", "dataY?", "x?", "bandwidth?"],
+                 "desc": "op=kde/mannwhitney/wilcoxon/kstest"},
+    "sysid": {"domain": "system_identification", "engine": "numpy",
+              "params": ["output", "input?", "order?"],
+              "desc": "ARX 最小二乘辨识，返回 a/b 系数"},
 }
 
 
@@ -485,6 +501,200 @@ def cap_ode_num(args):
             "engine": "scipy"}
 
 
+# ── 扩展能力（M5，零新依赖） ──────────────────────────────────
+
+def cap_special(args):
+    import sympy as sp
+
+    op = (args.get("op") or "").lower()
+    x = args.get("x")
+    if x is None:
+        raise RpcError("ARITY_MISMATCH", "special 需要 x", "例如 {op:'besselj', x:2.5, n:0}")
+    xv = symbolize(str(x)) if isinstance(x, str) else sp.Float(float(x))
+    if op == "besselj":
+        out = sp.besselj(int(args.get("n") or 0), xv)
+    elif op == "bessely":
+        out = sp.bessely(int(args.get("n") or 0), xv)
+    elif op == "erf":
+        out = sp.erf(xv)
+    elif op == "erfc":
+        out = sp.erfc(xv)
+    elif op == "gamma":
+        out = sp.gamma(xv)
+    elif op == "digamma":
+        out = sp.digamma(xv)
+    elif op == "beta":
+        y = need(args, "y")
+        out = sp.beta(xv, symbolize(str(y)) if isinstance(y, str) else sp.Float(float(y)))
+    else:
+        raise RpcError("NO_CAPABILITY", "未知 special op：" + op,
+                       "可用：besselj/bessely/erf/erfc/gamma/digamma/beta")
+    # 贝塞尔函数在 sympy 里返回未求值的符号对象，必须显式数值化。
+    if op in ("besselj", "bessely"):
+        out = sp.N(out, 20)
+    return result_value(out)
+
+
+def cap_combinatorics(args):
+    import sympy as sp
+    from sympy.functions.combinatorial.numbers import catalan, partition, stirling
+
+    op = (args.get("op") or "").lower()
+    n = args.get("n")
+    k = args.get("k")
+    if isinstance(n, bool) or not isinstance(n, int):
+        raise RpcError("ARITY_MISMATCH", "combinatorics 需要整数 n", "例如 {op:'nCr', n:10, k:3}")
+    if op == "ncr":
+        if not isinstance(k, int):
+            raise RpcError("ARITY_MISMATCH", "nCr 需要 k", "")
+        out = sp.binomial(n, k)
+    elif op == "npr":
+        if not isinstance(k, int):
+            raise RpcError("ARITY_MISMATCH", "nPr 需要 k", "")
+        out = sp.factorial(n) / sp.factorial(n - k)
+    elif op == "factorial":
+        out = sp.factorial(n)
+    elif op == "stirling1":
+        out = stirling(n, int(k or 1), kind=1)
+    elif op == "stirling2":
+        out = stirling(n, int(k or 1), kind=2)
+    elif op == "catalan":
+        out = catalan(n)
+    elif op == "partition":
+        out = partition(n)
+    elif op == "partitions":
+        # 整数分拆 p(n)：自研 DP —— sympy 的 npartitions 已弃用（1.13 起）。
+        table = [1] + [0] * n
+        for part in range(1, n + 1):
+            for total in range(part, n + 1):
+                table[total] += table[total - part]
+        out = sp.Integer(table[n])
+    else:
+        raise RpcError("NO_CAPABILITY", "未知 combinatorics op：" + op,
+                       "可用：nCr/nPr/factorial/stirling1/stirling2/catalan/partition/partitions")
+    return result_value(out)
+
+
+def cap_markov(args):
+    import numpy as np
+
+    matrix = need_matrix(need(args, "transition"))
+    if len(matrix) != len(matrix[0]):
+        raise RpcError("ARITY_MISMATCH", "transition 必须是方阵", "每行长度要相等")
+    p = np.array(matrix, dtype=float)
+    if not np.allclose(p.sum(axis=1), 1.0, atol=1e-6):
+        raise RpcError("DOMAIN_ERROR", "转移矩阵每行和必须为 1",
+                       "行随机矩阵：每行概率加起来是 1；若给的是计数，先按行归一")
+    n = p.shape[0]
+    # 解 (P^T − I)π = 0，附加归一化约束
+    a = np.vstack([p.T - np.eye(n), np.ones((1, n))])
+    b = np.zeros(n + 1)
+    b[-1] = 1.0
+    pi, *_ = np.linalg.lstsq(a, b, rcond=None)
+    pi = np.clip(pi, 0.0, None)
+    if pi.sum() <= 0:
+        raise RpcError("DOMAIN_ERROR", "稳态分布求解失败", "检查矩阵是否不可约")
+    pi = pi / pi.sum()
+    return {"value": ", ".join("{:.6g}".format(float(v)) for v in pi),
+            "numeric": float(pi.max()), "precision": "numeric", "engine": "numpy",
+            "distribution": [float(v) for v in pi]}
+
+
+def cap_fractal(args):
+    import numpy as np
+
+    points = args.get("points")
+    if not isinstance(points, list) or len(points) < 4:
+        raise RpcError("ARITY_MISMATCH", "fractal 需要 points（至少 4 个点）", "[[x,y],...]")
+    arr = np.array(points, dtype=float)
+    if arr.ndim != 2 or arr.shape[1] < 2:
+        raise RpcError("ARITY_MISMATCH", "points 必须是 [[x,y],...]", "")
+    sizes = args.get("sizes") or [0.5, 0.25, 0.125, 0.0625, 0.03125]
+    if not isinstance(sizes, list) or len(sizes) < 2:
+        raise RpcError("ARITY_MISMATCH", "sizes 至少 2 个盒子边长", "")
+    counts = []
+    for size in sizes:
+        step = float(size)
+        if step <= 0:
+            raise RpcError("DOMAIN_ERROR", "盒子边长必须为正", "")
+        keys = {(int(np.floor(x / step)), int(np.floor(y / step))) for x, y in arr[:, :2]}
+        counts.append(len(keys))
+    usable = [(np.log(1.0 / float(s)), np.log(c)) for s, c in zip(sizes, counts) if c > 0]
+    if len(usable) < 2:
+        raise RpcError("DOMAIN_ERROR", "有效盒子层级不足，无法拟合", "换更小的 sizes")
+    slope = float(np.polyfit([u[0] for u in usable], [u[1] for u in usable], 1)[0])
+    return {"value": "盒计数维数 ≈ {:.4f}（{} 层：{}）".format(
+                slope, len(usable), ", ".join(str(c) for c in counts)),
+            "numeric": slope, "precision": "numeric", "engine": "numpy"}
+
+
+def cap_nonparam(args):
+    import numpy as np
+    from scipy import stats as st
+
+    op = (args.get("op") or "").lower()
+    data = np.array(need_number_list(need(args, "data"), "data"), dtype=float)
+    if op == "kde":
+        x = float(need(args, "x"))
+        bw = args.get("bandwidth")
+        kde = st.gaussian_kde(data, bw_method=float(bw) if bw is not None else None)
+        # gaussian_kde 对单点返回 shape (1,) 的数组，直接 float() 会报「0-dimensional」。
+        value = float(np.asarray(kde(x)).reshape(-1)[0])
+        return {"value": "KDE({}) = {:.6g}".format(x, value), "numeric": value,
+                "precision": "numeric", "engine": "scipy"}
+    if op == "mannwhitney":
+        other = np.array(need_number_list(need(args, "dataY"), "dataY"), dtype=float)
+        res = st.mannwhitneyu(data, other, alternative="two-sided")
+        return {"value": "U={:.6g} p={:.6g}".format(float(res.statistic), float(res.pvalue)),
+                "numeric": float(res.pvalue), "precision": "numeric", "engine": "scipy"}
+    if op == "wilcoxon":
+        res = st.wilcoxon(data)
+        return {"value": "W={:.6g} p={:.6g}".format(float(res.statistic), float(res.pvalue)),
+                "numeric": float(res.pvalue), "precision": "numeric", "engine": "scipy"}
+    if op == "kstest":
+        res = st.kstest(data, "norm")
+        return {"value": "D={:.6g} p={:.6g}".format(float(res.statistic), float(res.pvalue)),
+                "numeric": float(res.pvalue), "precision": "numeric", "engine": "scipy"}
+    raise RpcError("NO_CAPABILITY", "未知 nonparam op：" + op,
+                   "可用：kde/mannwhitney/wilcoxon/kstest")
+
+
+def cap_sysid(args):
+    import numpy as np
+
+    y = np.array(need_number_list(need(args, "output"), "output"), dtype=float)
+    u_raw = args.get("input")
+    u = np.array(need_number_list(u_raw, "input"), dtype=float) if u_raw is not None else None
+    order = int(args.get("order") or 2)
+    if order < 1:
+        raise RpcError("ARITY_MISMATCH", "order 至少 1", "")
+    if u is not None and len(u) != len(y):
+        raise RpcError("ARITY_MISMATCH", "input 与 output 长度必须一致", "")
+    lag = max(order, order if u is not None else 0)
+    if len(y) <= lag + 1:
+        raise RpcError("ARITY_MISMATCH", "样本太少，至少 order+2 个点", "加长序列或降低 order")
+    rows, targets = [], []
+    for t in range(lag, len(y)):
+        row = [y[t - i] for i in range(1, order + 1)]
+        if u is not None:
+            row += [u[t - j] for j in range(0, order)]
+        rows.append(row)
+        targets.append(y[t])
+    a_mat = np.array(rows, dtype=float)
+    b_vec = np.array(targets, dtype=float)
+    coef, *_ = np.linalg.lstsq(a_mat, b_vec, rcond=None)
+    a_coef = coef[:order]
+    resid = b_vec - a_mat @ coef
+    r2 = 1.0 - float(resid.var() / b_vec.var()) if b_vec.var() > 0 else 1.0
+    parts = ["a: " + ", ".join("{:.6g}".format(float(v)) for v in a_coef)]
+    if u is not None:
+        parts.append("b: " + ", ".join("{:.6g}".format(float(v)) for v in coef[order:]))
+    return {"value": "ARX(order={}) ".format(order) + "；".join(parts) + "；R²={:.6g}".format(r2),
+            "numeric": r2, "precision": "numeric", "engine": "numpy",
+            "coefficients": {"a": [float(v) for v in a_coef],
+                             "b": [float(v) for v in coef[order:]] if u is not None else []}}
+
+
 HANDLERS = {
     "integrate": cap_integrate,
     "differentiate": cap_differentiate,
@@ -500,6 +710,12 @@ HANDLERS = {
     "number_theory": cap_number_theory,
     "fft": cap_fft,
     "ode_num": cap_ode_num,
+    "special": cap_special,
+    "combinatorics": cap_combinatorics,
+    "markov": cap_markov,
+    "fractal": cap_fractal,
+    "nonparam": cap_nonparam,
+    "sysid": cap_sysid,
 }
 
 

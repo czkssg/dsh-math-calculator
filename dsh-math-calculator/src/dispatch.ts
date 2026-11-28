@@ -557,7 +557,9 @@ export function dispatchNew(operation: string, rawArgs: Record<string, unknown>)
        */
       const knownCapabilities = new Set([
         'integrate', 'differentiate', 'simplify', 'solve', 'dsolve', 'series', 'limit', 'linalg',
-        'stats', 'optimize', 'root_find', 'number_theory', 'fft', 'ode_num', 'health', 'capabilities',
+        'stats', 'optimize', 'root_find', 'number_theory', 'fft', 'ode_num',
+        'special', 'combinatorics', 'markov', 'fractal', 'nonparam', 'sysid',
+        'health', 'capabilities',
       ])
       if (!knownCapabilities.has(capability)) {
         throw new CalcError('unknown_subcommand', '未知内核能力：' + capability, '可用：' + [...knownCapabilities].join('、'))
@@ -582,7 +584,8 @@ export function dispatchNew(operation: string, rawArgs: Record<string, unknown>)
       const kernelKeys = new Set([
         'expr', 'var', 'from', 'to', 'order', 'equation', 'func', 'at', 'op', 'matrix',
         'data', 'dataY', 'x', 'ci', 'vars', 'initial', 'bounds', 'maximize', 'bracket',
-        'n', 'inverse', 'system', 't0', 't1', 'samples',
+        'n', 'k', 'y', 'inverse', 'system', 't0', 't1', 'samples',
+        'transition', 'points', 'sizes', 'output', 'input',
       ])
       const aliases: Record<string, string> = { expression: 'expr', variable: 'var', degree: 'order' }
       const rawArgs = args as Record<string, unknown>

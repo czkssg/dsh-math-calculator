@@ -56,6 +56,16 @@ import {
   restoreCustomUnitNames,
   normalizeDisplayedUnit,
 } from '../../core/format.js'
+import { create, all, type MathJsInstance } from 'mathjs'
+
+/**
+ * 浮点实例：只用于 BigNumber 不支持的函数（非整数 Gamma / 阶乘）。
+ *
+ * 实测：`gamma(0.5)` 在 BigNumber 模式下抛「Integer BigNumber expected」，
+ * 但数学上 Γ(0.5)=√π≈1.7724539。mathjs 的 Number 路径支持非整数，
+ * 所以这里回退算一次，并在 notice 诚实标注「双精度、约 15 位」。
+ */
+const floatMath = create(all, { number: 'number', precision: 64 }) as MathJsInstance
 
 /** 求值结果。 */
 export interface EvaluateOutcome {
@@ -437,6 +447,8 @@ export function evaluateOne(
   let raw: unknown
   /** 非现代单位被桥接时的提示（`里/时辰` → SI）。 */
   let bridgedNote: string | undefined
+  /** 非整数 Gamma 走了浮点回退时的说明。 */
+  let floatFallbackNote: string | undefined
   /**
    * 变量注入前统一转 BigNumber。
    *
@@ -454,6 +466,19 @@ export function evaluateOne(
   try {
     raw = engine.evaluate(expression, scoped)
   } catch (error) {
+    /**
+     * BigNumber 下 gamma/factorial 只接受整数（mathjs 实现限制）。
+     * 非整数用浮点实例重算一次——精度降为约 15 位，必须如实说明。
+     */
+    const failureMessage = error instanceof Error ? error.message : String(error)
+    if (/Integer BigNumber expected/i.test(failureMessage)) {
+      try {
+        raw = floatMath.evaluate(expression, scoped)
+        floatFallbackNote = '非整数 Gamma/阶乘在 BigNumber 下不支持，已改用双精度浮点（约 15 位有效数字，末位可能不可信）。'
+      } catch {
+        /* 浮点也算不出：落到下面的单位兜底 */
+      }
+    }
     /**
      * 复合单位兜底：mathjs 不认 `kg/m³` 这类写法时，交给 UCUM（NLM 实现）。
      * 只处理「数值 + 单位 to 单位」的纯换算式，不接管一般表达式。
@@ -620,6 +645,7 @@ export function evaluateOne(
   if (overflow) notices.push('表达式或结果涉及超过当前计算精度 ' + precision + ' 位的量——末位可能不可信；需要精确请显式传更高的 precision（上限 64），或改写表达式。')
   if (truncatedToZero) notices.push('按 displayPrecision:0 显示整数，原值 ' + String(unwrapped.n) + ' 非零但被截成 0；需要小数位请传 displayPrecision:≥1。')
   if (bridgedNote !== undefined) notices.push(bridgedNote)
+  if (floatFallbackNote !== undefined) notices.push(floatFallbackNote)
   const notice = notices.length > 0 ? notices.join(' ') : undefined
   return {
     result,

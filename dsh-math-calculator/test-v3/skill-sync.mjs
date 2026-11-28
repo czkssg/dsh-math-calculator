@@ -183,6 +183,7 @@ console.log('-- 3. ★ 新增 operation 必须进 skill（同步的核心）--')
   const KERNEL_CAPABILITIES = new Set([
     'integrate', 'differentiate', 'simplify', 'solve', 'dsolve', 'series', 'limit',
     'linalg', 'stats', 'optimize', 'root_find', 'number_theory', 'fft', 'ode_num',
+    'special', 'combinatorics', 'markov', 'fractal', 'nonparam', 'sysid',
     'health', 'capabilities',
   ])
   const NOT_OPEARTIONS = new Set(['math_execute', ...KERNEL_CAPABILITIES])
