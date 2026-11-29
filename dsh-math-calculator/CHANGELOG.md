@@ -4,6 +4,43 @@
 
 ## [未发布]
 
+**补上模块间路由与耦合层：域分诊、双解互验、显式 DAG 编排。**
+
+### 新增 operation：`route` / `verify` / `pipeline`
+
+| operation | 做什么 | 依据 |
+|---|---|---|
+| `route` | AST 特征 → 计算域（units/logic/linear_algebra/exact_arith/rat_poly/int_poly/symbolic/numeric/complex/fallback）+ 系数类型路径 + 符号引擎建议；能力名写错给编辑距离最近的三个 | 方案 §3.3 四类路由器 |
+| `verify` | 符号解与数值解按量级分级容差互验，返回 pass / fail / unverifiable | 方案 §3.4.4 融合校验 |
+| `pipeline` | `workflow:[{as,op,args,needs}]`，`{{步骤.字段}}` 引用前序输出，自动拓扑排序与环检测 | 方案 §3.6 显式 DAG |
+
+### 分级容差（`verify` 的判据）
+
+| 量级 | 判据 |
+|---|---|
+| O(1) | abs 1e-10、rel 1e-9 |
+| > 1e6 | 只看 rel 1e-12 |
+| < 1e-8 | 只看 abs 1e-15 |
+| 含奇异点/振荡 | 判「不可互验」，跳过而不误报 |
+| 条件数 > 1e8 | 放宽 rel 1e-6，并在 warnings 说明 |
+
+`ok` 的语义是「未发现不一致」——跳过互验返回 `true`，不是 `false`。
+校验不通过也不篡改结果：符号解为主值、数值解留作 alt。
+
+### 修掉的三处问题
+
+- `planPipeline` 原先把「依赖声明顺序的上一步」当默认依赖，遇到 `needs` 指向后声明步骤时会造出假环；改为只在显式 `needs` 或参数引用时建边，无依赖步骤退回声明顺序。
+- `verifyPair` 三处「不可互验」返回 `ok:false`，调用方会当失败处理；统一改 `ok:true`。
+- `pipeline` 的 hint 写着「每步可写内核能力名」但实际不成立（报 unknown_subcommand）；已补回退，`op:"integrate"` 现在等价于 `kernel` + `capability:"integrate"`。
+
+### 测试
+
+`r119-routing.mjs`（56 项）、`r120-coupling.mjs`（45 项）、`r121-pipeline.mjs`（23 项）。
+
+---
+
+**内核补上代数数域，56 个数学领域全部落地。**
+
 **内核补上代数数域，56 个数学领域全部落地。**
 
 ### 新增内核能力：`numberfield`

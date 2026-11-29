@@ -38,6 +38,12 @@ import { judgeScaling } from './features/deduction/scaling.js'
 import { lookupAnchor } from './features/deduction/anchor.js'
 import { runExtractNumbers } from './features/graph/extract-numbers.js'
 import { runUnitsAudit } from './features/graph/units-audit.js'
+import { routeDomain } from './features/routing/domain.js'
+import { dispatchType } from './features/routing/type-dispatch.js'
+import { resolveSymbolic, pickSymbolic, SYMBOLIC_ROUTES } from './features/routing/symbolic.js'
+import { suggestNames } from './features/registry/capabilities.js'
+import { planPipeline, resolveRefs, type PipelineStep } from './features/coupling/pipeline.js'
+import { verifyPair } from './features/coupling/verifier.js'
 import { runTimelineCheck } from './features/graph/timeline-check.js'
 import { loadStateBook, saveStateBook } from './io/state-store.js'
 import { buildEngine } from './core/engine.js'
@@ -238,6 +244,88 @@ async function assertKernelCapability(capability: string): Promise<void> {
   }
   if (!kernelCapabilityCache.includes(capability)) {
     throw new CalcError('unknown_subcommand', '未知内核能力：' + capability, '可用：' + kernelCapabilityCache.join('、'))
+  }
+}
+
+/**
+ * 执行 pipeline 编排：按 DAG 顺序逐步调用，前序输出经 {{步骤.字段}} 引用注入。
+ *
+ * 依赖由 needs 或参数引用推断；本层只做拓扑排序、引用替换与结果传递，
+ * 不做任何领域决策，也不改写步骤自身的结果。
+ *
+ * @param args - 含 steps 的参数袋
+ * @returns 各步结果与执行轨迹
+ * @throws CalcError 步骤声明非法（空、重名、缺依赖、有环）或步骤 op 不认识时
+ */
+async function runPipelineSpec(args: Record<string, unknown>): Promise<DispatchOutcome> {
+  const rawSteps = args['workflow']
+  if (!Array.isArray(rawSteps) || rawSteps.length === 0) {
+    throw new CalcError(
+      'missing_params',
+      'pipeline 需要 workflow 数组',
+      '例如 {operation:"pipeline", workflow:[{as:"s1", op:"evaluate", args:{expression:"2+3"}},{as:"s2", op:"evaluate", args:{expression:"{{s1.value}}*10"}}]}。',
+    )
+  }
+  const steps: PipelineStep[] = []
+  for (const item of rawSteps) {
+    const record = asRecord(item)
+    if (record === undefined) {
+      throw new CalcError('invalid_argument', 'workflow 里每一项必须是对象', '每步形如 {as:"s1", op:"evaluate", args:{...}}。')
+    }
+    const alias = typeof record['as'] === 'string' ? record['as'] : ''
+    const op = typeof record['op'] === 'string' ? record['op'] : ''
+    if (alias === '' || op === '') {
+      throw new CalcError('invalid_argument', 'workflow 每项都需要 as 与 op', 'as 是步骤名（供后续引用），op 是要调用的 operation。')
+    }
+    const needsRaw = record['needs']
+    const needs = Array.isArray(needsRaw) ? needsRaw.filter((entry): entry is string => typeof entry === 'string') : undefined
+    steps.push({
+      as: alias,
+      op,
+      args: asRecord(record['args']) ?? {},
+      ...(needs === undefined ? {} : { needs }),
+    })
+  }
+  let plan
+  try {
+    plan = planPipeline(steps)
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error)
+    throw new CalcError('invalid_argument', '编排声明有误：' + message, '需要：步骤名唯一、依赖存在、无环。')
+  }
+  const outputs = new Map<string, unknown>()
+  const records: Array<{ step: string; op: string; result: string; value: unknown }> = []
+  for (const name of plan.order) {
+    const step = steps.find((item) => item.as === name)
+    if (step === undefined) continue
+    const callArgs = resolveRefs(step.args ?? {}, outputs) as Record<string, unknown>
+    // op 可以是 operation 名，也可以直接写内核能力名（integrate/survival/…）：
+    // 前者在 dispatchNew 里命中，后者回退到 kernel 分支。名字是否真能用交给内核判别，
+    // 这样没装 Python 时报的是 unavailable 而不是「不认识」。
+    let outcome = await Promise.resolve(dispatchNew(step.op, callArgs))
+    if ((outcome === null || outcome === undefined) && FALLBACK_CAPABILITIES.has(step.op)) {
+      outcome = await Promise.resolve(dispatchNew('kernel', { ...callArgs, capability: step.op }))
+    }
+    if (outcome === null || outcome === undefined) {
+      throw new CalcError(
+        'unknown_subcommand',
+        '步骤 ' + name + ' 的 op 不认识：' + step.op,
+        '可用 operation 见 help，也可以直接写内核能力名（如 integrate、survival）。',
+      )
+    }
+    outputs.set(name, { value: outcome.value, result: outcome.result })
+    records.push({ step: name, op: step.op, result: outcome.result, value: outcome.value })
+  }
+  const lines = ['═══ 编排（' + records.length + ' 步）═══', '', '  顺序：' + plan.order.join(' → ')]
+  for (const record of records) {
+    const head = record.result.split('\n').map((line) => line.trim()).filter((line) => line !== '')[0] ?? ''
+    lines.push('  ' + record.step + '（' + record.op + '）→ ' + head.slice(0, 100))
+  }
+  const last = records[records.length - 1]
+  lines.push('', '  末步 ' + last.step + ' 结果：', last.result.split('\n').map((line) => '    ' + line).join('\n'))
+  return {
+    result: lines.join('\n'),
+    value: { steps: records, order: plan.order, edges: plan.edges, trace: plan.trace, last: last.value },
   }
 }
 
@@ -600,6 +688,86 @@ export function dispatchNew(operation: string, rawArgs: Record<string, unknown>)
      * `await Promise.resolve(...)`，所以这里返回 Promise 也能被正确等待。
      * 常驻进程让第二次调用从 ~930 ms 降到 ~5 ms（实测）。
      */
+    /**
+     * 路由诊断：说明一个表达式会被分到哪个域、走哪条代数路径、该交给谁算。
+     *
+     * 纯只读，不做计算 —— 路由只选择，耦合只传递。
+     */
+    case 'route': {
+      const source = str(args, 'expression') ?? str(args, 'expr') ?? ''
+      if (source === '') {
+        throw new CalcError('missing_params', 'route 需要 expression', '例如 {operation:"route", expression:"x^2-5x+6"}。')
+      }
+      const domain = routeDomain(source)
+      const typed = dispatchType(source)
+      const verb = (str(args, 'capability') ?? str(args, 'verb') ?? '').trim().toLowerCase()
+      const symbolic = verb === '' ? null : resolveSymbolic(verb)
+      const lines = [
+        '═══ 路由诊断 ═══',
+        '',
+        '  表达式：' + source,
+        '  计算域：' + domain.domain + '（' + domain.reason + '）',
+        '  系数类型：' + typed.coefficient + ' → 代数路径 ' + typed.path,
+      ]
+      if (symbolic !== null) {
+        lines.push('  符号路由：' + symbolic.requested + ' → ' + symbolic.capability + '（' + symbolic.engine + '）'
+          + (symbolic.fallback === undefined ? '' : '，回退 ' + symbolic.fallback))
+      } else if (verb !== '') {
+        const pool = [...Object.keys(SYMBOLIC_ROUTES), ...FALLBACK_CAPABILITIES]
+        const near = suggestNames(verb, pool, 3)
+        lines.push('  符号路由：' + verb + ' 不在统一动词表内'
+          + (near.length === 0 ? '（也没有相近名字，可传 operation:"kernel" 直调内核）' : '（相近：' + near.join('、') + '）'))
+      }
+      lines.push('', '  判定步骤：' + domain.trace.join(' / '))
+      lines.push('  类型步骤：' + typed.trace.join(' / '))
+      return {
+        result: lines.join('\n'),
+        value: { domain, type: typed, symbolic },
+      } as never
+    }
+
+    /**
+     * 融合校验：符号解与数值解各算一遍，按量级分级容差比对。
+     *
+     * 不篡改结果 —— 只报差多少，由调用方决定信谁。
+     */
+    case 'verify': {
+      const a = num(args, 'symbolic')
+      const b = num(args, 'numeric')
+      if (a === undefined || b === undefined) {
+        throw new CalcError('missing_params', 'verify 需要 symbolic 与 numeric 两个数值', '例如 {operation:"verify", symbolic:0.4596976941, numeric:0.45969769413}。')
+      }
+      const verdict = verifyPair(a, b, {
+        magnitude: num(args, 'magnitude'),
+        conditionNumber: num(args, 'conditionNumber'),
+        singular: bool(args, 'singular') === true,
+      })
+      const lines = [
+        '═══ 融合校验 ═══',
+        '',
+        '  符号解 a = ' + String(a) + '，数值解 b = ' + String(b),
+        '  绝对差 = ' + verdict.absDiff.toExponential(3) + '，相对差 = ' + verdict.relDiff.toExponential(3),
+        '  容差档 = ' + verdict.tolerance.band,
+        verdict.absDiff === verdict.absDiff
+          ? '  容差 = ' + (verdict.tolerance.abs === undefined ? '-' : verdict.tolerance.abs.toExponential(1))
+            + ' / ' + (verdict.tolerance.rel === undefined ? '-' : verdict.tolerance.rel.toExponential(1))
+          : '  容差 = 不比对',
+        '',
+        '  结论：' + (verdict.verdict === 'pass' ? '通过' : verdict.verdict === 'fail' ? '不一致' : '不可互验') + ' —— ' + verdict.note,
+      ]
+      return { result: lines.join('\n'), value: verdict, ok: verdict.verdict !== 'fail' } as never
+    }
+
+    /**
+     * 编排：把多个能力连成显式 DAG，前一步输出经引用喂给后一步。
+     *
+     * workflow 声明「哪一步用哪个 operation、参数里哪些值来自前序输出」；
+     * 依赖由 needs 或参数里的 {{步骤.字段}} 引用推断，本层只做拓扑排序与传递。
+     */
+    case 'pipeline': {
+      return runPipelineSpec(args) as never
+    }
+
     case 'kernel': {
       const capability = str(args, 'capability') ?? ''
       if (capability === '') {
@@ -1515,6 +1683,10 @@ function relations(): RelationIndex {
 
 /** 已迁移的 operation 清单（供 help / 测试核对）。 */
 export const MIGRATED_OPERATIONS = [
+  // 路由与耦合（链接层）
+  'route',
+  'verify',
+  'pipeline',
   'random',
   'currency',
   // 推演与对账（第 6 步）

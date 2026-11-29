@@ -199,6 +199,7 @@ const PARAMETER_SPEC = {
    * 这些键不登记进 PARAMETER_SPEC 的话，tool 层会把它们当「认不出来的参数」
    * 写进 notice —— 每次 kernel 调用都带一句误导提示（实测）。
    */
+  verb: { type: 'string', description: 'route：要诊断的数学动词（如 integrate/diff/solve），用于查询它会被路由到哪个能力' },
   capability: {
     type: 'string',
     description: 'kernel 的能力名：integrate/differentiate/simplify/solve/dsolve/series/limit/linalg/stats/optimize/root_find/number_theory/fft/ode_num；health/capabilities 查内核状态',
@@ -555,6 +556,17 @@ const PARAMETER_SPEC = {
     items: { type: 'json', description: '{operation,...参数}；也可只写 {expression}' },
     description: '批量：一次提交多条调用（顺序执行、逐条独立报错、互不中断）。单次上限 50 条。别再逐条发工具调用。条目内不能再写 calls。',
   },
+  /** 路由与耦合层（链接机制）：编排、互验、路由诊断。 */
+  workflow: {
+    type: 'array',
+    items: { type: 'json', description: '{as, op, args?, needs?}' },
+    description: 'pipeline 的步骤列表：as 是步骤名，op 是要调用的 operation，args 里可用 {{步骤.字段}} 引用前序输出；依赖自动从引用推断',
+  },
+  symbolic: { type: 'number', description: 'verify 的主值（符号解）；与 numeric 按量级分级容差比对' },
+  numeric: { type: 'number', description: 'verify 的对照值（数值解）' },
+  singular: { type: 'boolean', description: 'verify：含奇异点或振荡时置 true，跳过互验（不是失败）' },
+  conditionNumber: { type: 'number', description: 'verify：条件数 > 1e8 时放宽相对容差到 1e-6，并在说明里标注病态' },
+  magnitude: { type: 'number', description: 'verify：显式指定结果量级，覆盖「按两值较大者推断」' },
 } as const
 
 /** 插件名。 */
