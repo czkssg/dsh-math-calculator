@@ -227,7 +227,7 @@ const FALLBACK_CAPABILITIES = new Set([
   'lie', 'diffgeom', 'complex', 'econometrics', 'proof',
   'groebner', 'category', 'homology', 'operator', 'proofcheck', 'grouprep',
   'numberfield',
-  'graph_alg', 'qp', 'sobol', 'wavelet', 'cox', 'fem2d', 'algebra', 'specfun', 'numethods', 'timeseries',
+  'graph_alg', 'qp', 'sobol', 'wavelet', 'cox', 'fem2d', 'algebra', 'specfun', 'numethods', 'timeseries', 'transform',
 ])
 
 /**
@@ -827,6 +827,7 @@ export function dispatchNew(operation: string, rawArgs: Record<string, unknown>)
         'matrixB', 'colorCount', 'directed',
         'draws', 'effect', 'power', 'pvals', 'weights', 'nLags', 'link', 'evalAt',
         'priorA', 'priorB', 'priorMean', 'priorSd', 'sigma', 'instruments', 'horizon', 'proportion',
+        'mobius', 'mapPoint', 'path', 'term', 'sets', 'targetVar',
 ])
       const aliases: Record<string, string> = { expression: 'expr', variable: 'var', degree: 'order' }
       const rawArgs = args as Record<string, unknown>
@@ -841,7 +842,7 @@ export function dispatchNew(operation: string, rawArgs: Record<string, unknown>)
        * 只回退**语义真等价**的四项。dsolve/series/limit/linalg… 内置没有对应物，
        * 硬回退会让调用方拿到「看起来对」的错结果——宁可报 unavailable（不猜）。
        */
-      const builtinFallback: Record<string, { operation: string; map: (a: Record<string, unknown>) => Record<string, unknown> }> = {
+      const builtinFallback: Record<string, { operation: string; map: (a: Record<string, unknown>) => Record<string, unknown>; unsupported?: (a: Record<string, unknown>) => boolean }> = {
         integrate: {
           operation: 'integral',
           map: (a) => ({ expression: a['expr'], variable: a['var'], from: a['from'], to: a['to'] }),
@@ -871,7 +872,7 @@ export function dispatchNew(operation: string, rawArgs: Record<string, unknown>)
         .catch((error: unknown) => {
           if (error instanceof CalcError && error.type === 'unavailable') {
             const fallback = builtinFallback[capability]
-            if (fallback !== undefined) {
+            if (fallback !== undefined && !(fallback.unsupported?.(callArgs) ?? false)) {
               const outcome = dispatchNew(fallback.operation, fallback.map(callArgs)) as { result?: string; value?: unknown }
               return {
                 result: String(outcome.result ?? ''),

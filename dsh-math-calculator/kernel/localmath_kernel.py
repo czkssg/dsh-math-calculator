@@ -8,7 +8,9 @@
 不用裸 sympify —— 那等于 eval。
 """
 import ast
+import itertools
 import json
+import re
 import sys
 import traceback
 
@@ -35,8 +37,8 @@ SAFE_CONSTS = {"pi": None, "E": None, "I": None}
 
 #: 能力表。params 里的 ? 表示可选；给 AI 看，也用于参数校验提示。
 CAPABILITIES = {
-    "integrate": {"domain": "calculus", "engine": "sympy", "params": ["expr", "var?", "from?", "to?"],
-                  "desc": "符号积分；给 from/to 为定积分"},
+    "integrate": {"domain": "calculus", "engine": "sympy", "params": ["expr", "var?", "from?", "to?", "op?", "bounds?"],
+                  "desc": "符号积分；给 from/to 为定积分；op=multi 时按 bounds（[[变量,下界,上界],...]）做多重积分"},
     "differentiate": {"domain": "calculus", "engine": "sympy", "params": ["expr", "var?", "order?"],
                       "desc": "求导，order 为阶数"},
     "simplify": {"domain": "algebra", "engine": "sympy", "params": ["expr"], "desc": "化简"},
@@ -73,8 +75,8 @@ CAPABILITIES = {
                 "params": ["op", "x", "n?", "y?"],
                 "desc": "op=besselj/bessely/erf/erfc/gamma/beta/digamma；beta 需要 y"},
     "combinatorics": {"domain": "discrete_math", "engine": "sympy",
-                      "params": ["op", "n", "k?"],
-                      "desc": "op=nCr/nPr/factorial/stirling1/stirling2/catalan/partition/partitions"},
+                      "params": ["op", "n?", "k?", "data?", "sets?"],
+                      "desc": "op=nCr/nPr/factorial/stirling1/stirling2/catalan/partition/partitions/inclusion（容斥，sets 为集合数组）/genfun（由数列前若干项猜有理生成函数）"},
     "markov": {"domain": "stochastic_process", "engine": "numpy",
                "params": ["transition"], "desc": "马尔可夫链稳态分布，transition 为行随机矩阵"},
     "fractal": {"domain": "fractal_geometry", "engine": "numpy",
@@ -122,8 +124,8 @@ CAPABILITIES = {
              "params": ["logpdf", "x0?", "steps?", "burn?", "step_size?"],
              "desc": "Metropolis-Hastings 采样，返回均值/方差/接受率"},
     "logic": {"domain": "logic_sat", "engine": "numpy",
-              "params": ["clauses", "varCount?", "op?"],
-              "desc": "op=satisfiable/truth_table；clauses 为文字数组 [[1,-2],[2,3]]；varCount 仅 truth_table 用"},
+              "params": ["clauses?", "varCount?", "op?", "expr?"],
+              "desc": "op=satisfiable/truth_table（clauses 为文字数组 [[1,-2],[2,3]]，varCount 仅 truth_table 用）/simplify（expr 为布尔表达式，给 DNF 与 CNF）"},
     "lqr": {"domain": "optimal_control", "engine": "numpy",
             "params": ["a", "b", "qMatrix", "rMatrix"],
             "desc": "离散 LQR：解代数 Riccati 得反馈增益 K（q/r 与工具参数撞类型，已改名）"},
@@ -164,8 +166,11 @@ CAPABILITIES = {
                  "params": ["metric", "coords"],
                  "desc": "2D 度量 → 逆度量、Christoffel 符号、Ricci 标量"},
     "complex": {"domain": "complex_analysis", "engine": "sympy",
-                "params": ["expr", "var?", "atPoint?"],
-                "desc": "留数与围道积分（2πi·留数）；atPoint 为极点位置，省略取 0（at 与工具参数撞类型）"},
+                "params": ["op", "expr", "var?", "atPoint?", "mobius?", "mapPoint?", "path?", "targetVar?", "func?", "order?"],
+                "desc": "op=residue（默认留数与 2πi 围道）/conformal（Möbius 映射）/contour（参数化围道积分）/singularity（奇点分类）/laurent（洛朗展开）/analytic（zeta、gamma 解析延拓）"},
+    "transform": {"domain": "integral_transform", "engine": "sympy",
+                "params": ["op", "expr?", "term?", "var?", "targetVar?"],
+                "desc": "op=laplace/ilaplace/fourier/ifourier（变换对）/ztrans（term 关于 n 的 Z 变换）/conv_radius（幂级数收敛半径 = 最近奇点距离）"},
     "econometrics": {"domain": "econometrics", "engine": "numpy",
                      "params": ["labels", "design", "groups"],
                      "desc": "面板固定效应（组内去均值）估计；labels 为因变量，design 为设计矩阵（y/x 与工具参数撞类型）"},
@@ -335,6 +340,21 @@ def cap_integrate(args):
     var = args.get("var") or "x"
     sym = sp.Symbol(var)
     parsed = symbolize(expr)
+    int_op = (args.get("op") or "").lower()
+    if int_op not in ("", "definite", "indefinite", "multi"):
+        raise RpcError("NO_CAPABILITY", "未知 integrate op：" + int_op,
+                       "可用：definite/indefinite/multi（multi 需 bounds）")
+    if int_op == "multi":
+        bounds = args.get("bounds")
+        if not isinstance(bounds, list) or not bounds:
+            raise RpcError("ARITY_MISMATCH", "multi 需要 bounds（逐层积分区间）",
+                           "例如 [[x,0,1],[y,0,x]] 表示 dx 从 0 到 1、dy 从 0 到 x")
+        out = parsed
+        for item in reversed(bounds):
+            if not isinstance(item, (list, tuple)) or len(item) != 3:
+                raise RpcError("ARITY_MISMATCH", "bounds 每项必须是 [变量, 下界, 上界]", "")
+            out = sp.integrate(out, (sp.Symbol(str(item[0])), parse_bound(item[1]), parse_bound(item[2])))
+        return result_value(out)
     lo, hi = args.get("from"), args.get("to")
     if lo is not None and hi is not None:
         out = sp.integrate(parsed, (sym, parse_bound(lo), parse_bound(hi)))
@@ -1207,6 +1227,79 @@ def cap_combinatorics(args):
     op = (args.get("op") or "").lower()
     n = args.get("n")
     k = args.get("k")
+    if op == "inclusion":
+        raw_sets = args.get("sets")
+        if not isinstance(raw_sets, list) or not raw_sets:
+            raise RpcError("ARITY_MISMATCH", "inclusion 需要 sets（集合的二维数组）",
+                           "例如 sets:[[1,2,3],[2,3,4],[3,4,5]]")
+        groups = []
+        for one in raw_sets:
+            if not isinstance(one, (list, tuple)):
+                raise RpcError("ARITY_MISMATCH", "sets 每项必须是数组", "")
+            groups.append(set(str(item) for item in one))
+        m = len(groups)
+        order_counts = []
+        for size in range(1, m + 1):
+            total = 0
+            for combo in itertools.combinations(range(m), size):
+                inter = set(groups[combo[0]])
+                for idx in combo[1:]:
+                    inter &= groups[idx]
+                total += len(inter)
+            order_counts.append(total)
+        union_size = sum((1 if idx % 2 == 0 else -1) * order_counts[idx]
+                         for idx in range(m))
+        details = "；".join("{}-交集共 {}".format(idx + 1, cnt) for idx, cnt in enumerate(order_counts))
+        return {"value": "容斥：|A1 ∪ … ∪ A{}| = {}（{}）".format(m, union_size, details),
+                "numeric": float(union_size), "precision": "exact", "engine": "python",
+                "unionSize": union_size,
+                "orderCounts": order_counts,
+                "inclusionExclusion": " - ".join([str(order_counts[0])] +
+                                                 ["{} {}".format("-" if idx % 2 == 1 else "+", order_counts[idx])
+                                                  for idx in range(1, m)])}
+    if op == "genfun":
+        raw_data = args.get("data")
+        if raw_data is None:
+            raw_data = args.get("seq")
+        values = need_number_list(raw_data, "data")
+        a = [sp.Rational(str(v)) for v in values]
+        total = len(a)
+        if total < 4:
+            raise RpcError("ARITY_MISMATCH", "genfun 至少需要 4 项", "给 data:[1,2,3,4,5,6] 这类前若干项")
+        coeffs = None
+        degree = None
+        for d in range(1, total // 2 + 1):
+            rows = [[a[idx - i - 1] for i in range(d)] for idx in range(d, 2 * d)]
+            rhs = [a[idx] for idx in range(d, 2 * d)]
+            try:
+                sol = sp.Matrix(rows).solve(sp.Matrix(rhs))
+            except Exception:  # noqa: BLE001
+                continue
+            trial = [sp.simplify(v) for v in sol]
+            if all(sp.simplify(a[idx] - sum(trial[i] * a[idx - i - 1] for i in range(d))) == 0
+                   for idx in range(d, total)):
+                coeffs = trial
+                degree = d
+                break
+        if coeffs is None:
+            raise RpcError("DOMAIN_ERROR", "未找到低阶常系数递推（阶数上限 {}）".format(total // 2),
+                           "序列可能不是有理生成函数；给更多项或改用拟合")
+        x = sp.Symbol("x")
+        denominator = sp.Integer(1)
+        for i, c in enumerate(coeffs, start=1):
+            denominator -= c * x ** i
+        numerator = sp.Integer(0)
+        for idx in range(degree):
+            value = a[idx]
+            for i in range(1, min(idx, degree) + 1):
+                value -= coeffs[i - 1] * a[idx - i]
+            numerator += sp.simplify(value) * x ** idx
+        gen = sp.simplify(numerator / denominator)
+        recurrence = "a_n = " + " + ".join("{}*a_(n-{})".format(c, i + 1) for i, c in enumerate(coeffs))
+        return {"value": "生成函数 {}（递推 {}，{})".format(str(gen), recurrence, "阶数 " + str(degree)),
+                "numeric": None, "precision": "exact", "engine": "sympy",
+                "generatingFunction": str(gen), "recurrence": recurrence,
+                "order": degree, "numerator": str(numerator), "denominator": str(denominator)}
     if isinstance(n, bool) or not isinstance(n, int):
         raise RpcError("ARITY_MISMATCH", "combinatorics 需要整数 n", "例如 {op:'nCr', n:10, k:3}")
     if op == "ncr":
@@ -1895,6 +1988,25 @@ def _dpll(clauses, assignment):
 
 
 def cap_logic(args):
+    import sympy as sp
+
+    op = (args.get("op") or "satisfiable").lower()
+    if op == "simplify":
+        raw = args.get("expr")
+        if not isinstance(raw, str) or not raw.strip():
+            raise RpcError("ARITY_MISMATCH", "simplify 需要 expr（布尔表达式字符串）",
+                           "例如 expr:'(x & ~x) | (x & y)'")
+        names = sorted(set(re.findall(r"[A-Za-z_][A-Za-z_0-9]*", raw)))
+        locals_map = {name: sp.Symbol(name) for name in names}
+        try:
+            parsed_expr = sp.sympify(raw, locals=locals_map)
+        except Exception as exc:  # noqa: BLE001
+            raise RpcError("PARSE_ERROR", "布尔表达式解析失败：" + str(exc), "用 & | ~ 连接变量")
+        dnf = sp.simplify_logic(parsed_expr, form="dnf")
+        cnf = sp.simplify_logic(parsed_expr, form="cnf")
+        return {"value": "{} 的 DNF：{}；CNF：{}".format(raw, str(dnf), str(cnf)),
+                "numeric": None, "precision": "exact", "engine": "sympy",
+                "dnf": str(dnf), "cnf": str(cnf)}
     clauses = args.get("clauses")
     if not isinstance(clauses, list) or not clauses:
         raise RpcError("ARITY_MISMATCH", "logic 需要 clauses（CNF 子句数组）",
@@ -1910,7 +2022,6 @@ def cap_logic(args):
             literals.append(literal)
         parsed.append(literals)
     variables = max(abs(l) for clause in parsed for l in clause)
-    op = (args.get("op") or "satisfiable").lower()
     if op == "satisfiable":
         solution = _dpll(parsed, {})
         if solution is None:
@@ -2511,24 +2622,247 @@ def cap_diffgeom(args):
                             str(christoffel[(k, i, j)]) for k in range(2) for i in range(2) for j in range(2)}}
 
 
+def _parse_complex(value):
+    """把字符串 / [实部, 虚部] / 数字解析成 sympy 复数表达式。"""
+    import sympy as sp
+    if isinstance(value, bool):
+        raise RpcError("ARITY_MISMATCH", "复数不能是布尔值", "")
+    if isinstance(value, (list, tuple)):
+        if len(value) != 2:
+            raise RpcError("ARITY_MISMATCH", "复数数组必须是 [实部, 虚部]", "")
+        return sp.sympify(str(value[0])) + sp.I * sp.sympify(str(value[1]))
+    if isinstance(value, (int, float)):
+        return sp.Float(value) if isinstance(value, float) else sp.Integer(value)
+    return symbolize(str(value))
+
+
+def _complex_of(raw, label):
+    """解析必填复数参数，缺失时给出可操作的提示。"""
+    if raw is None:
+        raise RpcError("ARITY_MISMATCH", label + " 必填", "可写 '1+2*I' 或 [1, 2]")
+    return _parse_complex(raw)
+
+
 def cap_complex(args):
     import sympy as sp
     from sympy.series.residues import residue
 
-    expression = symbolize(need(args, "expr"))
-    symbol = sp.Symbol(args.get("var") or "z")
+    op = (args.get("op") or "residue").lower()
     # atPoint：at 在工具参数里是 array（ODE 精确输出时点），会撞类型。
     point_raw = args.get("atPoint")
+    if op not in ("residue", "analytic", "conformal", "contour", "singularity", "laurent"):
+        raise RpcError("NO_CAPABILITY", "未知 complex op：" + op,
+                       "可用：residue/analytic/conformal/contour/singularity/laurent")
+
+    if op == "analytic":
+        # 解析延拓：zeta / gamma 在原发散区域的延拓值（zeta(-1) = -1/12）。
+        func = (args.get("func") or "zeta").lower()
+        point = _complex_of(point_raw, "analytic 的 atPoint")
+        if func == "zeta":
+            value = sp.zeta(point)
+            name = "ζ"
+        elif func == "gamma":
+            value = sp.gamma(point)
+            name = "Γ"
+        else:
+            raise RpcError("NO_CAPABILITY", "analytic 目前支持 zeta / gamma",
+                           "其余函数的解析延拓需要具体的级数表示")
+        simple = sp.simplify(value)
+        numeric = None
+        if simple.is_number and simple.is_real:
+            numeric = float(sp.N(simple))
+        return {"value": "{}({}) = {}（解析延拓值）".format(name, str(point), str(simple)),
+                "numeric": numeric, "precision": "exact", "engine": "sympy",
+                "analytic": str(simple), "func": func, "point": str(point)}
+
+    if op == "conformal":
+        raw = args.get("mobius")
+        if not isinstance(raw, list) or len(raw) != 4:
+            raise RpcError("ARITY_MISMATCH", "conformal 需要 mobius（4 个复数 a,b,c,d）",
+                           "例如 mobius:['1','-I','1','I'] 把上半平面映到单位盘")
+        a, b, c, d = [_parse_complex(v) for v in raw]
+        det = sp.simplify(a * d - b * c)
+        if det == 0:
+            raise RpcError("DOMAIN_ERROR", "Möbius 变换退化：ad - bc = 0", "检查四个系数")
+        z0 = _complex_of(args.get("mapPoint"), "conformal 的 mapPoint")
+        w = sp.simplify((a * z0 + b) / (c * z0 + d))
+        modulus = sp.simplify(sp.Abs(w))
+        return {"value": "w = {}({}) 在 z={} 处取值 {}（|w| = {}）".format(
+                    "Möbius", "ad-bc=" + str(det), str(z0), str(w), str(modulus)),
+                "numeric": float(sp.N(modulus)) if modulus.is_number else None,
+                "precision": "exact", "engine": "sympy",
+                "w": str(w), "real": str(sp.simplify(sp.re(w))), "imag": str(sp.simplify(sp.im(w))),
+                "modulus": str(modulus), "determinant": str(det)}
+
+    if op == "contour":
+        f = symbolize(need(args, "expr"))
+        zsym = sp.Symbol(args.get("var") or "z")
+        path_expr = symbolize(str(need(args, "path")))
+        tsym = sp.Symbol(args.get("targetVar") or "t")
+        lo, hi = args.get("from"), args.get("to")
+        if lo is None or hi is None:
+            raise RpcError("ARITY_MISMATCH", "contour 需要 from/to（参数 t 的区间）", "例如 path:'exp(I*t)', from:0, to:'2*pi'")
+        dz = sp.diff(path_expr, tsym)
+        integrand = sp.simplify(f.subs(zsym, path_expr) * dz)
+        try:
+            value = sp.simplify(sp.integrate(integrand, (tsym, parse_bound(lo), parse_bound(hi))))
+        except Exception as exc:  # noqa: BLE001
+            raise RpcError("DOMAIN_ERROR", "围道积分失败：" + str(exc), "检查被积函数与路径参数化")
+        # 复值积分不能用实部冒充 numeric —— 那会把 2*pi*I 报成 0。
+        numeric = None
+        modulus = None
+        if value.is_number:
+            if sp.simplify(sp.im(value)) == 0:
+                numeric = float(sp.N(sp.re(value)))
+            else:
+                modulus = str(sp.simplify(sp.Abs(value)))
+        payload = {"value": "∮ {}({}) d{} = {}（路径 {}）".format(
+                       str(f), str(zsym), str(zsym), str(value), str(path_expr)),
+                   "numeric": numeric, "precision": "exact", "engine": "sympy",
+                   "integral": str(value),
+                   "real": str(sp.simplify(sp.re(value))), "imag": str(sp.simplify(sp.im(value)))}
+        if modulus is not None:
+            payload["modulus"] = modulus
+        return payload
+
+    if op == "singularity":
+        f = symbolize(need(args, "expr"))
+        zsym = sp.Symbol(args.get("var") or "z")
+        point = _complex_of(point_raw, "singularity 的 atPoint")
+        try:
+            all_sing = sp.singularities(f, zsym)
+            all_text = "（无）" if all_sing == sp.EmptySet else "、".join(str(v) for v in all_sing)
+        except Exception:  # noqa: BLE001
+            all_text = "（无法枚举）"
+        lim = sp.limit(f, zsym, point)
+        if lim.is_finite:
+            kind, order = "可去奇点", 0
+        else:
+            order = None
+            for k in range(1, 11):
+                probe = sp.simplify(sp.limit((zsym - point) ** k * f, zsym, point))
+                if probe.is_finite and probe != 0:
+                    order = k
+                    break
+            kind = "极点（{} 阶）".format(order) if order is not None else "本性奇点"
+        return {"value": "{} 在 {}={} 处是{}；全部奇点：{}".format(
+                    str(f), str(zsym), str(point), kind, all_text),
+                "numeric": float(order) if order is not None else None,
+                "precision": "exact", "engine": "sympy",
+                "kind": kind, "order": order, "limit": str(lim), "singularities": all_text}
+
+    if op == "laurent":
+        f = symbolize(need(args, "expr"))
+        zsym = sp.Symbol(args.get("var") or "z")
+        point = _complex_of(point_raw, "laurent 的 atPoint")
+        order = int(args.get("order") or 5)
+        if order < 1:
+            raise RpcError("ARITY_MISMATCH", "laurent 的 order 至少为 1", "")
+        try:
+            ser = sp.series(f, zsym, point, order)
+        except Exception as exc:  # noqa: BLE001
+            raise RpcError("DOMAIN_ERROR", "洛朗展开失败：" + str(exc), "检查展开点是否为孤立奇点")
+        return {"value": "{} 在 {}={} 处的洛朗展开（至 {} 阶）：{}".format(
+                    str(f), str(zsym), str(point), order, str(ser)),
+                "numeric": None, "precision": "exact", "engine": "sympy",
+                "laurent": str(ser)}
+
+    # 默认（op 缺省或 residue）：留数与围道积分
+    expression = symbolize(need(args, "expr"))
+    symbol = sp.Symbol(args.get("var") or "z")
     point = sp.Integer(0) if point_raw is None else (sp.oo if str(point_raw) == "oo" else parse_bound(point_raw))
     try:
         value = residue(expression, symbol, point)
     except Exception as exc:  # noqa: BLE001
         raise RpcError("DOMAIN_ERROR", "留数计算失败：" + str(exc), "检查极点阶数与表达式")
     contour = sp.simplify(2 * sp.pi * sp.I * value)
+    residue_simple = sp.simplify(value)
+    residue_numeric = None
+    if residue_simple.is_number and sp.simplify(sp.im(residue_simple)) == 0:
+        residue_numeric = float(sp.N(sp.re(residue_simple)))
     return {"value": "Res({}, {}={}) = {}；逆时针围道积分 = {}".format(
-                str(expression), symbol, str(point), str(sp.simplify(value)), str(contour)),
-            "numeric": None, "precision": "exact", "engine": "sympy",
-            "residue": str(sp.simplify(value)), "contourIntegral": str(contour)}
+                str(expression), symbol, str(point), str(residue_simple), str(contour)),
+            "numeric": residue_numeric, "precision": "exact", "engine": "sympy",
+            "residue": str(residue_simple), "contourIntegral": str(contour)}
+
+
+def cap_transform(args):
+    import sympy as sp
+
+    op = (args.get("op") or "laplace").lower()
+    t = sp.Symbol(args.get("var") or "t")
+    s = sp.Symbol(args.get("targetVar") or "s")
+
+    if op in ("laplace", "ilaplace", "fourier", "ifourier"):
+        f = symbolize(need(args, "expr"))
+        try:
+            if op == "laplace":
+                value = sp.laplace_transform(f, t, s, noconds=True)
+                label = "L{f}(s)"
+            elif op == "ilaplace":
+                value = sp.inverse_laplace_transform(f, s, t, noconds=True)
+                label = "L^-1{F}(t)"
+            elif op == "fourier":
+                value = sp.fourier_transform(f, t, s, noconds=True)
+                label = "F{f}(s)"
+            else:
+                value = sp.inverse_fourier_transform(f, s, t, noconds=True)
+                label = "F^-1{F}(t)"
+        except Exception as exc:  # noqa: BLE001
+            raise RpcError("DOMAIN_ERROR", "变换失败：" + str(exc), "检查表达式与变量")
+        simple = sp.simplify(value)
+        return {"value": "{} = {}（{} → {}）".format(label, str(simple), str(t), str(s)),
+                "numeric": None, "precision": "exact", "engine": "sympy",
+                "transform": str(simple)}
+
+    if op == "ztrans":
+        # 注意：带 integer/nonnegative 假设的 Symbol("n") 与 symbolize 出的无假设 n
+        # 不相等，sympy 会把 n 当常数提出求和号 → Piecewise 里出现 n*Sum(...)。
+        n = sp.Symbol("n")
+        term = symbolize(str(need(args, "term"))).subs(sp.Symbol("n"), n)
+        try:
+            value = sp.summation(term * s ** (-n), (n, 0, sp.oo))
+        except Exception as exc:  # noqa: BLE001
+            raise RpcError("DOMAIN_ERROR", "Z 变换求和失败：" + str(exc), "检查 term 关于 n 的表达式")
+        if isinstance(value, sp.Piecewise):
+            value = value.args[0][0]
+        simple = sp.simplify(value)
+        return {"value": "Z{{a_n}}(z) = {}（term = {}，n ≥ 0）".format(str(simple), str(term)),
+                "numeric": None, "precision": "exact", "engine": "sympy",
+                "transform": str(simple)}
+
+    if op in ("conv_radius", "radius"):
+        f = symbolize(need(args, "expr"))
+        x = t
+        try:
+            sings = sp.singularities(f, x)
+        except Exception as exc:  # noqa: BLE001
+            raise RpcError("DOMAIN_ERROR", "奇点分析失败：" + str(exc), "检查表达式是否为单值解析函数")
+        if sings == sp.EmptySet:
+            radius = sp.oo
+            nearest = "无有限奇点（整函数）"
+        else:
+            pts = list(sings)
+            if any(p == 0 for p in pts):
+                radius = sp.Integer(0)
+                nearest = "0"
+            else:
+                finite = [p for p in pts if p.is_finite]
+                if finite:
+                    nearest_pt = min(finite, key=lambda q: float(sp.N(sp.Abs(q))))
+                    radius = sp.simplify(sp.Abs(nearest_pt))
+                    nearest = str(nearest_pt)
+                else:
+                    radius = sp.oo
+                    nearest = "仅有无穷远奇点"
+        return {"value": "{} 在 0 处幂级数的收敛半径 R = {}（最近奇点 {}）".format(
+                    str(f), str(radius), nearest),
+                "numeric": float(sp.N(radius)) if (radius.is_number and bool(radius.is_finite)) else None,
+                "precision": "exact", "engine": "sympy",
+                "radius": str(radius), "nearest": nearest}
+
+    raise RpcError("NO_CAPABILITY", "未知 transform op：" + op,
+                   "可用：laplace/ilaplace/fourier/ifourier/ztrans/conv_radius")
 
 
 def cap_econometrics(args):
@@ -4239,6 +4573,7 @@ def cap_numethods(args):
 
 HANDLERS = {
     "integrate": cap_integrate,
+    "transform": cap_transform,
     "differentiate": cap_differentiate,
     "simplify": cap_simplify,
     "solve": cap_solve,
@@ -4328,6 +4663,23 @@ def handle(request: dict) -> dict:
     raise RpcError("METHOD_NOT_FOUND", "未知方法：" + str(method), "")
 
 
+def _json_safe(value):
+    """把 float 的 inf/nan 换成 None。
+
+    json.dumps 默认写 Infinity/NaN，但 JS 的 JSON.parse 不接受这两个字面量 ——
+    整条响应会被丢弃，调用方只能等到 30 秒超时，看起来像内核卡死。
+    """
+    if isinstance(value, float):
+        if value != value or value == float("inf") or value == float("-inf"):
+            return None
+        return value
+    if isinstance(value, dict):
+        return {key: _json_safe(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_json_safe(item) for item in value]
+    return value
+
+
 def main() -> None:
     for line in sys.stdin:
         line = line.strip()
@@ -4351,7 +4703,7 @@ def main() -> None:
             payload = {"jsonrpc": "2.0", "id": request_id,
                        "error": {"code": "INTERNAL_ERROR", "message": str(exc),
                                  "hint": traceback.format_exc()[-300:], "retry": "yes"}}
-        sys.stdout.write(json.dumps(payload, ensure_ascii=False) + "\n")
+        sys.stdout.write(json.dumps(_json_safe(payload), ensure_ascii=False, allow_nan=False) + "\n")
         sys.stdout.flush()
         if isinstance(payload.get("result"), dict) and payload["result"].get("shutdown"):
             break

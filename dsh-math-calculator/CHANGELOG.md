@@ -4,6 +4,15 @@
 
 ## [未发布]
 
+### W6：复分析与变换（complex 扩 5 op + transform 新，11 项子能力）
+
+- `complex` 重写为按 op 分派：residue（默认，原行为）、analytic（ζ/Γ 解析延拓）、conformal（Möbius 四系数 + 取值点）、contour（路径参数化围道积分）、singularity（可去 / 极点 k 阶 / 本性）、laurent（洛朗展开）；未知 op 报 NO_CAPABILITY，不再静默当留数。
+- 新增内核能力 `transform`：laplace / ilaplace / fourier / ifourier / ztrans / conv_radius（按最近孤立奇点给收敛半径）。
+- `integrate` 加 op=multi（`bounds` 逐层积分）；`combinatorics` 加 inclusion（容斥原理）与 genfun（由数列前若干项猜有理生成函数）；`logic` 加 simplify（给 DNF 与 CNF）。
+- 实测锚点：Möbius [1,-i,1,i] 把 2i 映到 1/3（|w|=1/3，ad-bc=2i）；∮_{|z|=1} dz/z = 2πi；sin(z)/z 在 0 可去、exp(1/z) 本性、1/(z(z-1)^2) 二阶极点；ζ(-1) = -1/12；L{e^{-t}} = 1/(s+1)；F{e^{-x²}} = √π e^{-π²k²}；Z{1} = z/(z-1)、Z{n} = z/(z-1)²；1/(1-x) 收敛半径 1；∫₀¹∫₀ˣ xy dy dx = 1/8；三集合并集 9-5+1 = 5。
+- 子能力清单进度：✓ 191 → 202，◐ 34 → 31，✗ 186 → 178；进入批次 189 → 178。
+- 守护：test-v3/r132-kernel-w6.mjs（37 项）。
+- 另修三个真实缺陷：① 内核输出 Infinity/NaN 时 `json.dumps` 写裸 `Infinity`，JS 的 `JSON.parse` 不接受 → 整条响应被丢弃、调用方只能等 30 s 超时（现在统一 `_json_safe` + `allow_nan=False`）；② 复值围道积分原先把实部当 `numeric`，2πi 被报成 0；③ 内核不可用时多重积分回退成单变量积分，给出看起来对的错答案（现在 op=multi 或有 bounds 时不回退）。
 ### W5：统计与计量补全（stats 扩 8 op + timeseries 新，15 项子能力）
 
 - `stats` 扩 8 个 op：anova（单因素方差分析）、ci（t 均值区间 / Wilson 比例区间）、power（t 检验与比例功效，可反解所需样本量）、p_adjust（bonferroni / holm / bh）、bootstrap（percentile + basic 区间）、bayes（Beta 与正态共轭更新）、mest（Huber IRLS）、loess（三次权局部线性）。
