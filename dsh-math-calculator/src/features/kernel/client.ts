@@ -76,6 +76,8 @@ export interface KernelResult {
   numeric: number | null
   precision: string
   engine: string
+  /** 内核自己给的限定提示（如 mpc 的控制量截断、PCE 的低拟合度），必须随结果一起透出。 */
+  notice?: string
 }
 
 interface PendingRequest {

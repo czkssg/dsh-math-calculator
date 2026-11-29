@@ -4,6 +4,38 @@
 
 ## [未发布]
 
+### W9：最优化与最优控制（optimize 扩 op + optimal_control 新能力，14 项子能力）
+
+- `optimize` 按 `op` 分派：local/nonlinear/nlp（默认）、integer/milp/ip、global/de、pareto/multiobjective、scheduling/schedule/johnson、duality/dual/shadow、csp/constraint、convex/convexity。
+  - integer：`scipy.optimize.milp`，返回 solution/integrality/mipGap/status。
+  - global：`differential_evolution`（tol=1e-10、polish、maxiter=400）。
+  - pareto：两目标精确权重网格、三目标以上 Dirichlet 抽样，返支配过滤后的 frontier。
+  - scheduling：单机 SPT/EDD，两机 Johnson；machines 只收 1 或 2。
+  - duality：`linprog(method="highs")`，影子价格取 `ineqlin.marginals`、约化成本取 `lower.marginals`。
+- 新能力 `optimal_control`（6 op）：euler_lagrange(el/variational)、hamilton(canonical)、hjb(riccati)、dynamic_programming(dp/mdp)、mpc(model_predictive)、pontryagin(maximum_principle/pmp)。
+  - `_oc_lagrangian` 的坑：symbolize 的 AST 白名单只放行单字母符号，`yp`/`ypp` 报 UNKNOWN_IDENTIFIER；用 `re.sub` 先换成占位单字母 V/W，解析后再 subs 回 Derivative。
+- 实测锚点（探针 w9d_probe.py）：
+  - integer：cost [3,2]、maximize、[[1,1],[1,3]]≤[4,6]、bounds 0..10 → solution [4,0]、目标 12。
+  - global：Rastrigin 在 [-5,5]² → 0。
+  - pareto：`x²+y²` 与 `(x-1)²+(y-1)²`、21 采样 → 21 点互不支配。
+  - scheduling：[3,2,5,4] → SPT [2,1,4,3]、平均完成 7.5、makespan 14；dueDates [6,4,10,8] → EDD 总延迟 5。
+  - duality：min 2x+3y、-x-y≤-4 → 原问题 8、对偶 8、间隙 0、影子价格 [-2]。
+  - csp：x,y,z∈1..3 两两不等 → 6 解；a+b==3 且 a<=b → [(0,3),(1,2)]。
+  - convex：`x²+2y²` → 凸、Hessian 特征值 [2,4]。
+  - E-L：L=y′²−y² → y″+y=0、通解 C1·sin x+C2·cos x。
+  - hamilton：p=2y′、H(y,p)=p²/4+y²。
+  - hjb：a=0,b=1,q=1,r=1,ρ=0 → P=1、u*=−x、残差 0。
+  - MDP：折扣 0.9 两状态 → values [10,10]、264 次迭代。
+  - MPC：horizon 3、初值 1 → u0=−0.6153846、cost 1.6094675（与手算 Riccati P1=1.6 一致）。
+  - pontryagin：协态方程 −2y(x)。
+- 缺陷修复：
+  - `_optimize_default` 补返回 `solution` 数组（原先只有 value 文本）。
+  - `_optimize_csp` 的约束曾被静默吞掉：`sp.sympify("x != y")` 走 Python 结构比较恒真 → 新增 `_csp_relation`，在括号深度 0 扫 `!= == >= <= > <` 并显式构造 Ne/Eq/Ge/Le/Gt/Lt。
+  - `constraints` 与 simulate 的 `constraints` 撞键 → CSP 参数改名 `cspConstraints`。
+  - dispatch 的 kernel 分支原先丢弃内核内层 `notice`（如 MPC 被 uMax 截断的提示），现合并 innerNotice 与调用方 note。
+- 进度：子能力 ✓ 227→241、◐ 28→26、✗ 156→144、进入 19 批 153→139。
+- 测试：`test-v3/r136-kernel-w9.mjs` 54 项全绿（optimize 七 op + optimal_control 六 op + 未知 op 成对断言）。
+
 ### W8：敏感性与实验设计（sensitivity / doe / sobol 各扩 op，15 项子能力）
 
 - `sensitivity` 改为按 `op` 分派：gradient（默认，原局部弹性 ∂y/∂x·x/y）、sobol（Saltelli 三联方差分解，返回一阶 / 总效应 / 二阶指数）、pce（多项式混沌，Legendre 基 + LHS 采样，返回 R² 与残差标准差）、gp（高斯过程代理，RBF 核，可选长度尺度与噪声）、mc（蒙特卡洛传播，给出 sd 与 95% 区间）；未知 op 报 NO_CAPABILITY 并列出可用值。

@@ -6,7 +6,7 @@
  *
  * 本套件只读文件、不启动内核（毫秒级），断言八件事：
  *   1. 逐域表 56 行齐全、编号 1..56 连续；
- *   2. 三列计数合计 = 411 / 227 / 28 / 156，且与开头口径表一致；
+ *   2. 三列计数合计 = 411 / 241 / 26 / 144，且与开头口径表一致；
  *   3. 状态标记只取 ✓ / ◐ / ✗ 三种；
  *   4. 批次表 19 行、W1..W19 齐全、项数合计 244；
  *   5. 不自相矛盾：无批号项（✓ + ◐ + ✗）之和 = 总数 - 批次合计；
@@ -46,9 +46,9 @@ for (const l of domRows) {
   if (subs.length < 2) thin += 1
 }
 assert('编号 1..56 连续', nums.every((n, i) => n === i + 1), nums.slice(0, 5).join(','))
-assert('已实现合计 227', c0 === 227, 'got ' + c0)
-assert('部分实现合计 28', c1 === 28, 'got ' + c1)
-assert('缺失合计 156', c2 === 156, 'got ' + c2)
+assert('已实现合计 241', c0 === 241, 'got ' + c0)
+assert('部分实现合计 26', c1 === 26, 'got ' + c1)
+assert('缺失合计 144', c2 === 144, 'got ' + c2)
 assert('三列合计 411', c0 + c1 + c2 === 411, 'got ' + (c0 + c1 + c2))
 assert('每个领域至少 2 个子能力', thin === 0, 'thin=' + thin)
 
@@ -59,10 +59,10 @@ function stat(name) {
   return null
 }
 assert('口径表总数 = 411', stat('子能力总数') === 411, stat('子能力总数'))
-assert('口径表已实现 = 227', stat('已实现 ✓') === 227, stat('已实现 ✓'))
-assert('口径表部分 = 28', stat('部分实现 ◐') === 28, stat('部分实现 ◐'))
-assert('口径表缺失 = 156', stat('缺失 ✗') === 156, stat('缺失 ✗'))
-assert('口径表进入批次 = 153', stat('进入 19 批') === 153, stat('进入 19 批'))
+assert('口径表已实现 = 227', stat('已实现 ✓') === 241, stat('已实现 ✓'))
+assert('口径表部分 = 26', stat('部分实现 ◐') === 26, stat('部分实现 ◐'))
+assert('口径表缺失 = 156', stat('缺失 ✗') === 144, stat('缺失 ✗'))
+assert('口径表进入批次 = 139', stat('进入 19 批') === 139, stat('进入 19 批'))
 assert('口径表不进入批次 = 31', stat('不进入批次') === 31, stat('不进入批次'))
 assert('口径表需外部库 = 20', stat('需外部库') === 20, stat('需外部库'))
 assert('口径表不做 = 10', stat('明确不做') === 10, stat('明确不做'))
@@ -90,10 +90,10 @@ for (const l of domRows) {
     noBatch[m] += (txt.match(re) || []).length
   }
 }
-assert('无批号 ✓ = 227（已完成项都不需批次）', noBatch['✓'] === 227, 'got ' + noBatch['✓'])
+assert('无批号 ✓ = 227（已完成项都不需批次）', noBatch['✓'] === 241, 'got ' + noBatch['✓'])
 assert('无批号 ◐ = 1（表格输出）', noBatch['◐'] === 1, 'got ' + noBatch['◐'])
 assert('无批号 ✗ = 30（需库 20 + 不做 10）', noBatch['✗'] === 30, 'got ' + noBatch['✗'])
-assert('无批号合计 = 411 - 153', noBatch['✓'] + noBatch['◐'] + noBatch['✗'] === 411 - 153, String(noBatch['✓'] + noBatch['◐'] + noBatch['✗']))
+assert('无批号合计 = 411 - 139', noBatch['✓'] + noBatch['◐'] + noBatch['✗'] === 411 - 139, String(noBatch['✓'] + noBatch['◐'] + noBatch['✗']))
 
 // ---- 第四节声明 ----
 assert('第四节写明需外部库 20 项', doc.includes('需外部库（20 项）'))

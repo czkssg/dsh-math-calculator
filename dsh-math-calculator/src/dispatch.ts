@@ -227,7 +227,7 @@ const FALLBACK_CAPABILITIES = new Set([
   'lie', 'diffgeom', 'complex', 'econometrics', 'proof',
   'groebner', 'category', 'homology', 'operator', 'proofcheck', 'grouprep',
   'numberfield',
-  'graph_alg', 'qp', 'sobol', 'wavelet', 'cox', 'fem2d', 'algebra', 'specfun', 'numethods', 'timeseries', 'transform', 'geometry',
+  'graph_alg', 'qp', 'sobol', 'wavelet', 'cox', 'fem2d', 'algebra', 'specfun', 'numethods', 'timeseries', 'transform', 'geometry', 'optimal_control',
 ])
 
 /**
@@ -832,6 +832,12 @@ export function dispatchNew(operation: string, rawArgs: Record<string, unknown>)
         'ranges', 'seed', 'degree', 'lengthScale', 'noise', 'runs', 'centerPoints', 'blocks',
         'values', 'dim', 'bins',
         'polygonA', 'polygonB', 'polygonSet', 'segmentA', 'segmentB', 'binCount', 'weightMode', 'lags',
+        // W9 最优化（七个 op）与最优控制（六个 op）
+        'cost', 'ineqMatrix', 'ineqVector', 'eqMatrix', 'eqVector', 'intVars',
+        'objectives', 'paretoSamples', 'jobDurations', 'secondDurations', 'dueDates', 'machines',
+        'domains', 'cspConstraints', 'limit',
+        'stateGain', 'inputGain', 'rho', 'momentum', 'controlVar', 'uMax',
+        'transitions', 'rewards', 'discount',
 ])
       // degree 不再改写成 order：PCE/doe 需要真.degree（内置 regression 走 non-kernel 分支不受影响）
       const aliases: Record<string, string> = { expression: 'expr', variable: 'var' }
@@ -872,7 +878,10 @@ export function dispatchNew(operation: string, rawArgs: Record<string, unknown>)
             result: '内核（' + outcome.engine + '）：' + outcome.value + (outcome.numeric !== null ? '（≈ ' + String(outcome.numeric) + '）' : ''),
             value: outcome,
           }
-          return note === null ? base : { ...base, notice: note }
+          /** 内核自己的提示（如 mpc 的「控制量被 uMax 截断」）必须一起带出，否则调用方会把截断解当无约束最优。 */
+          const innerNotice = typeof outcome.notice === 'string' ? outcome.notice : ''
+          const merged = [innerNotice, note ?? ''].filter((item) => item !== '').join('\n')
+          return merged === '' ? base : { ...base, notice: merged }
         })
         .catch((error: unknown) => {
           if (error instanceof CalcError && error.type === 'unavailable') {

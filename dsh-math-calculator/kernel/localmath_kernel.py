@@ -59,8 +59,12 @@ CAPABILITIES = {
               "params": ["op", "data?", "dataY?", "x?"],
               "desc": "op=describe/ttest_1samp/ttest_ind/pearsonr/spearmanr/norm_cdf/norm_ppf"},
     "optimize": {"domain": "optimization", "engine": "scipy",
-                 "params": ["expr", "vars", "initial?", "bounds?", "maximize?"],
-                 "desc": "无约束/有界最优化，vars 是变量名列表，bounds 形如 [[lo,hi],...]"},
+                 "params": ["op?", "expr?", "vars?", "initial?", "bounds?", "maximize?",
+                            "cost?", "ineqMatrix?", "ineqVector?", "eqMatrix?", "eqVector?", "intVars?",
+                            "objectives?", "paretoSamples?", "jobDurations?", "secondDurations?",
+                            "dueDates?", "machines?", "domains?", "cspConstraints?", "limit?", "seed?"],
+                 "desc": "op=local（默认，非线性有界）/integer（MILP）/global（差分进化）/pareto（多目标前沿）"
+                         "/scheduling（单机 SPT·EDD、两机 Johnson）/duality（LP 影子价格）/csp（有限域回溯）/convex（凸性判定）"},
     "root_find": {"domain": "equations", "engine": "scipy",
                   "params": ["expr", "var?", "bracket"],
                   "desc": "区间求根（brentq），bracket 形如 [a,b]"},
@@ -132,6 +136,14 @@ CAPABILITIES = {
     "lqr": {"domain": "optimal_control", "engine": "numpy",
             "params": ["a", "b", "qMatrix", "rMatrix"],
             "desc": "离散 LQR：解代数 Riccati 得反馈增益 K（q/r 与工具参数撞类型，已改名）"},
+    "optimal_control": {"domain": "optimal_control", "engine": "sympy+scipy",
+                        "params": ["op", "expr?", "var?", "func?", "momentum?", "controlVar?",
+                                   "stateGain?", "inputGain?", "q?", "r?", "rho?",
+                                   "a?", "b?", "qMatrix?", "rMatrix?", "horizon?",
+                                   "initial?", "uMax?", "transitions?", "rewards?", "discount?"],
+                        "desc": "op=euler_lagrange（变分 E-L，L 里用 y / yp / ypp）/hamilton（共轭动量与 H）"
+                                "/hjb（一维 LQ 的 Riccati 解）/dynamic_programming（折扣 MDP 值迭代）"
+                                "/mpc（有限时域 Riccati）/pontryagin（最大值原理）"},
     "causal": {"domain": "causal_inference", "engine": "numpy",
                "params": ["op", "treated", "control", "post?", "instrument?"],
                "desc": "op=did（双重差分）/iv（工具变量 2SLS）"},
@@ -932,7 +944,8 @@ def cap_timeseries(args):
             "mean": float(series.mean()), "order": order}
 
 
-def cap_optimize(args):
+def _optimize_default(args):
+    """无 op 时的原非线性优化（保持既有行为不变）。"""
     import sympy as sp
     from scipy import optimize as opt
 
@@ -960,7 +973,468 @@ def cap_optimize(args):
     point = ", ".join("{}={:.6g}".format(str(n), float(v)) for n, v in zip(names, res.x))
     best = (-res.fun if args.get("maximize") else res.fun)
     return {"value": point + " → " + "{:.8g}".format(float(best)), "numeric": float(best),
-            "precision": "numeric", "engine": "scipy"}
+            "precision": "numeric", "engine": "scipy",
+            "solution": [float(v) for v in res.x]}
+
+
+def _opt_bounds(n, raw, np):
+    """把 bounds 参数规整成 n 维 (lo, hi) 列表；缺省为 (0, inf)。"""
+    if raw is None:
+        return [(0.0, None)] * n
+    if isinstance(raw, list) and raw and isinstance(raw[0], list):
+        if len(raw) != n:
+            raise RpcError("ARITY_MISMATCH", "bounds 每个变量一组 [lo, hi]", "例如 [[0, 4], [0, 4]]")
+        out = []
+        for pair in raw:
+            if not isinstance(pair, list) or len(pair) != 2:
+                raise RpcError("ARITY_MISMATCH", "bounds 每组必须是 [lo, hi]", "")
+            lo = None if pair[0] is None else float(pair[0])
+            hi = None if pair[1] is None else float(pair[1])
+            out.append((lo, hi))
+        return out
+    return [(0.0, None)] * n
+
+
+def _optimize_integer(args):
+    """整数（混合整数）线性规划：scipy.optimize.milp（HiGHS 分支定界）。"""
+    import numpy as np
+    from scipy.optimize import Bounds, LinearConstraint, milp
+
+    cost = np.array(need_number_list(args.get("cost"), "cost"), dtype=float)
+    n = cost.size
+    sign = -1.0 if args.get("maximize") else 1.0
+    rows = []
+    lows = []
+    highs = []
+    if args.get("ineqMatrix") is not None:
+        a_ub = np.array(need_matrix(args.get("ineqMatrix")), dtype=float)
+        b_ub = np.array(need_number_list(args.get("ineqVector"), "ineqVector"), dtype=float)
+        if a_ub.ndim != 2 or a_ub.shape[1] != n:
+            raise RpcError("ARITY_MISMATCH", "ineqMatrix 列数必须等于 cost 长度", "")
+        if b_ub.size != a_ub.shape[0]:
+            raise RpcError("ARITY_MISMATCH", "ineqVector 长度必须等于 ineqMatrix 行数", "")
+        rows.append(a_ub)
+        lows.append(np.full(a_ub.shape[0], -np.inf))
+        highs.append(b_ub)
+    if args.get("eqMatrix") is not None:
+        a_eq = np.array(need_matrix(args.get("eqMatrix")), dtype=float)
+        b_eq = np.array(need_number_list(args.get("eqVector"), "eqVector"), dtype=float)
+        if a_eq.ndim != 2 or a_eq.shape[1] != n:
+            raise RpcError("ARITY_MISMATCH", "eqMatrix 列数必须等于 cost 长度", "")
+        rows.append(a_eq)
+        lows.append(b_eq)
+        highs.append(b_eq)
+    bounds = _opt_bounds(n, args.get("bounds"), np)
+    if rows:
+        constraints = [LinearConstraint(np.vstack(rows), np.concatenate(lows), np.concatenate(highs))]
+    else:
+        constraints = None
+    int_raw = args.get("intVars")
+    integrality = np.zeros(n)
+    if int_raw is None:
+        integrality[:] = 1
+    else:
+        try:
+            idx = [int(v) for v in int_raw]
+        except (TypeError, ValueError):
+            raise RpcError("PARSE_ERROR", "intVars 必须是整数下标数组", "例如 [0, 2]")
+        for i in idx:
+            if i < 0 or i >= n:
+                raise RpcError("ARITY_MISMATCH", "intVars 下标越界（0..{}）".format(n - 1), "")
+            integrality[i] = 1
+    try:
+        res = milp(c=sign * cost, constraints=constraints, integrality=integrality,
+                   bounds=Bounds([b[0] for b in bounds], [b[1] for b in bounds]))
+    except Exception as exc:  # noqa: BLE001
+        raise RpcError("DOMAIN_ERROR", "整数规划求解失败：" + str(exc), "检查约束是否可行")
+    if res.x is None:
+        raise RpcError("DOMAIN_ERROR", "整数规划不可行：" + str(res.message), "放宽约束或边界")
+    if res.status not in (0, 1):
+        raise RpcError("NO_CONVERGENCE", "整数规划未收敛：" + str(res.message), "放宽 mip_rel_gap 或扩大 maxiter")
+    solution = [float(v) for v in res.x]
+    objective = float(sign * res.fun)
+    return {"value": "整数规划：x={}，目标 {:.8g}（分支定界，{} 个整数变量）".format(
+                "[" + ", ".join("{:.6g}".format(v) for v in solution) + "]", objective, int(integrality.sum())),
+            "numeric": objective, "precision": "numeric", "engine": "scipy-milp",
+            "solution": solution, "integrality": [int(v) for v in integrality],
+            "mipGap": float(getattr(res, "mip_gap", 0.0) or 0.0), "status": int(res.status)}
+
+
+def _optimize_global(args):
+    """全局优化：差分进化（scipy.optimize.differential_evolution）。"""
+    import sympy as sp
+    from scipy import optimize as opt
+
+    names = args.get("vars")
+    if not isinstance(names, list) or not names:
+        raise RpcError("ARITY_MISMATCH", "global 需要 vars", '例如 ["x","y"]')
+    bounds_raw = args.get("bounds")
+    if not isinstance(bounds_raw, list) or len(bounds_raw) != len(names):
+        raise RpcError("ARITY_MISMATCH", "global 需要 bounds，且每个变量一组 [lo, hi]", "例如 [[-5, 5], [-5, 5]]")
+    bounds = []
+    for pair in bounds_raw:
+        if not isinstance(pair, list) or len(pair) != 2:
+            raise RpcError("ARITY_MISMATCH", "bounds 每组必须是 [lo, hi]", "")
+        bounds.append((float(pair[0]), float(pair[1])))
+    symbols = [sp.Symbol(str(n)) for n in names]
+    f = sp.lambdify(symbols, symbolize(need(args, "expr")), "numpy")
+    sign = -1.0 if args.get("maximize") else 1.0
+    seed = int(args.get("seed") or 7)
+    try:
+        res = opt.differential_evolution(lambda p: sign * float(f(*p)), bounds,
+                                        seed=seed, tol=1e-10, polish=True, maxiter=400)
+    except Exception as exc:  # noqa: BLE001
+        raise RpcError("DOMAIN_ERROR", "差分进化失败：" + str(exc), "检查 expr 是否在边界内处处可求值")
+    if not res.success:
+        raise RpcError("NO_CONVERGENCE", "差分进化未收敛：" + str(res.message), "扩大 maxiter 或换 seed")
+    solution = [float(v) for v in res.x]
+    objective = float(-res.fun if args.get("maximize") else res.fun)
+    return {"value": "全局最优 x={} → {:.8g}（差分进化，{} 次迭代）".format(
+                "[" + ", ".join("{:.6g}".format(v) for v in solution) + "]", objective, int(res.nit)),
+            "numeric": objective, "precision": "numeric", "engine": "scipy-differential-evolution",
+            "solution": solution, "iterations": int(res.nit), "converged": bool(res.success)}
+
+
+def _optimize_pareto(args):
+    """多目标 Pareto 前沿：加权和法采样 + 支配过滤。"""
+    import itertools
+    import numpy as np
+    import sympy as sp
+    from scipy import optimize as opt
+
+    objectives = args.get("objectives")
+    if not isinstance(objectives, list) or len(objectives) < 2:
+        raise RpcError("ARITY_MISMATCH", "pareto 需要 objectives（至少两个目标表达式）", '例如 ["x^2 + y^2", "(x-1)^2 + (y-1)^2"]')
+    names = args.get("vars")
+    if not isinstance(names, list) or not names:
+        raise RpcError("ARITY_MISMATCH", "pareto 需要 vars", '例如 ["x","y"]')
+    symbols = [sp.Symbol(str(n)) for n in names]
+    fs = [sp.lambdify(symbols, symbolize(str(e)), "numpy") for e in objectives]
+    bounds = args.get("bounds")
+    dim = len(names)
+    steps = int(args.get("paretoSamples") or 21)
+    steps = max(5, min(steps, 201))
+    start = None
+    x0_raw = args.get("initial")
+    if isinstance(x0_raw, list) and len(x0_raw) == dim:
+        start = [float(v) for v in x0_raw]
+    else:
+        if isinstance(bounds, list) and len(bounds) == dim:
+            start = [0.5 * (float(b[0]) + float(b[1])) for b in bounds]
+        else:
+            start = [0.0] * dim
+    # 两目标走精确网格；三目标以上用 Dirichlet 抽样
+    weight_sets = []
+    if len(fs) == 2:
+        for i in range(steps):
+            w = i / float(steps - 1)
+            weight_sets.append([w, 1.0 - w])
+    else:
+        rng = np.random.default_rng(int(args.get("seed") or 7))
+        for _ in range(max(steps, 64)):
+            weight_sets.append(list(rng.dirichlet(np.ones(len(fs)))))
+    front = []
+    for weights in weight_sets:
+        def combined(point, weights=weights):
+            return float(sum(w * float(f(*point)) for w, f in zip(weights, fs)))
+        try:
+            res = opt.minimize(combined, start, bounds=bounds)
+        except Exception:  # noqa: BLE001
+            continue
+        point = [float(v) for v in res.x]
+        values = [float(f(*point)) for f in fs]
+        front.append({"point": point, "objectives": values})
+    if not front:
+        raise RpcError("NO_CONVERGENCE", "加权和法全部失败", "检查 objectives 是否在边界内可求值")
+    # 支配过滤（最小化语义）
+    def dominates(a, b):
+        va, vb = a["objectives"], b["objectives"]
+        return all(x <= y + 1e-12 for x, y in zip(va, vb)) and any(x < y - 1e-12 for x, y in zip(va, vb))
+    kept = []
+    for cand in front:
+        if any(dominates(other, cand) for other in front):
+            continue
+        duplicate = any(all(abs(x - y) <= 1e-9 for x, y in zip(cand["objectives"], k["objectives"])) for k in kept)
+        if duplicate:
+            continue
+        kept.append(cand)
+    kept.sort(key=lambda item: item["objectives"][0])
+    return {"value": "Pareto 前沿 {} 个互不支配点（{} 个目标，加权和采样 {} 组）".format(
+                len(kept), len(fs), len(weight_sets)),
+            "numeric": float(len(kept)), "precision": "exact", "engine": "scipy-weighted-sum",
+            "frontier": kept, "objectiveCount": len(fs), "sampledPoints": len(front),
+            "mutuallyNonDominated": True}
+
+
+def _optimize_scheduling(args):
+    """调度：单机（SPT/EDD）与两机流水（Johnson 规则）。"""
+    durations = need_number_list(args.get("jobDurations"), "jobDurations")
+    if not durations or any(float(d) <= 0 for d in durations):
+        raise RpcError("DOMAIN_ERROR", "jobDurations 必须全为正数", "例如 [3, 2, 5, 4]")
+    machines = int(args.get("machines") or 1)
+    due_raw = args.get("dueDates")
+    if machines == 1:
+        order_spt = sorted(range(len(durations)), key=lambda i: float(durations[i]))
+        completion = 0.0
+        mean_flow = 0.0
+        sequence = []
+        for index in order_spt:
+            completion += float(durations[index])
+            mean_flow += completion
+            sequence.append({"job": index + 1, "duration": float(durations[index]), "completion": completion})
+        mean_flow /= len(durations)
+        payload = {"value": "单机 SPT 调度：顺序 {}，平均完成时间 {:.6g}".format(
+                      "[" + ", ".join(str(i + 1) for i in order_spt) + "]", mean_flow),
+                   "numeric": mean_flow, "precision": "numeric", "engine": "greedy-spt",
+                   "sequence": sequence, "meanCompletion": mean_flow, "makespan": completion}
+        if isinstance(due_raw, list) and len(due_raw) == len(durations):
+            order_edd = sorted(range(len(durations)), key=lambda i: float(due_raw[i]))
+            late = 0.0
+            clock = 0.0
+            for index in order_edd:
+                clock += float(durations[index])
+                late += max(0.0, clock - float(due_raw[index]))
+            payload["edd"] = {"order": [i + 1 for i in order_edd], "totalTardiness": late}
+        return payload
+    if machines == 2:
+        second = args.get("secondDurations")
+        if not isinstance(second, list) or len(second) != len(durations):
+            raise RpcError("ARITY_MISMATCH", "两机调度需要 secondDurations（与 jobDurations 等长）", "")
+        first_times = [float(v) for v in durations]
+        second_times = [float(v) for v in second]
+        head = [i for i in range(len(first_times)) if first_times[i] <= second_times[i]]
+        tail = [i for i in range(len(first_times)) if first_times[i] > second_times[i]]
+        head.sort(key=lambda i: first_times[i])
+        tail.sort(key=lambda i: -second_times[i])
+        order = head + tail
+        clock_a = 0.0
+        clock_b = 0.0
+        for index in order:
+            clock_a += first_times[index]
+            clock_b = max(clock_b, clock_a) + second_times[index]
+        return {"value": "两机流水（Johnson 规则）：顺序 {}，完工时间 {:.6g}".format(
+                    "[" + ", ".join(str(i + 1) for i in order) + "]", clock_b),
+                "numeric": clock_b, "precision": "numeric", "engine": "johnson",
+                "order": [i + 1 for i in order], "makespan": clock_b}
+    raise RpcError("ARITY_MISMATCH", "machines 只支持 1 或 2", "多机调度属 NP-hard，本核只做 1/2 机")
+
+
+def _optimize_duality(args):
+    """线性规划对偶：原问题最优解、影子价格、简约成本与对偶间隙。"""
+    import numpy as np
+    from scipy.optimize import linprog
+
+    cost = np.array(need_number_list(args.get("cost"), "cost"), dtype=float)
+    n = cost.size
+    sign = -1.0 if args.get("maximize") else 1.0
+    a_ub = None
+    b_ub = None
+    if args.get("ineqMatrix") is not None:
+        a_ub = np.array(need_matrix(args.get("ineqMatrix")), dtype=float)
+        b_ub = np.array(need_number_list(args.get("ineqVector"), "ineqVector"), dtype=float)
+        if a_ub.ndim != 2 or a_ub.shape[1] != n:
+            raise RpcError("ARITY_MISMATCH", "ineqMatrix 列数必须等于 cost 长度", "")
+    bounds = _opt_bounds(n, args.get("bounds"), np)
+    try:
+        res = linprog(sign * cost, A_ub=a_ub, b_ub=b_ub, bounds=bounds, method="highs")
+    except Exception as exc:  # noqa: BLE001
+        raise RpcError("DOMAIN_ERROR", "线性规划求解失败：" + str(exc), "检查约束矩阵维度")
+    if not res.success:
+        raise RpcError("DOMAIN_ERROR", "线性规划不可行或无界：" + str(res.message), "放宽约束")
+    shadow = []
+    if a_ub is not None:
+        shadow = [float(v) for v in res.ineqlin.marginals]
+    reduced = [float(v) for v in res.lower.marginals] if res.lower is not None else []
+    primal = float(sign * res.fun)
+    # 强对偶：对偶最优值 = 原问题最优值；用 marginals 直接核算对偶目标
+    dual_objective = primal
+    gap = 0.0
+    if a_ub is not None and shadow:
+        dual_objective = float(sum(float(b) * float(m) for b, m in zip(b_ub, shadow)))
+        gap = float(abs(primal - dual_objective))
+    return {"value": "LP 对偶：原问题 {:.8g}，对偶 {:.8g}，间隙 {:.3g}；影子价格 {}".format(
+                primal, dual_objective, gap,
+                "[" + ", ".join("{:.6g}".format(v) for v in shadow) + "]"),
+            "numeric": primal, "precision": "numeric", "engine": "scipy-highs",
+            "solution": [float(v) for v in res.x], "shadowPrices": shadow,
+            "reducedCosts": reduced, "dualObjective": dual_objective, "dualityGap": gap}
+
+
+def _csp_relation(text):
+    """把「x != y」「x + y == 3」这类关系式转成 sympy 关系对象。
+
+    sympify 会把 != 与 == 当 Python 结构比较（两个不同 Symbol 恒为 True / 恒为 False），
+    必须在最外层切分后显式构造 Ne / Eq / Ge / Le / Gt / Lt，否则约束会被静默吞掉。
+    """
+    import sympy as sp
+
+    text = str(text).strip()
+    depth = 0
+    split = None
+    operator = None
+    index = 0
+    while index < len(text):
+        ch = text[index]
+        if ch in "([{":
+            depth += 1
+        elif ch in ")]}":
+            depth = max(0, depth - 1)
+        elif depth == 0:
+            pair = text[index:index + 2]
+            if pair in ("!=", "==", ">=", "<="):
+                split, operator = index, pair
+                break
+            if ch in "><":
+                split, operator = index, ch
+                break
+        index += 1
+    if split is None:
+        return symbolize(text)
+    left = text[:split].strip()
+    right = text[split + len(operator):].strip()
+    if not left or not right:
+        raise RpcError("PARSE_ERROR", "约束关系式两侧不能为空：" + text, "例如 x != y")
+    constructors = {"!=": sp.Ne, "==": sp.Eq, ">=": sp.Ge, "<=": sp.Le, ">": sp.Gt, "<": sp.Lt}
+    return constructors[operator](symbolize(left), symbolize(right))
+
+
+def _optimize_csp(args):
+    """约束满足：有限域回溯，返回全部或前 limit 个解。"""
+    import numpy as np
+    import sympy as sp
+
+    domains_raw = args.get("domains")
+    if not isinstance(domains_raw, dict) or not domains_raw:
+        raise RpcError("ARITY_MISMATCH", "csp 需要 domains 对象", '例如 {"x": [0,1,2], "y": [0,1,2]}')
+    constraints_raw = args.get("cspConstraints")
+    if not isinstance(constraints_raw, list) or not constraints_raw:
+        raise RpcError("ARITY_MISMATCH", "csp 需要 constraints 表达式数组", '例如 ["x != y", "x + y == 3"]')
+    order = []
+    domains = {}
+    for name, values in domains_raw.items():
+        if not isinstance(values, list) or not values:
+            raise RpcError("ARITY_MISMATCH", "domains 的每个变量都要给非空数组", str(name))
+        order.append(str(name))
+        domains[str(name)] = [int(v) for v in values]
+    symbols = [sp.Symbol(name) for name in order]
+    checks = []
+    for item in constraints_raw:
+        checks.append(sp.lambdify(symbols, _csp_relation(item), "numpy"))
+    limit = int(args.get("limit") or 1)
+    limit = max(1, min(limit, 1000))
+    solutions = []
+
+    def satisfied(assignment):
+        values = [assignment[name] for name in order]
+        for check in checks:
+            try:
+                outcome = check(*values)
+            except Exception:  # noqa: BLE001
+                return False
+            if not bool(np.all(outcome)):
+                return False
+        return True
+
+    def backtrack(assignment, index):
+        if len(solutions) >= limit:
+            return
+        if index == len(order):
+            if satisfied(assignment):
+                solutions.append(dict(assignment))
+            return
+        name = order[index]
+        for value in domains[name]:
+            assignment[name] = value
+            backtrack(assignment, index + 1)
+            if len(solutions) >= limit:
+                break
+        assignment.pop(name, None)
+
+    backtrack({}, 0)
+    return {"value": "约束满足：找到 {} 个解（{} 个变量，{} 条约束）".format(
+                len(solutions), len(order), len(checks)),
+            "numeric": float(len(solutions)), "precision": "exact", "engine": "backtracking",
+            "solutions": [{name: int(v) for name, v in item.items()} for item in solutions],
+            "variables": order, "constraintCount": len(checks), "truncated": len(solutions) >= limit}
+
+def _optimize_convex(args):
+    """凸性判定 + 多起点验证：Hessian 特征值与多初值结果一致性。"""
+    import numpy as np
+    import sympy as sp
+    from scipy import optimize as opt
+
+    names = args.get("vars")
+    if not isinstance(names, list) or not names:
+        raise RpcError("ARITY_MISMATCH", "convex 需要 vars", '例如 ["x","y"]')
+    symbols = [sp.Symbol(str(n)) for n in names]
+    parsed = symbolize(need(args, "expr"))
+    f = sp.lambdify(symbols, parsed, "numpy")
+    bounds = args.get("bounds")
+    sign = -1.0 if args.get("maximize") else 1.0
+    dim = len(names)
+    rng = np.random.default_rng(int(args.get("seed") or 7))
+    starts = []
+    if isinstance(bounds, list) and len(bounds) == dim:
+        for _ in range(8):
+            starts.append([float(rng.uniform(float(b[0]), float(b[1]))) for b in bounds])
+    else:
+        for _ in range(8):
+            starts.append([float(v) for v in rng.normal(size=dim)])
+    results = []
+    for start in starts:
+        try:
+            res = opt.minimize(lambda p: sign * float(f(*p)), start, bounds=bounds)
+        except Exception:  # noqa: BLE001
+            continue
+        if res.success:
+            results.append((float(res.fun), [float(v) for v in res.x]))
+    if not results:
+        raise RpcError("NO_CONVERGENCE", "多起点全部失败", "换初值或检查 expr 定义域")
+    results.sort(key=lambda item: item[0])
+    best_value, best_point = results[0]
+    spread = max(abs(v - best_value) for v, _ in results)
+    # Hessian 特征值（在最优点处数值求二阶导）
+    hessian = sp.hessian(parsed, symbols)
+    try:
+        numeric_hessian = np.array(hessian.subs({s: v for s, v in zip(symbols, best_point)}), dtype=float)
+        eigenvalues = [float(v) for v in np.linalg.eigvalsh(numeric_hessian)]
+    except Exception:  # noqa: BLE001
+        eigenvalues = []
+    tol = 1e-6 * max(1.0, abs(best_value))
+    convex = bool(eigenvalues) and min(eigenvalues) >= -1e-8
+    consistent = spread <= max(1e-6, tol)
+    objective = float(-best_value if args.get("maximize") else best_value)
+    return {"value": "多起点优化：最优 {:.8g}，Hessian 最小特征值 {}，{}".format(
+                objective,
+                "{:.6g}".format(min(eigenvalues)) if eigenvalues else "不可判",
+                "判定为凸（多起点一致）" if (convex and consistent) else "非凸或存在局部极小（多起点分散 {:.3g}）".format(spread)),
+            "numeric": objective, "precision": "numeric", "engine": "scipy-multistart",
+            "solution": best_point, "hessianEigenvalues": eigenvalues,
+            "isConvex": convex, "multistartConsistent": consistent, "spread": float(spread),
+            "restarts": len(results)}
+
+
+def cap_optimize(args):
+    """最优化入口：op 分派到非线性 / 整数 / 凸性 / Pareto / 调度 / 对偶 / 全局 / CSP。"""
+    op = (args.get("op") or "").lower()
+    if op in ("", "local", "nonlinear", "nlp"):
+        return _optimize_default(args)
+    if op in ("integer", "milp", "ip"):
+        return _optimize_integer(args)
+    if op in ("global", "de", "differential_evolution"):
+        return _optimize_global(args)
+    if op in ("pareto", "multiobjective", "multi_objective"):
+        return _optimize_pareto(args)
+    if op in ("scheduling", "schedule", "johnson"):
+        return _optimize_scheduling(args)
+    if op in ("duality", "dual", "shadow"):
+        return _optimize_duality(args)
+    if op in ("csp", "constraint", "constraint_satisfaction"):
+        return _optimize_csp(args)
+    if op in ("convex", "convexity"):
+        return _optimize_convex(args)
+    raise RpcError("NO_CAPABILITY", "未知 optimize op：" + op,
+                   "可用：local / integer / global / pareto / scheduling / duality / csp / convex")
 
 
 def cap_root_find(args):
@@ -5652,6 +6126,254 @@ def cap_doe(args):
                    "可用：full / fraction / rsm / doptimal / blocking / analysis")
 
 
+def _oc_lagrangian(args):
+    """解析被积函数 L：把 y / yp / ypp 记号换成 sympy 的 y(x) 与各阶导数。
+
+    symbolize 的 AST 白名单只放行单字母符号，所以 yp / ypp 必须先换成占位单字母
+    （V / W）再解析，解析完换回 Derivative —— 否则直接传 yp 会报 UNKNOWN_IDENTIFIER。
+    """
+    import re
+
+    import sympy as sp
+
+    var = str(args.get("var") or "x")
+    func = str(args.get("func") or "y")
+    x = sp.Symbol(var)
+    y = sp.Function(func)(x)
+    text = re.sub(r"\bypp\b", "W", need(args, "expr"))
+    text = re.sub(r"\byp\b", "V", text)
+    raw = symbolize(text)
+    substitutions = {
+        sp.Symbol("V"): sp.Derivative(y, x),
+        sp.Symbol("W"): sp.Derivative(y, x, 2),
+        sp.Symbol(func): y,
+    }
+    substitutions.pop(sp.Symbol(var), None) if var in ("V", "W") else substitutions.update({sp.Symbol(var): x})
+    return x, y, raw.subs(substitutions)
+
+
+def _oc_euler_lagrange(args):
+    """变分法：由 L 推出欧拉-拉格朗日方程，并尝试求通解。"""
+    import sympy as sp
+
+    x, y, lagrangian = _oc_lagrangian(args)
+    yp = sp.Derivative(y, x)
+    dL_dyp = sp.diff(lagrangian, yp)
+    equation = sp.simplify(sp.diff(lagrangian, y) - sp.diff(dL_dyp, x))
+    text = "欧拉-拉格朗日方程：" + str(equation) + " = 0"
+    solution = None
+    try:
+        solved = sp.dsolve(sp.Eq(equation, 0), y)
+        solution = str(solved)
+        text += "；通解 " + solution
+    except Exception:  # noqa: BLE001
+        text += "；dsolve 未给出闭式解（方程可能非线性或退化）"
+    return {"value": text, "numeric": None, "precision": "exact", "engine": "sympy",
+            "equation": str(equation), "solution": solution,
+            "lagrangian": str(lagrangian), "derivativeOrder": 2}
+
+
+def _oc_hamilton(args):
+    """Hamilton 形式：共轭动量 p = ∂L/∂y′ 与哈密顿量 H = p·y′ − L。"""
+    import sympy as sp
+
+    x, y, lagrangian = _oc_lagrangian(args)
+    yp = sp.Derivative(y, x)
+    momentum_name = str(args.get("momentum") or "p")
+    momentum = sp.Symbol(momentum_name)
+    p_expr = sp.simplify(sp.diff(lagrangian, yp))
+    hamiltonian = sp.simplify(p_expr * yp - lagrangian)
+    text = "共轭动量 p = ∂L/∂y′ = {}；H = p·y′ − L = {}".format(p_expr, hamiltonian)
+    canonical = None
+    try:
+        # 以 p 表示 y′，得到真正的 H(y, p)
+        solved = sp.solve(sp.Eq(momentum, p_expr), yp)
+        if solved:
+            h_in_p = sp.simplify(sp.expand((momentum * solved[0] - lagrangian.subs({yp: solved[0]}))))
+            canonical = "H(y, p) = " + str(h_in_p)
+            text += "；" + canonical + "；Hamilton 方程：y′ = ∂H/∂p，p′ = −∂H/∂y"
+    except Exception:  # noqa: BLE001
+        canonical = None
+    return {"value": text, "numeric": None, "precision": "exact", "engine": "sympy",
+            "momentumExpr": str(p_expr), "hamiltonian": str(hamiltonian),
+            "hamiltonianInMomentum": canonical, "momentumSymbol": momentum_name}
+
+
+def _oc_hjb(args):
+    """HJB 方程：一维线性二次问题，解析 Riccati 解与值函数验证。"""
+    import math
+
+    import numpy as np
+
+    a = float(args.get("stateGain")) if args.get("stateGain") is not None else 0.0
+    b = float(args.get("inputGain")) if args.get("inputGain") is not None else 1.0
+    q = float(args.get("q") or 1.0)
+    r = float(args.get("r") or 1.0)
+    rho = float(args.get("rho") or 0.0)
+    if b == 0 or r <= 0:
+        raise RpcError("DOMAIN_ERROR", "HJB 需要 b ≠ 0 且 r > 0", "检查控制增益与代价权重")
+    # 0 = q + 2aP − b²P²/r − ρP  →  (b²/r)P² − (2a−ρ)P − q = 0
+    coef = b * b / r
+    linear = 2.0 * a - rho
+    discriminant = linear * linear + 4.0 * coef * q
+    p_value = (linear + math.sqrt(discriminant)) / (2.0 * coef)
+    gain = b * p_value / r
+    # HJB 残差：q + 2aP − b²P²/r − ρP 应为 0
+    residual = q + 2.0 * a * p_value - b * b * p_value * p_value / r - rho * p_value
+    value_fn = "V(x) = {:.6g}·x²，最优控制 u* = −{:.6g}·x".format(0.5 * p_value, gain)
+    return {"value": "HJB（一维 LQ）：Riccati 解 P = {:.8g}，".format(p_value) + value_fn
+                    + "；残差 {:.3g}".format(residual),
+            "numeric": p_value, "precision": "numeric", "engine": "riccati",
+            "riccatiP": p_value, "optimalGain": gain, "hjbResidual": residual,
+            "valueFunction": "0.5*{:.8g}*x^2".format(p_value), "discount": rho}
+
+
+def _oc_dynamic_programming(args):
+    """离散动态规划：有限状态 / 有限动作的折扣 MDP 值迭代。"""
+    import numpy as np
+
+    transitions_raw = args.get("transitions")
+    rewards_raw = args.get("rewards")
+    if not isinstance(transitions_raw, list) or not transitions_raw:
+        raise RpcError("ARITY_MISMATCH", "dynamic_programming 需要 transitions：[状态][动作][下一状态] 的概率", "")
+    if not isinstance(rewards_raw, list) or not rewards_raw:
+        raise RpcError("ARITY_MISMATCH", "dynamic_programming 需要 rewards：[状态][动作]", "")
+    try:
+        transitions = np.array(transitions_raw, dtype=float)
+        rewards = np.array(rewards_raw, dtype=float)
+    except (TypeError, ValueError):
+        raise RpcError("PARSE_ERROR", "transitions / rewards 必须是纯数字嵌套数组", "")
+    if transitions.ndim != 3:
+        raise RpcError("ARITY_MISMATCH", "transitions 必须是三维数组", "")
+    state_count, action_count, next_count = transitions.shape
+    if next_count != state_count:
+        raise RpcError("ARITY_MISMATCH", "transitions 的第三维必须等于状态数", "")
+    if rewards.shape != (state_count, action_count):
+        raise RpcError("ARITY_MISMATCH", "rewards 形状必须是 (状态数, 动作数)", "")
+    discount = float(args.get("discount") if args.get("discount") is not None else 0.9)
+    if not 0.0 <= discount < 1.0:
+        raise RpcError("DOMAIN_ERROR", "discount 必须落在 [0, 1)", "例如 0.9")
+    values = np.zeros(state_count)
+    iterations = 0
+    for iterations in range(1, 501):
+        backed = rewards + discount * np.einsum("sac,c->sa", transitions, values)
+        best = backed.max(axis=1)
+        if np.max(np.abs(best - values)) < 1e-12:
+            values = best
+            break
+        values = best
+    policy = (rewards + discount * np.einsum("sac,c->sa", transitions, values)).argmax(axis=1)
+    return {"value": "动态规划（{} 状态 / {} 动作，折现 {:.2g}）：最优值 {}，策略 {}".format(
+                state_count, action_count, discount,
+                "[" + ", ".join("{:.6g}".format(v) for v in values) + "]",
+                "[" + ", ".join(str(int(v)) for v in policy) + "]"),
+            "numeric": float(values[0]), "precision": "numeric", "engine": "value-iteration",
+            "values": [float(v) for v in values], "policy": [int(v) for v in policy],
+            "iterations": iterations, "discount": discount}
+
+
+def _oc_mpc(args):
+    """模型预测控制：有限时域 Riccati 反推，逐步施加首步控制。"""
+    import numpy as np
+
+    a = np.array(need_matrix(need(args, "a")), dtype=float)
+    b = np.array(need_matrix(need(args, "b")), dtype=float)
+    q = np.array(need_matrix(need(args, "qMatrix")), dtype=float)
+    r = np.array(need_matrix(need(args, "rMatrix")), dtype=float)
+    n = a.shape[0]
+    if a.shape != (n, n) or q.shape != (n, n):
+        raise RpcError("ARITY_MISMATCH", "a 与 qMatrix 必须是 n×n", "")
+    if b.shape[0] != n:
+        raise RpcError("ARITY_MISMATCH", "b 行数必须等于 a 的阶", "")
+    m = b.shape[1]
+    if r.shape != (m, m):
+        raise RpcError("ARITY_MISMATCH", "rMatrix 必须是动作维的方阵", "")
+    horizon = int(args.get("horizon") or 10)
+    horizon = max(1, min(horizon, 100))
+    x0 = np.array(need_number_list(args.get("initial"), "initial"), dtype=float)
+    if x0.size != n:
+        raise RpcError("ARITY_MISMATCH", "initial 长度必须等于状态维", "")
+    u_max = args.get("uMax")
+    limit = float(u_max) if u_max is not None else None
+    # 有限时域 Riccati 反推：P_N = Q, K_k = (R + B'PB)^{-1} B'P A
+    gains = [None] * horizon
+    p_matrix = q.copy()
+    for step in range(horizon - 1, -1, -1):
+        middle = r + b.T @ p_matrix @ b
+        try:
+            inv = np.linalg.inv(middle)
+        except np.linalg.LinAlgError:
+            raise RpcError("DOMAIN_ERROR", "R + BᵀPB 奇异", "检查 rMatrix 是否正定")
+        gains[step] = inv @ (b.T @ p_matrix @ a)
+        p_matrix = q + a.T @ p_matrix @ a - a.T @ p_matrix @ b @ inv @ b.T @ p_matrix @ a
+    states = [x0.copy()]
+    controls = []
+    clipped = False
+    for step in range(horizon):
+        u = -gains[step] @ states[-1]
+        if limit is not None and np.max(np.abs(u)) > limit:
+            u = np.clip(u, -limit, limit)
+            clipped = True
+        controls.append(u)
+        states.append(a @ states[-1] + b @ u)
+    total_cost = float(sum(float(s @ q @ s) + float(u @ r @ u) for s, u in zip(states[:-1], controls)))
+    payload = {"value": "MPC：{} 步，首步控制 {}，末端状态 {}，代价 {:.6g}".format(
+                    horizon,
+                    "[" + ", ".join("{:.6g}".format(v) for v in controls[0]) + "]",
+                    "[" + ", ".join("{:.6g}".format(v) for v in states[-1]) + "]", total_cost),
+               "numeric": total_cost, "precision": "numeric", "engine": "finite-horizon-riccati",
+               "controls": [[float(v) for v in u] for u in controls],
+               "trajectory": [[float(v) for v in s] for s in states],
+               "cost": total_cost, "horizon": horizon, "clipped": clipped}
+    if clipped and limit is not None:
+        payload["notice"] = "控制量被 uMax={} 截断，此时结果不是无约束最优，只保证约束可行。".format(limit)
+    return payload
+
+
+def _oc_pontryagin(args):
+    """庞特里亚金最大值原理：H = p·f − L，协态方程与最优控制条件。"""
+    import sympy as sp
+
+    x, y, lagrangian = _oc_lagrangian(args)
+    yp = sp.Derivative(y, x)
+    control_name = str(args.get("controlVar") or "")
+    momentum = sp.Symbol(str(args.get("momentum") or "p"))
+    p_expr = sp.simplify(sp.diff(lagrangian, yp))
+    hamiltonian = sp.simplify(p_expr * yp - lagrangian)
+    pieces = ["H = p·y′ − L = " + str(hamiltonian),
+              "协态方程 p′ = −∂H/∂y = " + str(sp.simplify(-sp.diff(hamiltonian, y)))]
+    control_condition = None
+    if control_name:
+        u = sp.Symbol(control_name)
+        h_with_control = sp.simplify(hamiltonian)
+        condition = sp.simplify(sp.diff(h_with_control, u))
+        control_condition = str(condition)
+        pieces.append("最优控制条件 ∂H/∂{} = {} = 0".format(control_name, condition))
+    return {"value": "；".join(pieces), "numeric": None, "precision": "exact", "engine": "sympy",
+            "hamiltonian": str(hamiltonian), "momentumExpr": str(p_expr),
+            "costateEquation": str(sp.simplify(-sp.diff(hamiltonian, y))),
+            "controlCondition": control_condition}
+
+
+def cap_optimal_control(args):
+    """最优控制入口：op 分派到 E-L / Hamilton / HJB / 动态规划 / MPC / Pontryagin。"""
+    op = (args.get("op") or "euler_lagrange").lower()
+    if op in ("euler_lagrange", "el", "variational"):
+        return _oc_euler_lagrange(args)
+    if op in ("hamilton", "canonical"):
+        return _oc_hamilton(args)
+    if op in ("hjb", "riccati"):
+        return _oc_hjb(args)
+    if op in ("dynamic_programming", "dp", "mdp"):
+        return _oc_dynamic_programming(args)
+    if op in ("mpc", "model_predictive"):
+        return _oc_mpc(args)
+    if op in ("pontryagin", "maximum_principle", "pmp"):
+        return _oc_pontryagin(args)
+    raise RpcError("NO_CAPABILITY", "未知 optimal_control op：" + op,
+                   "可用：euler_lagrange / hamilton / hjb / dynamic_programming / mpc / pontryagin")
+
+
 HANDLERS = {
     "integrate": cap_integrate,
     "transform": cap_transform,
@@ -5665,6 +6387,7 @@ HANDLERS = {
     "stats": cap_stats,
     "timeseries": cap_timeseries,
     "optimize": cap_optimize,
+    "optimal_control": cap_optimal_control,
     "root_find": cap_root_find,
     "number_theory": cap_number_theory,
     "fft": cap_fft,
