@@ -29,6 +29,17 @@ const suiteDir = join(root, 'test-v3')
 const files = readdirSync(suiteDir).filter((name) => name.endsWith('.mjs')).sort()
 
 /**
+ * 取输出末尾若干行，供失败排查。
+ *
+ * @param output - stdout + stderr
+ * @param count - 保留行数
+ * @returns 末尾行（已去掉首尾空行）
+ */
+function tailLines(output, count) {
+  return output.trim().split('\n').slice(-count).join('\n')
+}
+
+/**
  * 从测试文件开头的块注释里取标题与用途。
  *
  * @param filePath - 测试文件绝对路径
@@ -123,26 +134,58 @@ function runSuite(file) {
         ok,
         ms: Date.now() - startedAt,
         ...(counts === null
-          ? { note: '未解析到统计行（测试可能崩溃，或超时 600s）', tail: output.trim().split('\n').slice(-3).join('\n') }
-          : {}),
+          ? { note: '未解析到统计行（测试可能崩溃，或超时 600s）', tail: tailLines(output, 3) }
+          : counts.failed > 0
+            ? { tail: tailLines(output, 14) }
+            : {}),
       })
       process.stdout.write((ok ? '  ok   ' : '  FAIL ') + file + '\n')
     })
   })
 }
 
+/**
+ * 断言「绝对毫秒阈值」的套件名特征：与其它套件并发会互相拖慢而假失败，故单独串行跑。
+ *
+ * 命中 perf / stress / final（如 r66 的「100 万点 ≤4s」、r79-perf-units 的单位性能、
+ * r122 的内核 p50 < 1s、r74/r77 压测）。并发下这些断言失败不代表产品退化。
+ */
+const EXCLUSIVE_PATTERN = /(perf|stress|final)/
+
+/**
+ * 判断一套测试是否必须独占运行。
+ *
+ * @param file - test-v3 下的文件名
+ * @returns 需要独占时为 true
+ */
+function isExclusive(file) {
+  return EXCLUSIVE_PATTERN.test(file.replace(/\.mjs$/, ''))
+}
+
 const slots = new Array(files.length)
+const exclusiveFiles = files.filter(isExclusive)
+const sharedFiles = files.filter((file) => !isExclusive(file))
+
+if (CONCURRENCY > 1) {
+  console.log(
+    '独占 ' + exclusiveFiles.length + ' 套（含耗时断言），其余 ' + sharedFiles.length + ' 套并发 ' + CONCURRENCY + ' 路'
+  )
+}
+for (const file of exclusiveFiles) {
+  slots[files.indexOf(file)] = await runSuite(file)
+}
+
 let cursor = 0
 
 /** 反复取下一套来跑，直到取完；并发度由外层起多少个 worker 决定。 */
 async function worker() {
-  while (cursor < files.length) {
-    const index = cursor++
-    slots[index] = await runSuite(files[index])
+  while (cursor < sharedFiles.length) {
+    const file = sharedFiles[cursor++]
+    slots[files.indexOf(file)] = await runSuite(file)
   }
 }
 
-await Promise.all(Array.from({ length: Math.min(CONCURRENCY, files.length) }, worker))
+await Promise.all(Array.from({ length: Math.min(CONCURRENCY, sharedFiles.length) }, worker))
 const suites = slots
 
 const passed = suites.reduce((sum, item) => sum + item.passed, 0)
@@ -169,7 +212,7 @@ const report = {
     build: 'npm run build',
     single: 'node test-v3/<name>.mjs',
     all: 'node scripts/test-report.mjs',
-    parallel: 'node scripts/test-report.mjs --parallel 6（并发跑，约 5 分钟）',
+    parallel: 'node scripts/test-report.mjs --parallel 6（重负载套件先独占，其余六路并发）',
     note: '测试 import lib/ 产物，改过 src/ 必须先 build；每套自设独立临时 DSH_MATH_CALC_HOME。',
   },
   conventions: [

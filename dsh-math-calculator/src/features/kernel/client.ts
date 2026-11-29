@@ -93,6 +93,15 @@ process.once('exit', () => {
 const pending = new Map<number, PendingRequest>()
 let lastFailure: string | null = null
 
+/** 主动杀内核时记账，避免退出回调把它算成崩溃。 */
+let pendingIntentionalExits = 0
+
+/** 上次主动重置内核的时间戳（毫秒）。 */
+let lastResetAt = 0
+
+/** 重置冷却窗口：窗口内再次超时不再重启，避免超时风暴下反复 fork。 */
+const RESET_COOLDOWN_MS = 5000
+
 /** 把内核错误体转成 CalcError。 */
 function toCalcError(body: KernelErrorBody): CalcError {
   const type = CODE_TO_TYPE[body.code] ?? 'internal'
@@ -139,6 +148,27 @@ function handleLine(line: string): void {
   }
 }
 
+/** 主动丢弃当前内核进程。
+
+ * 内核是单线程串行处理的：一次超时的计算无法中途取消，继续复用这个进程会让
+ * 后续每次调用都排在它后面（实测被堵 16~19 秒，默认 30 秒预算下会级联超时）。
+ * 因此超时即换一个新进程，代价是一次冷启动（实测 0.7~0.8 秒）。
+ * @param makeError - 拒绝其余在途请求时使用的错误工厂
+ */
+function resetChild(makeError: () => CalcError): void {
+  pendingIntentionalExits += 1
+  const current = child
+  buffer = ''
+  if (current !== null) {
+    try {
+      current.kill()
+    } catch {
+      pendingIntentionalExits -= 1
+    }
+  }
+  rejectAll(makeError)
+}
+
 /** 启动内核（幂等）。 */
 function ensureChild(): ChildProcess {
   if (child !== null && child.exitCode === null && !child.killed) return child
@@ -156,6 +186,11 @@ function ensureChild(): ChildProcess {
     rejectAll()
   })
   spawned.on('exit', (code: number | null) => {
+    if (pendingIntentionalExits > 0) {
+      pendingIntentionalExits -= 1
+      rejectAll()
+      return
+    }
     if (code !== 0 && code !== null) {
       consecutiveFailures += 1
       if (consecutiveFailures >= 2) lastFailure = '内核连续崩溃（退出码 ' + String(code) + '）'
@@ -166,10 +201,10 @@ function ensureChild(): ChildProcess {
   return spawned
 }
 
-function rejectAll(): void {
+function rejectAll(makeError: () => CalcError = unavailableError): void {
   for (const [id, slot] of pending) {
     clearTimeout(slot.timer)
-    slot.reject(unavailableError())
+    slot.reject(makeError())
     pending.delete(id)
   }
   child = null
@@ -187,7 +222,18 @@ async function rpc(method: string, params: Record<string, unknown>, timeoutMs: n
   return await new Promise<unknown>((resolve, reject) => {
     const timer = setTimeout(() => {
       pending.delete(id)
-      reject(new CalcError('timeout', '内核调用超时（' + String(timeoutMs) + ' ms）', '把问题拆小，或改用数值近似（ode/integral 的内置实现）。'))
+      const timeoutError = (): CalcError =>
+        new CalcError(
+          'timeout',
+          '内核调用超时（' + String(timeoutMs) + ' ms）',
+          '已丢弃该内核进程，下次调用会重启（约 1 秒）；也可以把问题拆小，或改用数值近似（ode/integral 的内置实现）。',
+        )
+      const now = Date.now()
+      if (now - lastResetAt >= RESET_COOLDOWN_MS) {
+        lastResetAt = now
+        resetChild(timeoutError)
+      }
+      reject(timeoutError())
     }, timeoutMs)
     pending.set(id, { resolve, reject, timer })
     const line = JSON.stringify({ jsonrpc: '2.0', id, method, params }) + '\n'

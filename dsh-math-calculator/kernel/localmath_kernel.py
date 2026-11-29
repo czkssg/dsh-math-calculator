@@ -17,6 +17,12 @@ for _stream in (sys.stdin, sys.stdout, sys.stderr):
     if hasattr(_stream, "reconfigure"):
         _stream.reconfigure(encoding="utf-8")
 
+# 长表达式（如 3000 项相加）在 ast.parse 里是深嵌套，默认 1000 层递归会直接抛
+# RecursionError。提高到 2 万层覆盖常见的批量求和/多项式展开，更深的由
+# main() 里的 RecursionError 分支给出可执行提示，而不是漏成 INTERNAL_ERROR。
+if sys.getrecursionlimit() < 20000:
+    sys.setrecursionlimit(20000)
+
 CONTRACT = "1.1"
 
 SAFE_FUNCS = {
@@ -407,7 +413,8 @@ def cap_linalg(args):
             out = np.linalg.inv(matrix)
         except np.linalg.LinAlgError:
             raise RpcError("DOMAIN_ERROR", "矩阵不可逆", "先用 det 看行列式是否接近 0")
-        return {"value": np.array2string(out, precision=6), "numeric": None,
+        return {"value": np.array2string(out, precision=6, threshold=np.inf), "numeric": None,
+                "shape": [int(matrix.shape[0]), int(matrix.shape[1])],
                 "precision": "numeric", "engine": "numpy"}
     if op == "det":
         value = float(np.linalg.det(matrix))
@@ -855,9 +862,9 @@ def cap_tensor(args):
     for idx, (lam, u, v, w) in enumerate(components, 1):
         lines.append("λ{}={:.6g} u={} v={} w={}".format(
             idx, lam,
-            np.array2string(u, precision=4),
-            np.array2string(v, precision=4),
-            np.array2string(w, precision=4)))
+            np.array2string(u, precision=4, threshold=np.inf),
+            np.array2string(v, precision=4, threshold=np.inf),
+            np.array2string(w, precision=4, threshold=np.inf)))
     return {"value": "CP 秩 {}，相对残差 {:.4g}｜".format(len(components), err) + " ; ".join(lines),
             "numeric": err, "precision": "numeric", "engine": "numpy",
             "rank": len(components)}
@@ -1407,8 +1414,8 @@ def cap_lqr(args):
             break
         p = updated
     k = np.linalg.inv(r + b.T @ p @ b) @ (b.T @ p @ a)
-    return {"value": "LQR 反馈增益 K = " + np.array2string(k, precision=5)
-                    + "；Riccati 解 P = " + np.array2string(p, precision=5),
+    return {"value": "LQR 反馈增益 K = " + np.array2string(k, precision=5, threshold=np.inf)
+                    + "；Riccati 解 P = " + np.array2string(p, precision=5, threshold=np.inf),
             "numeric": float(np.linalg.norm(k)), "precision": "numeric", "engine": "numpy",
             "K": k.tolist(), "P": p.tolist()}
 
@@ -1471,7 +1478,7 @@ def cap_ml(args):
             centers = new_centers
         inertia = float(((x - centers[labels]) ** 2).sum())
         return {"value": "KMeans k={}，惯性 {:.6g}；中心 = {}".format(
-                    k, inertia, np.array2string(centers, precision=4)),
+                    k, inertia, np.array2string(centers, precision=4, threshold=np.inf)),
                 "numeric": inertia, "precision": "numeric", "engine": "numpy",
                 "centers": centers.tolist(), "labels": [int(v) for v in labels]}
     # labels：y 在工具参数里是 number（special:beta），会撞类型。
@@ -1484,7 +1491,7 @@ def cap_ml(args):
         predicted = design @ coef
         r2 = float(1 - ((y - predicted) ** 2).sum() / ((y - y.mean()) ** 2).sum()) if y.var() > 0 else 1.0
         return {"value": "线性回归 系数（含截距）= {}，R²={:.6g}".format(
-                    np.array2string(coef, precision=5), r2),
+                    np.array2string(coef, precision=5, threshold=np.inf), r2),
                 "numeric": r2, "precision": "numeric", "engine": "numpy",
                 "coefficients": [float(c) for c in coef]}
     if op == "logreg":
@@ -1500,7 +1507,7 @@ def cap_ml(args):
         prob = 1.0 / (1.0 + np.exp(-np.clip(z, -500, 500)))
         accuracy = float(np.mean((prob >= 0.5) == (y >= 0.5)))
         return {"value": "逻辑回归 系数 = {}，准确率 {:.4g}".format(
-                    np.array2string(weights, precision=5), accuracy),
+                    np.array2string(weights, precision=5, threshold=np.inf), accuracy),
                 "numeric": accuracy, "precision": "numeric", "engine": "numpy",
                 "coefficients": [float(w) for w in weights]}
     raise RpcError("NO_CAPABILITY", "未知 ml op：" + op, "可用：linreg/logreg/kmeans")
@@ -2009,7 +2016,7 @@ def cap_econometrics(args):
     residual_ss = float(((y_within - predicted) ** 2).sum())
     r2 = 1.0 - residual_ss / total_ss if total_ss > 0 else 1.0
     return {"value": "固定效应（组内）系数 = {}，组内 R²={:.4g}，{} 个个体".format(
-                np.array2string(coefficient, precision=5), r2, len(unique)),
+                np.array2string(coefficient, precision=5, threshold=np.inf), r2, len(unique)),
             "numeric": r2, "precision": "numeric", "engine": "numpy",
             "coefficients": [float(c) for c in coefficient]}
 
@@ -2576,6 +2583,12 @@ def main() -> None:
             request = json.loads(line)
             request_id = request.get("id")
             payload = {"jsonrpc": "2.0", "id": request_id, "result": handle(request)}
+        except RecursionError:
+            payload = {"jsonrpc": "2.0", "id": request_id,
+                       "error": {"code": "PARSE_ERROR",
+                                 "message": "表达式嵌套过深（超过解析器递归上限）",
+                                 "hint": "嵌套上限约 2900 层（约 2900 项连加），这是 Python 3.12 解析器的 C 层硬边界、调不掉。把长表达式拆成几段分别化简，或先合并同类项再传入。",
+                                 "retry": "after_fix"}}
         except RpcError as exc:
             payload = {"jsonrpc": "2.0", "id": request_id,
                        "error": {"code": exc.code, "message": exc.message, "hint": exc.hint, "retry": exc.retry}}

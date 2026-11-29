@@ -4,6 +4,38 @@
 
 ## [未发布]
 
+**测试调度：重负载套件独占跑，失败带输出尾部。**
+
+### 为什么改
+
+并行六路跑全量时，r66-final 的「stats 100 万点 ≤4s」失败，单独跑该套却 16 项全绿——
+断言的是绝对毫秒阈值，与 r79-perf-units（自身约 42 s）等重负载同池时 CPU 被抢占。
+报告 failures[] 当时只有套件名，定位得靠重跑。
+
+### 改了什么
+
+- scripts/test-report.mjs：名字含 perf / stress / final 的套件（r66-final、r74-stress、r77-stress2、r79-perf-units、r122-kernel-stress）先逐个串行独占，其余六路并发；
+- 失败套件的输出末尾 14 行写入 suites[].tail，失败原因可直接读；
+- docs/开发踩坑预防表.md 新增 6.12 记这一条。
+
+**内核链路压测：修掉三个真缺陷，26 项压测全绿。**
+
+### 修掉的三个缺陷
+
+| 现象 | 根因 | 修法 |
+|---|---|---|
+| 一次超时后，后面每次调用排队 16–19 s | 超时只 reject，Python 子进程仍在算；单线程 stdio 循环无法取消 | 超时即 resetChild（kill + 清缓冲），主动重启不计入失败计数；5 s 冷却防重启风暴 |
+| 120×120 求逆只返回 407 字符、含省略号 | np.array2string 默认 threshold=1000 | 全部 10 处输出改 threshold=np.inf；inv 补 shape |
+| 3000 项连加报 INTERNAL_ERROR | CPython 解析器 C 层递归边界（约 2900 层） | 先接 RecursionError → PARSE_ERROR，hint 给出可操作量级与拆解建议 |
+
+### 压测覆盖（26 项断言，全绿）
+
+冷启动 567–894 ms；串行 200 次 p50 13.5 ms；并发 24 路无串号；错误风暴 100 次后仍可用；中文参数往返不乱码；2000 项放行 / 3000 项明确拒绝；大矩阵结果完整；超时后轻量调用 74–187 ms；强杀与 shutdown 后均自动重启；无 Python 时无回退能力报 unavailable、有回退能力正常降级。
+
+### 测试
+
+r122-kernel-stress.mjs（22 项）把上述稳定项固化为守护套件。
+
 **补上模块间路由与耦合层：域分诊、双解互验、显式 DAG 编排。**
 
 ### 新增 operation：`route` / `verify` / `pipeline`
