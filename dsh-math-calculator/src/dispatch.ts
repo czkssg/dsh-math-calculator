@@ -193,6 +193,60 @@ function exportMapFile(result: Record<string, unknown>, format: string, hint: st
  * 新实现分发入口（64 个 operation）。
  *
  * @param operation - operation 名（已归一）
+/**
+ * 内核能力清单缓存。**唯一事实源是内核脚本**（方案 §7.3）。
+ *
+ * 硬编码清单会与内核漂移：实测「宿主加载旧插件 + 磁盘上的新内核」时，
+ * 内核有 55 个能力而插件白名单只有 20 个，新能力全被误判成「未知内核能力」。
+ * 首次调用时向内核要清单并缓存；插件重载后随进程重建。
+ */
+let kernelCapabilityCache: string[] | null = null
+
+/**
+ * 内核不可用时的**兜底清单**：只用于区分「能力名拼错」与「环境没装」，
+ * 不承担事实源职责（r112 守护这条语义：没装 Python 时传拼错的名字必须报 unknown_subcommand，
+ * 而不是一律 unavailable，否则排查方向会错）。
+ */
+const FALLBACK_CAPABILITIES = new Set([
+  'integrate', 'differentiate', 'simplify', 'solve', 'dsolve', 'series', 'limit', 'linalg',
+  'stats', 'optimize', 'root_find', 'number_theory', 'fft', 'ode_num',
+  'special', 'combinatorics', 'markov', 'fractal', 'nonparam', 'sysid',
+  'tensor', 'omp', 'integral_eq', 'fuzzy', 'control', 'order',
+  'survival', 'kriging', 'kalman', 'sensitivity', 'doe', 'mcmc',
+  'logic', 'lqr', 'causal', 'ml', 'fem', 'actuarial',
+  'crypto', 'finance', 'game', 'dynamics', 'info', 'signalproc',
+  'lie', 'diffgeom', 'complex', 'econometrics', 'proof',
+  'groebner', 'category', 'homology', 'operator', 'proofcheck', 'grouprep',
+])
+
+/**
+ * 校验能力名：首次向内核要清单（约 5 ms）并缓存，此后以内核为准。
+ * 内核不可用时退回 FALLBACK_CAPABILITIES —— 仍能区分拼错，然后交给 kernelCall 报 unavailable。
+ */
+async function assertKernelCapability(capability: string): Promise<void> {
+  if (kernelCapabilityCache === null) {
+    try {
+      const info = await kernelCapabilities()
+      kernelCapabilityCache = Object.keys((info as { capabilities?: Record<string, unknown> }).capabilities ?? {})
+    } catch {
+      if (!FALLBACK_CAPABILITIES.has(capability)) {
+        throw new CalcError('unknown_subcommand', '未知内核能力：' + capability, '可用：' + [...FALLBACK_CAPABILITIES].join('、'))
+      }
+      return
+    }
+  }
+  if (!kernelCapabilityCache.includes(capability)) {
+    throw new CalcError('unknown_subcommand', '未知内核能力：' + capability, '可用：' + kernelCapabilityCache.join('、'))
+  }
+}
+
+/**
+ * 按 operation 分派到具体实现。
+ *
+ * kernel 分支返回 Promise（内核是常驻子进程），tool 层已 await，能正确等待；
+ * 其余分支同步返回，不属于新实现时返回 null 交给老入口。
+ *
+ * @param operation - 操作名
  * @param rawArgs - 原始参数袋
  * @returns 处理结果；不属于新实现时 null（交给老入口）
  */
@@ -550,26 +604,6 @@ export function dispatchNew(operation: string, rawArgs: Record<string, unknown>)
       if (capability === '') {
         throw new CalcError('missing_params', 'kernel 需要 capability', '例如 {operation:"kernel", capability:"integrate", expr:"sin(x)", var:"x", from:0, to:1}。')
       }
-      /**
-       * 能力名先校验再问内核：内核不可用时也能区分「能力名拼错」与「环境没装」，
-       * 否则两种情况都报 unavailable，排查方向会错。
-       * 清单与 kernel/localmath_kernel.py 的 CAPABILITIES 由 r111 守护同步。
-       */
-      const knownCapabilities = new Set([
-        'integrate', 'differentiate', 'simplify', 'solve', 'dsolve', 'series', 'limit', 'linalg',
-        'stats', 'optimize', 'root_find', 'number_theory', 'fft', 'ode_num',
-        'special', 'combinatorics', 'markov', 'fractal', 'nonparam', 'sysid',
-        'tensor', 'omp', 'integral_eq', 'fuzzy', 'control', 'order',
-        'survival', 'kriging', 'kalman', 'sensitivity', 'doe', 'mcmc',
-        'logic', 'lqr', 'causal', 'ml', 'fem', 'actuarial',
-        'crypto', 'finance', 'game', 'dynamics', 'info', 'signalproc',
-        'lie', 'diffgeom', 'complex', 'econometrics', 'proof',
-        'groebner', 'category', 'homology', 'operator', 'proofcheck', 'grouprep',
-        'health', 'capabilities',
-      ])
-      if (!knownCapabilities.has(capability)) {
-        throw new CalcError('unknown_subcommand', '未知内核能力：' + capability, '可用：' + [...knownCapabilities].join('、'))
-      }
       if (capability === 'health') {
         return kernelHealth().then((health) => ({
           result: '内核健康：Python ' + String(health.python ?? '?') + '，契约 ' + String(health.contract ?? '?'),
@@ -634,7 +668,8 @@ export function dispatchNew(operation: string, rawArgs: Record<string, unknown>)
           map: (a) => ({ expression: a['equation'] ?? (String(a['expr'] ?? '') + '=0'), variable: a['var'] }),
         },
       }
-      return kernelCall(capability, callArgs)
+      return assertKernelCapability(capability)
+        .then(() => kernelCall(capability, callArgs))
         .then((outcome) => ({
           result: '内核（' + outcome.engine + '）：' + outcome.value + (outcome.numeric !== null ? '（≈ ' + String(outcome.numeric) + '）' : ''),
           value: outcome,
