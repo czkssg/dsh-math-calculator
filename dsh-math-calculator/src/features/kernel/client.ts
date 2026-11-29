@@ -23,11 +23,41 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { CalcError, type ErrorType } from '../../core/errors.js'
 
-/** 插件与内核之间的契约版本。 */
-export const KERNEL_CONTRACT = '1.0'
+/** 插件与内核之间的契约版本：主版本相同即兼容，次版本只增不改。 */
+export const KERNEL_CONTRACT = '1.1'
 
 /** 内核脚本位置：lib/features/kernel → 项目根 → kernel/。 */
 const KERNEL_SCRIPT = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', 'kernel', 'localmath_kernel.py')
+
+/** 启动命令：python + 内核脚本（LOCALMATH_PYTHON 可覆盖解释器，便于多版本共存）。 */
+export function resolveKernelLaunch(): { command: string; args: string[] } {
+  return { command: process.env['LOCALMATH_PYTHON'] ?? 'python', args: [KERNEL_SCRIPT] }
+}
+
+/**
+ * 取契约版本的主版本号（'1.1' 取 '1'）。
+ *
+ * @param version - 契约版本字符串，可能来自内核 health
+ * @returns 主版本号，无法解析时为 null
+ */
+export function contractMajor(version: string | undefined): string | null {
+  if (version === undefined) return null
+  const matched = /^(\d+)\./.exec(version.trim())
+  return matched === null ? null : matched[1]
+}
+
+/**
+ * 内核契约是否与本插件兼容：只比主版本（次版本按约定只增不改）。
+ *
+ * 版本握手放在首次 kernel.capabilities 的返回里顺带完成，不额外发一次 RPC。
+ *
+ * @param actual - 内核报告的契约版本
+ * @returns 主版本一致为 true
+ */
+export function contractCompatible(actual: string | undefined): boolean {
+  const a = contractMajor(actual)
+  return a !== null && a === contractMajor(KERNEL_CONTRACT)
+}
 
 /** 单次调用默认预算（毫秒）。 */
 const DEFAULT_TIMEOUT_MS = 30000
@@ -173,8 +203,8 @@ function resetChild(makeError: () => CalcError): void {
 function ensureChild(): ChildProcess {
   if (child !== null && child.exitCode === null && !child.killed) return child
   if (lastFailure !== null) throw unavailableError()
-  const executable = process.env['LOCALMATH_PYTHON'] ?? 'python'
-  const spawned = spawn(executable, [KERNEL_SCRIPT], { stdio: ['pipe', 'pipe', 'pipe'] })
+  const launch = resolveKernelLaunch()
+  const spawned = spawn(launch.command, launch.args, { stdio: ['pipe', 'pipe', 'pipe'] })
   spawned.stdout?.setEncoding('utf8')
   spawned.stdout?.on('data', (chunk: string) => consume(chunk))
   spawned.stderr?.on('data', () => {

@@ -47,12 +47,10 @@ whenToUse: 用户提到世界观、架空设定、推演、星球参数、重力
 | 单位换算 / 量纲体检 | `units` / `units_audit` | `unitFrom`/`unitTo`/`unitValue`；`claims` |
 | 账本闭合 / 收支 / 口径冲突 / 区间 / 方案对比 | `ledger` / `balance` / `consistency` / `interval` / `compare` | 分项；冲突判据 ≥10% 或 ≥2 倍 |
 
-### kernel：本地内核（符号 + 科学计算，14 个能力）
+### kernel：本地内核（符号 + 科学计算，55 个能力）
 
 TS 侧没有 sympy/scipy，重型数学走本地 Python 内核（常驻进程，JSON-RPC over stdio）。
 
-| 能力 | 调用要点 |
-|---|---|
 **55 个能力**，参数名一律用 `{capability:"capabilities"}` 查（不要猜）：
 
 | 类别 | 能力 |

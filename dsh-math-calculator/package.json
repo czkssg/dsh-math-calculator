@@ -95,6 +95,7 @@
     "test:report": "node scripts/test-report.mjs",
     "preflight": "node scripts/preflight.mjs",
     "doccheck": "node scripts/doc-coverage.mjs",
+    "kernel:setup": "node scripts/setup-kernel.mjs",
     "prepack": "npm run build",
     "prepublishOnly": "npm run build && npm run preflight"
   },

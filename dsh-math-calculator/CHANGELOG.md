@@ -4,6 +4,24 @@
 
 ## [未发布]
 
+**内核分发改为源码 + 环境自检（放弃 exe）。**
+
+### 为什么放弃单文件
+
+PyInstaller --onefile 打得出来（60.1 MB），但产物运行不稳定：同一个 exe 在某些目录能建临时目录、
+在 C:\Windows\Temp 与默认 TEMP 下直接报 [PYI-…:ERROR] Could not create temporary directory，
+而这些目录本身可写（.NET 建目录、写文件都成功）。判定是安全软件间歇拦截 onefile 的解压执行。
+用户结论明确：不使用 exe 格式，会被杀毒软件禁止。
+
+### 改了什么
+
+- 删掉 scripts/build-kernel.mjs 与客户端里「kernel/dist 可执行文件优先」的分支；
+  resolveKernelLaunch() 只返回 python + 内核脚本，LOCALMATH_PYTHON 仍可覆盖解释器；
+- 新增 scripts/setup-kernel.mjs（npm run kernel:setup）：一次探测 Python 版本与 numpy/scipy/sympy，
+  再直接给内核发一条 health 验证握手；缺什么打印可执行的安装命令，--json 给机器读；
+- 契约版本握手落到 dispatch：首次取能力清单时比对主版本，不兼容只提示一次，health 尾部标注兼容性；
+- 守护测试 r123-kernel-setup.mjs（19 项）替代原打包测试；docs/双体架构设计.md 第五节改写为定案与实测证据。
+
 **测试调度：重负载套件独占跑，失败带输出尾部。**
 
 ### 为什么改

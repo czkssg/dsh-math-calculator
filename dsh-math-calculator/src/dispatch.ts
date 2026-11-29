@@ -70,7 +70,7 @@ import { runConflict, runConflictSeries } from './features/deduction/conflict.js
 import { runDiverge } from './features/deduction/diverge.js'
 import { optimize } from './features/math/optimize.js'
 import { simulateSystemDynamics } from './features/deduction/system-dynamics.js'
-import { kernelCall, kernelCapabilities, kernelHealth } from './features/kernel/client.js'
+import { contractCompatible, KERNEL_CONTRACT, kernelCall, kernelCapabilities, kernelHealth } from './features/kernel/client.js'
 import { runCrosschecks, type CrosscheckItem } from './features/graph/crosscheck.js'
 import { buildWorldProfile } from './features/deduction/world-build.js'
 import { generateWorldMap } from './features/deduction/world-map.js'
@@ -208,6 +208,9 @@ function exportMapFile(result: Record<string, unknown>, format: string, hint: st
  */
 let kernelCapabilityCache: string[] | null = null
 
+/** 首次握手发现的契约不兼容提示，随下一次内核结果以 notice 给出一次。 */
+let kernelContractNote: string | null = null
+
 /**
  * 内核不可用时的**兜底清单**：只用于区分「能力名拼错」与「环境没装」，
  * 不承担事实源职责（r112 守护这条语义：没装 Python 时传拼错的名字必须报 unknown_subcommand，
@@ -234,7 +237,13 @@ async function assertKernelCapability(capability: string): Promise<void> {
   if (kernelCapabilityCache === null) {
     try {
       const info = await kernelCapabilities()
+      const contract = (info as { contract?: string }).contract
       kernelCapabilityCache = Object.keys((info as { capabilities?: Record<string, unknown> }).capabilities ?? {})
+      if (!contractCompatible(contract)) {
+        kernelContractNote =
+          '内核契约 ' + String(contract ?? '未知') + ' 与插件期望的 ' + KERNEL_CONTRACT +
+          ' 主版本不同：结果字段可能对不上，建议重装插件，或用 npm run kernel:setup 检查内核环境。'
+      }
     } catch {
       if (!FALLBACK_CAPABILITIES.has(capability)) {
         throw new CalcError('unknown_subcommand', '未知内核能力：' + capability, '可用：' + [...FALLBACK_CAPABILITIES].join('、'))
@@ -775,7 +784,9 @@ export function dispatchNew(operation: string, rawArgs: Record<string, unknown>)
       }
       if (capability === 'health') {
         return kernelHealth().then((health) => ({
-          result: '内核健康：Python ' + String(health.python ?? '?') + '，契约 ' + String(health.contract ?? '?'),
+          result:
+            '内核健康：Python ' + String(health.python ?? '?') + '，契约 ' + String(health.contract ?? '?') +
+            (contractCompatible(health.contract) ? '（与插件 ' + KERNEL_CONTRACT + ' 兼容）' : '（与插件 ' + KERNEL_CONTRACT + ' 不兼容）'),
           value: health,
         })) as never
       }
@@ -840,10 +851,15 @@ export function dispatchNew(operation: string, rawArgs: Record<string, unknown>)
       }
       return assertKernelCapability(capability)
         .then(() => kernelCall(capability, callArgs))
-        .then((outcome) => ({
-          result: '内核（' + outcome.engine + '）：' + outcome.value + (outcome.numeric !== null ? '（≈ ' + String(outcome.numeric) + '）' : ''),
-          value: outcome,
-        }))
+        .then((outcome) => {
+          const note = kernelContractNote
+          kernelContractNote = null
+          const base = {
+            result: '内核（' + outcome.engine + '）：' + outcome.value + (outcome.numeric !== null ? '（≈ ' + String(outcome.numeric) + '）' : ''),
+            value: outcome,
+          }
+          return note === null ? base : { ...base, notice: note }
+        })
         .catch((error: unknown) => {
           if (error instanceof CalcError && error.type === 'unavailable') {
             const fallback = builtinFallback[capability]

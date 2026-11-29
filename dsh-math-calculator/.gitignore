@@ -3,6 +3,7 @@ node_modules/
 
 # 构建产物（可用 `npm run build` 重新生成）
 lib/
+# 内核单文件打包产物（npm run build:kernel 重新生成，体积上百 MB，不入库）
 
 # 临时文件
 *.tmp
