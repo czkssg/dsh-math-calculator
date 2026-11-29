@@ -4,6 +4,15 @@
 
 ## [未发布]
 
+### W7：计算几何与地统计（geometry 新 6 op + kriging 扩 4 op，10 项子能力）
+
+- 新增内核能力 `geometry`：hull（凸包，2D 用鞋带公式给面积、按顶点序给周长）、delaunay（三角剖分，三角形数与总面积）、voronoi（有限单元数与面积，同时报无界单元数）、intersect（凸多边形裁剪，Sutherland–Hodgman）、locate（点定位，边界算内，支持多边形集合）、segments（线段求交，返回交点与两侧参数，平行单独标记）；未知 op 报 NO_CAPABILITY。
+- `kriging` 扩 4 个 op：variogram（实验半方差按 lag 等宽分箱 + 四类模型拟合）、universal（趋势 [1,x,y]，返回 trendTerm / trendMultipliers / weights / variance）、moran（反距离或 binary 权重，Cliff & Ord 随机化方差 + z + p）、covariance（C(h) = sill − (γ − nugget)，默认 lag 取 [0, range/2, range]）。
+- 实测锚点：5 点正方形凸包 4 顶点、面积 4、周长 8；正方形 Delaunay 2 个三角形、总面积 1；中心点 Voronoi 有限单元 1 个、面积 0.5、无界单元 4 个；两正方形相交面积 1；线段 (0,0)-(2,2) 与 (0,2)-(2,0) 交于 [1,1]、参数 [0.5,0.5]；平面 z = x+2y 的泛克里金预测 1.5；共线三点 Moran I = -0.3（期望 -0.5，z = 1.414，p = 0.1573）；球状模型 sill=2、range=1 在 lag [0,0.5,1] 的协方差 [2,0.625,0]。
+- 两处口径纠正：① Moran 的 S0 按 6 个有向权重算得 5（不是先前误记的 3），I 随之由 -0.5 更正为 -0.3；② 泛克里金原返回键 `trendCoefficients` 会被读成趋势系数，但实测常数项是 0.1117 而非 0，改名 `trendMultipliers` 并新增 `trendTerm` 说明趋势基。
+- 子能力清单进度：✓ 202 → 212，◐ 31 → 30，✗ 178 → 169；进入批次 178 → 168。
+- 守护：test-v3/r133-kernel-w7.mjs（40 项，含未知 op 必须报 unknown_subcommand、Moran 全同值必须报错）。
+- SKILL 能力表补回此前漏列的 `logic` 与新增的 `geometry`，能力数 64/66 两处过期写法统一为 68（表格实测 68 个、无缺无多）。
 ### W6：复分析与变换（complex 扩 5 op + transform 新，11 项子能力）
 
 - `complex` 重写为按 op 分派：residue（默认，原行为）、analytic（ζ/Γ 解析延拓）、conformal（Möbius 四系数 + 取值点）、contour（路径参数化围道积分）、singularity（可去 / 极点 k 阶 / 本性）、laurent（洛朗展开）；未知 op 报 NO_CAPABILITY，不再静默当留数。

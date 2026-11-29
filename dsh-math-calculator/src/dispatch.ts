@@ -227,7 +227,7 @@ const FALLBACK_CAPABILITIES = new Set([
   'lie', 'diffgeom', 'complex', 'econometrics', 'proof',
   'groebner', 'category', 'homology', 'operator', 'proofcheck', 'grouprep',
   'numberfield',
-  'graph_alg', 'qp', 'sobol', 'wavelet', 'cox', 'fem2d', 'algebra', 'specfun', 'numethods', 'timeseries', 'transform',
+  'graph_alg', 'qp', 'sobol', 'wavelet', 'cox', 'fem2d', 'algebra', 'specfun', 'numethods', 'timeseries', 'transform', 'geometry',
 ])
 
 /**
@@ -828,6 +828,7 @@ export function dispatchNew(operation: string, rawArgs: Record<string, unknown>)
         'draws', 'effect', 'power', 'pvals', 'weights', 'nLags', 'link', 'evalAt',
         'priorA', 'priorB', 'priorMean', 'priorSd', 'sigma', 'instruments', 'horizon', 'proportion',
         'mobius', 'mapPoint', 'path', 'term', 'sets', 'targetVar',
+        'polygonA', 'polygonB', 'polygonSet', 'segmentA', 'segmentB', 'binCount', 'weightMode', 'lags',
 ])
       const aliases: Record<string, string> = { expression: 'expr', variable: 'var', degree: 'order' }
       const rawArgs = args as Record<string, unknown>

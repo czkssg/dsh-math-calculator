@@ -108,9 +108,12 @@ CAPABILITIES = {
     "survival": {"domain": "survival_analysis", "engine": "numpy/scipy",
                  "params": ["op", "times", "events?", "times2?", "events2?"],
                  "desc": "op=km（Kaplan-Meier）/weibull（参数拟合）/logrank（两组比较）"},
+    "geometry": {"domain": "computational_geometry", "engine": "scipy",
+                "params": ["op", "points?", "polygonA?", "polygonB?", "polygonSet?", "queryPoint?", "segmentA?", "segmentB?"],
+                "desc": "op=hull/delaunay/voronoi（points 点集）/intersect（polygonA 与 polygonB 的凸交集）/locate（queryPoint 在 polygonSet 哪块内）/segments（segmentA 与 segmentB 求交）"},
     "kriging": {"domain": "spatial_statistics", "engine": "numpy",
-                "params": ["samplePoints", "queryPoint", "model?", "sill?", "range?", "nugget?"],
-                "desc": "普通克里金插值；samplePoints=[[x,y,z],..]，queryPoint=[x,y]（samples/query 与工具参数撞类型，已改名）"},
+                "params": ["op?", "samplePoints", "queryPoint?", "model?", "sill?", "range?", "nugget?", "binCount?", "weightMode?", "lags?"],
+                "desc": "op=predict/ordinary（克里金插值，queryPoint 必填）/variogram（经验变异函数 + 模型拟合）/universal（泛克里金，带 1+x+y 趋势）/moran（空间自相关 Moran 的 I）/covariance（协方差模型）；samplePoints=[[x,y,z],..] 每项三元"},
     "kalman": {"domain": "state_estimation", "engine": "numpy",
                "params": ["observations", "x0?", "p0?", "a?", "q?", "r?", "h?"],
                "desc": "标量卡尔曼滤波，返回滤波序列与终态"},
@@ -1745,9 +1748,430 @@ def cap_survival(args):
     raise RpcError("NO_CAPABILITY", "未知 survival op：" + op, "可用：km/weibull/logrank")
 
 
+def _point_set(raw, label, dim=2):
+    """把 [[x,y],...] 解析成 numpy 数组，维度与规模都校验。"""
+    import numpy as np
+
+    if not isinstance(raw, list) or len(raw) < 2:
+        raise RpcError("ARITY_MISMATCH", label + " 需要至少 2 个点 [[x,y],...]", "")
+    pts = np.array(raw, dtype=float)
+    if pts.ndim != 2 or pts.shape[1] != dim:
+        raise RpcError("ARITY_MISMATCH", "{} 每项必须是 {} 维点".format(label, dim), "")
+    return pts
+
+
+def _polygon_area(verts):
+    """鞋带公式；顶点顺序顺/逆时针都返回正值。"""
+    import numpy as np
+
+    pts = np.asarray(verts, dtype=float)
+    if pts.ndim != 2 or pts.shape[0] < 3:
+        return 0.0
+    x = pts[:, 0]
+    y = pts[:, 1]
+    return abs(float(np.dot(x, np.roll(y, -1)) - np.dot(y, np.roll(x, -1)))) / 2.0
+
+
+def _ccw(verts):
+    """确保多边形顶点为逆时针，裁剪算法依赖方向一致。"""
+    import numpy as np
+
+    pts = np.asarray(verts, dtype=float)
+    signed = float(np.dot(pts[:, 0], np.roll(pts[:, 1], -1)) - np.dot(pts[:, 1], np.roll(pts[:, 0], -1)))
+    return pts if signed > 0 else pts[::-1].copy()
+
+
+def _clip_convex(subject, clip):
+    """Sutherland–Hodgman：用凸多边形 clip 裁剪 subject，返回交集顶点。"""
+    out = [tuple(map(float, pt)) for pt in subject]
+    clip_pts = [tuple(map(float, pt)) for pt in _ccw(clip)]
+
+    def inside(point, a, b):
+        return (b[0] - a[0]) * (point[1] - a[1]) - (b[1] - a[1]) * (point[0] - a[0]) >= -1e-12
+
+    def intersect(p, q, a, b):
+        x1, y1 = a
+        x2, y2 = b
+        x3, y3 = p
+        x4, y4 = q
+        den = (x1 - x2) * (y3 - y4) - (y1 - y2) * (x3 - x4)
+        if abs(den) < 1e-15:
+            return q
+        t = ((x1 - x3) * (y3 - y4) - (y1 - y3) * (x3 - x4)) / den
+        return (x1 + t * (x2 - x1), y1 + t * (y2 - y1))
+
+    count = len(clip_pts)
+    for i in range(count):
+        a = clip_pts[i]
+        b = clip_pts[(i + 1) % count]
+        if not out:
+            break
+        prev = out[-1]
+        current = out
+        out = []
+        for cur in current:
+            if inside(cur, a, b):
+                if not inside(prev, a, b):
+                    out.append(intersect(prev, cur, a, b))
+                out.append(cur)
+            elif inside(prev, a, b):
+                out.append(intersect(prev, cur, a, b))
+            prev = cur
+    return out
+
+
+def _point_in_polygon(point, verts):
+    """射线法：返回 True 表示点在多边形内部（边界算内部）。"""
+    x, y = float(point[0]), float(point[1])
+    pts = [tuple(map(float, v)) for v in verts]
+    inside_flag = False
+    n = len(pts)
+    for i in range(n):
+        x1, y1 = pts[i]
+        x2, y2 = pts[(i + 1) % n]
+        if (y1 > y) != (y2 > y):
+            cross_x = x1 + (y - y1) * (x2 - x1) / (y2 - y1)
+            if x < cross_x:
+                inside_flag = not inside_flag
+        # 边界判定：共线且落在包围盒内
+        if abs((x2 - x1) * (y - y1) - (y2 - y1) * (x - x1)) < 1e-12 and min(x1, x2) - 1e-12 <= x <= max(x1, x2) + 1e-12 and min(y1, y2) - 1e-12 <= y <= max(y1, y2) + 1e-12:
+            return True
+    return inside_flag
+
+
+def cap_geometry(args):
+    """平面计算几何：凸包 / Delaunay / Voronoi / 多边形相交 / 点定位 / 线段求交。"""
+    import numpy as np
+    from scipy.spatial import ConvexHull, Delaunay, Voronoi
+
+    op = (args.get("op") or "hull").lower()
+
+    if op in ("hull", "delaunay", "voronoi"):
+        pts = _point_set(args.get("points"), "points", 2)
+        if pts.shape[0] < 3:
+            raise RpcError("ARITY_MISMATCH", "至少需要 3 个点", "")
+        if op == "hull":
+            hull = ConvexHull(pts)
+            # 注意：scipy 在二维下把面积放在 .volume、周长放在 .area，与三维语义相反。
+            area = float(hull.volume)
+            perimeter = float(hull.area)
+            vertices = [pts[i].tolist() for i in hull.vertices]
+            return {"value": "凸包 {} 个顶点（共 {} 点），面积 {:.6g}，周长 {:.6g}".format(
+                        len(vertices), pts.shape[0], area, perimeter),
+                    "numeric": area, "precision": "numeric", "engine": "scipy",
+                    "vertices": vertices, "indices": [int(i) for i in hull.vertices],
+                    "area": area, "perimeter": perimeter}
+        if op == "delaunay":
+            tri = Delaunay(pts)
+            total = 0.0
+            for simplex in tri.simplices:
+                a, b, c = pts[simplex[0]], pts[simplex[1]], pts[simplex[2]]
+                total += abs((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])) / 2.0
+            return {"value": "Delaunay 剖分 {} 个三角形，总面积 {:.6g}".format(
+                        len(tri.simplices), total),
+                    "numeric": total, "precision": "numeric", "engine": "scipy",
+                    "simplices": tri.simplices.tolist(), "triangleCount": int(len(tri.simplices)),
+                    "area": total}
+        vor = Voronoi(pts)
+        areas = []
+        centers = []
+        for region in vor.regions:
+            if not region or -1 in region:
+                areas.append(None)
+                centers.append(None)
+                continue
+            verts = [vor.vertices[i] for i in region]
+            areas.append(_polygon_area(verts))
+            centers.append([float(np.mean([v[0] for v in verts])), float(np.mean([v[1] for v in verts]))])
+        finite = [a for a in areas if a is not None]
+        hull_area = float(ConvexHull(pts).volume)
+        return {"value": "Voronoi {} 个点：{} 个有界单元，有界面积和 {:.6g}（凸包面积 {:.6g}）".format(
+                    pts.shape[0], len(finite), sum(finite), hull_area),
+                "numeric": sum(finite), "precision": "numeric", "engine": "scipy",
+                "areas": areas, "centers": centers, "finiteCount": len(finite),
+                "finiteArea": sum(finite), "hullArea": hull_area,
+                "unboundedCount": pts.shape[0] - len(finite)}
+
+    if op in ("intersect", "intersection"):
+        poly_a = _point_set(args.get("polygonA"), "polygonA", 2)
+        poly_b = _point_set(args.get("polygonB"), "polygonB", 2)
+        clipped = _clip_convex(poly_a, poly_b)
+        area = _polygon_area(clipped)
+        return {"value": "两多边形交集 {} 个顶点，面积 {:.6g}".format(len(clipped), area),
+                "numeric": area, "precision": "numeric", "engine": "python",
+                "vertices": [[round(x, 12), round(y, 12)] for x, y in clipped], "area": area}
+
+    if op in ("locate", "pointin"):
+        query = args.get("queryPoint")
+        if not isinstance(query, list) or len(query) != 2:
+            raise RpcError("ARITY_MISMATCH", "locate 需要 queryPoint:[x,y]", "")
+        raw = args.get("polygonSet")
+        if not isinstance(raw, list) or not raw:
+            raise RpcError("ARITY_MISMATCH", "locate 需要 polygonSet（多边形数组）",
+                           "例如 [[[0,0],[1,0],[1,1],[0,1]]]")
+        hits = []
+        for index, poly in enumerate(raw):
+            if _point_in_polygon(query, poly):
+                hits.append(index)
+        return {"value": "点 ({}, {}) 落在 {} 个多边形内（编号 {}）".format(
+                    query[0], query[1], len(hits), "、".join(str(i) for i in hits) or "无"),
+                "numeric": float(hits[0]) if hits else None, "precision": "exact", "engine": "python",
+                "inside": bool(hits), "indices": hits}
+
+    if op in ("segments", "segment"):
+        seg_a = _point_set(args.get("segmentA"), "segmentA", 2)
+        seg_b = _point_set(args.get("segmentB"), "segmentB", 2)
+        if seg_a.shape[0] != 2 or seg_b.shape[0] != 2:
+            raise RpcError("ARITY_MISMATCH", "segmentA/segmentB 各需恰好 2 个端点", "")
+        p, q = seg_a[0], seg_a[1]
+        r, t = seg_b[0], seg_b[1]
+        den = (q[0] - p[0]) * (t[1] - r[1]) - (q[1] - p[1]) * (t[0] - r[0])
+        if abs(den) < 1e-14:
+            # 平行：再看是否共线重叠
+            cross = (r[0] - p[0]) * (q[1] - p[1]) - (r[1] - p[1]) * (q[0] - p[0])
+            collinear = abs(cross) < 1e-12
+            return {"value": "两线段平行{}".format("且共线（可能重叠）" if collinear else ""),
+                    "numeric": None, "precision": "exact", "engine": "python",
+                    "intersect": False, "parallel": True, "collinear": bool(collinear)}
+        s_param = ((r[0] - p[0]) * (t[1] - r[1]) - (r[1] - p[1]) * (t[0] - r[0])) / den
+        u_param = ((r[0] - p[0]) * (q[1] - p[1]) - (r[1] - p[1]) * (q[0] - p[0])) / den
+        on_both = -1e-12 <= s_param <= 1 + 1e-12 and -1e-12 <= u_param <= 1 + 1e-12
+        point = [float(p[0] + s_param * (q[0] - p[0])), float(p[1] + s_param * (q[1] - p[1]))]
+        return {"value": "两线段{}{}".format(
+                    "相交于 ({:.6g}, {:.6g})".format(point[0], point[1]) if on_both else "所在直线相交，但交点不在两条线段上",
+                    ""),
+                "numeric": float(point[0]) if on_both else None,
+                "precision": "exact", "engine": "python",
+                "intersect": bool(on_both), "point": point if on_both else None,
+                "parameters": [float(s_param), float(u_param)]}
+
+    raise RpcError("NO_CAPABILITY", "未知 geometry op：" + op,
+                   "可用：hull/delaunay/voronoi/intersect/locate/segments")
+
+
+
+def _kriging_parse(args):
+    import numpy as np
+
+    samples = args.get("samplePoints")
+    if not isinstance(samples, list) or len(samples) < 3:
+        raise RpcError("ARITY_MISMATCH", "kriging 需要至少 3 个样本 [[x,y,z],..]", "")
+    points = np.array(samples, dtype=float)
+    if points.ndim != 2 or points.shape[1] != 3:
+        raise RpcError("ARITY_MISMATCH", "samplePoints 每项必须是 [x,y,z]", "")
+    return points
+
+
+def _variogram_model(model, dist, nugget, sill, range_):
+    """变异函数 γ(h)：球状 / 指数 / 高斯 / 线性。"""
+    import numpy as np
+
+    d = np.asarray(dist, dtype=float)
+    if model == "spherical":
+        h = np.minimum(d / range_, 1.0)
+        return nugget + sill * (1.5 * h - 0.5 * h ** 3)
+    if model == "gaussian":
+        return nugget + sill * (1.0 - np.exp(-(d / range_) ** 2))
+    if model == "linear":
+        return nugget + sill * np.minimum(d / range_, 1.0)
+    return nugget + sill * (1.0 - np.exp(-d / range_))
+
+
+def _kriging_variogram(args):
+    """经验变异函数：样本对的半方差按滞后分箱，再拟合模型参数。"""
+    import numpy as np
+    from scipy.optimize import curve_fit
+
+    points = _kriging_parse(args)
+    coords = points[:, :2]
+    values = points[:, 2]
+    n = values.size
+    pairs_lag = []
+    pairs_gamma = []
+    for i in range(n):
+        for j in range(i + 1, n):
+            lag = float(np.hypot(coords[i, 0] - coords[j, 0], coords[i, 1] - coords[j, 1]))
+            pairs_lag.append(lag)
+            pairs_gamma.append(0.5 * float(values[i] - values[j]) ** 2)
+    lags_all = np.array(pairs_lag)
+    gammas_all = np.array(pairs_gamma)
+    span = float(np.max(lags_all)) if lags_all.size else 1.0
+    bin_count = int(args.get("binCount") or min(8, max(2, n - 1)))
+    if bin_count < 2:
+        bin_count = 2
+    edges = np.linspace(0.0, span + 1e-12, bin_count + 1)
+    centers = []
+    means = []
+    counts = []
+    for idx in range(bin_count):
+        if idx == bin_count - 1:
+            mask = (lags_all >= edges[idx]) & (lags_all <= edges[idx + 1])
+        else:
+            mask = (lags_all >= edges[idx]) & (lags_all < edges[idx + 1])
+        if not np.any(mask):
+            continue
+        centers.append(float(np.mean(lags_all[mask])))
+        means.append(float(np.mean(gammas_all[mask])))
+        counts.append(int(np.sum(mask)))
+    model = (args.get("model") or "spherical").lower()
+
+    def model_fn(h, nug, sill, rng):
+        return _variogram_model(model, h, nug, sill, rng)
+
+    fitted = {}
+    if len(centers) >= 3:
+        try:
+            popt, _ = curve_fit(model_fn, np.array(centers), np.array(means),
+                                p0=[0.0, max(float(np.max(means)), 1e-9), max(span / 2.0, 1e-9)],
+                                maxfev=20000)
+            fitted = {"nugget": float(popt[0]), "sill": float(popt[1]), "range": float(abs(popt[2]))}
+        except Exception:  # noqa: BLE001
+            fitted = {}
+    detail = "、".join("h={:.4g}→γ={:.4g}".format(h, g) for h, g in zip(centers, means))
+    return {"value": "经验变异函数 {} 箱：{}（{} 模型{}）".format(
+                len(centers), detail, model,
+                "，拟合 nugget={:.4g} sill={:.4g} range={:.4g}".format(
+                    fitted["nugget"], fitted["sill"], fitted["range"]) if fitted else "，箱数不足未拟合"),
+            "numeric": means[0] if means else None, "precision": "numeric", "engine": "scipy",
+            "lags": centers, "gammas": means, "counts": counts,
+            "model": model, "fitted": fitted}
+
+
+def _kriging_universal(args):
+    """泛克里金：把 [1, x, y] 趋势项一起放进方程组（预测平面型趋势）。"""
+    import numpy as np
+
+    points = _kriging_parse(args)
+    query = args.get("queryPoint")
+    if not isinstance(query, list) or len(query) != 2:
+        raise RpcError("ARITY_MISMATCH", "universal 需要 queryPoint:[x,y]", "")
+    target = np.array([float(query[0]), float(query[1])])
+    coords = points[:, :2]
+    values = points[:, 2]
+    model = (args.get("model") or "exponential").lower()
+    span = float(np.max(np.ptp(coords, axis=0))) if coords.size else 1.0
+    sill = float(args.get("sill") if args.get("sill") is not None else max(np.var(values), 1e-12))
+    range_ = float(args.get("range") if args.get("range") is not None else max(span / 2.0, 1e-9))
+    nugget = float(args.get("nugget") if args.get("nugget") is not None else 0.0)
+    n = values.size
+    diff = coords[:, None, :] - coords[None, :, :]
+    dist = np.sqrt((diff ** 2).sum(-1))
+    trend = np.column_stack([np.ones(n), coords[:, 0], coords[:, 1]])
+    system = np.zeros((n + 3, n + 3))
+    system[:n, :n] = _variogram_model(model, dist, nugget, sill, range_)
+    system[:n, n:] = trend
+    system[n:, :n] = trend.T
+    d_target = np.sqrt(((coords - target) ** 2).sum(-1))
+    rhs = np.concatenate([_variogram_model(model, d_target, nugget, sill, range_),
+                          [1.0, float(target[0]), float(target[1])]])
+    try:
+        solution = np.linalg.solve(system, rhs)
+    except np.linalg.LinAlgError:
+        raise RpcError("DOMAIN_ERROR", "泛克里金方程组奇异", "样本点可能共线或重合")
+    weights = solution[:n]
+    multipliers = solution[n:]
+    prediction = float(weights @ values)
+    variance = float(weights @ _variogram_model(model, d_target, nugget, sill, range_)
+                     + multipliers @ np.array([1.0, float(target[0]), float(target[1])]))
+    return {"value": "泛克里金预测 z({:.4g},{:.4g})={:.6g}（方差 {:.4g}，趋势 1+x+y，{} 模型）".format(
+                target[0], target[1], prediction, max(variance, 0.0), model),
+            "numeric": prediction, "precision": "numeric", "engine": "numpy",
+            "variance": max(variance, 0.0), "weights": [float(w) for w in weights],
+            "trendTerm": "1 + x + y",
+            "trendMultipliers": [float(m) for m in multipliers]}
+
+
+def _kriging_moran(args):
+    """Moran's I：反距离权重下的空间自相关，附随机化假设的 z 与 p。"""
+    import numpy as np
+    from scipy.stats import norm
+
+    points = _kriging_parse(args)
+    coords = points[:, :2]
+    values = points[:, 2]
+    n = values.size
+    if n < 3:
+        raise RpcError("ARITY_MISMATCH", "moran 至少需要 3 个样本", "")
+    weight_mode = (args.get("weightMode") or "inverse").lower()
+    weights = np.zeros((n, n))
+    for i in range(n):
+        for j in range(n):
+            if i == j:
+                continue
+            if weight_mode == "inverse":
+                d = float(np.hypot(coords[i, 0] - coords[j, 0], coords[i, 1] - coords[j, 1]))
+                weights[i, j] = 1.0 / d if d > 0 else 0.0
+            else:
+                weights[i, j] = 1.0
+    total_weight = float(weights.sum())
+    if total_weight == 0:
+        raise RpcError("DOMAIN_ERROR", "权重全为 0（样本点重合）", "去重或改用 distance 权重")
+    mean = float(values.mean())
+    deviation = values - mean
+    denominator = float(np.sum(deviation ** 2))
+    if denominator == 0:
+        raise RpcError("DOMAIN_ERROR", "样本值完全相同，Moran's I 无定义", "给有差异的值")
+    numerator = float(deviation @ weights @ deviation)
+    index = (n / total_weight) * (numerator / denominator)
+    expected = -1.0 / (n - 1)
+    # 随机化假设下的方差（Cliff & Ord）
+    s0 = total_weight
+    s1 = 0.5 * float(np.sum((weights + weights.T) ** 2))
+    s2 = float(np.sum((weights.sum(axis=0) + weights.sum(axis=1)) ** 2))
+    variance = (n * n * s1 - n * s2 + 3 * s0 * s0) / ((n * n - 1) * s0 * s0) - expected ** 2
+    variance = max(variance, 1e-18)
+    z_value = (index - expected) / np.sqrt(variance)
+    p_value = float(2 * norm.sf(abs(z_value)))
+    return {"value": "Moran's I = {:.6g}（期望 {:.6g}，z {:.4g}，p {:.4g}，{} 权重，{} 个样本）".format(
+                index, expected, z_value, p_value, weight_mode, n),
+            "numeric": float(index), "precision": "numeric", "engine": "numpy",
+            "expected": float(expected), "z": float(z_value), "pValue": p_value,
+            "weightsMatrix": weights.tolist(), "weightMode": weight_mode}
+
+
+def _kriging_covariance(args):
+    """协方差模型：C(h) = sill − γ(h) + nugget，给序列或默认三点。"""
+    import numpy as np
+
+    model = (args.get("model") or "spherical").lower()
+    sill = float(args.get("sill") if args.get("sill") is not None else 1.0)
+    range_ = float(args.get("range") if args.get("range") is not None else 1.0)
+    nugget = float(args.get("nugget") if args.get("nugget") is not None else 0.0)
+    if range_ <= 0:
+        raise RpcError("DOMAIN_ERROR", "range 必须为正", "")
+    raw_lags = args.get("lags")
+    if isinstance(raw_lags, list) and raw_lags:
+        lags = [float(v) for v in raw_lags]
+    else:
+        lags = [0.0, range_ / 2.0, range_]
+    gamma = _variogram_model(model, lags, nugget, sill, range_)
+    covariance = [float(sill - (g - nugget)) for g in gamma]
+    detail = "、".join("h={:.4g}: γ={:.4g} C={:.4g}".format(h, g, c)
+                      for h, g, c in zip(lags, gamma, covariance))
+    return {"value": "协方差模型（{}，sill={} range={} nugget={}）：{}".format(
+                model, sill, range_, nugget, detail),
+            "numeric": covariance[0], "precision": "numeric", "engine": "numpy",
+            "lags": lags, "gammas": [float(g) for g in gamma],
+            "covariances": covariance, "model": model,
+            "sill": sill, "range": range_, "nugget": nugget}
+
+
+
 def cap_kriging(args):
     import numpy as np
 
+    op = (args.get("op") or "predict").lower()
+    if op == "variogram":
+        return _kriging_variogram(args)
+    if op == "universal":
+        return _kriging_universal(args)
+    if op == "moran":
+        return _kriging_moran(args)
+    if op == "covariance":
+        return _kriging_covariance(args)
+    if op not in ("", "predict", "ordinary"):
+        raise RpcError("NO_CAPABILITY", "未知 kriging op：" + op,
+                       "可用：predict/ordinary/variogram/universal/moran/covariance")
     # samplePoints：samples 在工具参数里是 integer（ode_num 采样点数），会撞类型。
     samples = args.get("samplePoints")
     if not isinstance(samples, list) or len(samples) < 3:
@@ -4604,6 +5028,7 @@ HANDLERS = {
     "specfun": cap_specfun,
     "numethods": cap_numethods,
     "survival": cap_survival,
+    "geometry": cap_geometry,
     "kriging": cap_kriging,
     "kalman": cap_kalman,
     "sensitivity": cap_sensitivity,

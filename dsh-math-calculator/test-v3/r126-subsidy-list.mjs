@@ -46,9 +46,9 @@ for (const l of domRows) {
   if (subs.length < 2) thin += 1
 }
 assert('编号 1..56 连续', nums.every((n, i) => n === i + 1), nums.slice(0, 5).join(','))
-assert('已实现合计 202', c0 === 202, 'got ' + c0)
-assert('部分实现合计 31', c1 === 31, 'got ' + c1)
-assert('缺失合计 178', c2 === 178, 'got ' + c2)
+assert('已实现合计 212', c0 === 212, 'got ' + c0)
+assert('部分实现合计 30', c1 === 30, 'got ' + c1)
+assert('缺失合计 169', c2 === 169, 'got ' + c2)
 assert('三列合计 411', c0 + c1 + c2 === 411, 'got ' + (c0 + c1 + c2))
 assert('每个领域至少 2 个子能力', thin === 0, 'thin=' + thin)
 
@@ -59,10 +59,10 @@ function stat(name) {
   return null
 }
 assert('口径表总数 = 411', stat('子能力总数') === 411, stat('子能力总数'))
-assert('口径表已实现 = 202', stat('已实现 ✓') === 202, stat('已实现 ✓'))
-assert('口径表部分 = 31', stat('部分实现 ◐') === 31, stat('部分实现 ◐'))
-assert('口径表缺失 = 178', stat('缺失 ✗') === 178, stat('缺失 ✗'))
-assert('口径表进入批次 = 178', stat('进入 19 批') === 178, stat('进入 19 批'))
+assert('口径表已实现 = 212', stat('已实现 ✓') === 212, stat('已实现 ✓'))
+assert('口径表部分 = 30', stat('部分实现 ◐') === 30, stat('部分实现 ◐'))
+assert('口径表缺失 = 169', stat('缺失 ✗') === 169, stat('缺失 ✗'))
+assert('口径表进入批次 = 168', stat('进入 19 批') === 168, stat('进入 19 批'))
 assert('口径表不进入批次 = 31', stat('不进入批次') === 31, stat('不进入批次'))
 assert('口径表需外部库 = 20', stat('需外部库') === 20, stat('需外部库'))
 assert('口径表不做 = 10', stat('明确不做') === 10, stat('明确不做'))
@@ -90,10 +90,10 @@ for (const l of domRows) {
     noBatch[m] += (txt.match(re) || []).length
   }
 }
-assert('无批号 ✓ = 202（已完成项都不需批次）', noBatch['✓'] === 202, 'got ' + noBatch['✓'])
+assert('无批号 ✓ = 212（已完成项都不需批次）', noBatch['✓'] === 212, 'got ' + noBatch['✓'])
 assert('无批号 ◐ = 1（表格输出）', noBatch['◐'] === 1, 'got ' + noBatch['◐'])
 assert('无批号 ✗ = 30（需库 20 + 不做 10）', noBatch['✗'] === 30, 'got ' + noBatch['✗'])
-assert('无批号合计 = 411 - 178', noBatch['✓'] + noBatch['◐'] + noBatch['✗'] === 411 - 178, String(noBatch['✓'] + noBatch['◐'] + noBatch['✗']))
+assert('无批号合计 = 411 - 168', noBatch['✓'] + noBatch['◐'] + noBatch['✗'] === 411 - 168, String(noBatch['✓'] + noBatch['◐'] + noBatch['✗']))
 
 // ---- 第四节声明 ----
 assert('第四节写明需外部库 20 项', doc.includes('需外部库（20 项）'))
