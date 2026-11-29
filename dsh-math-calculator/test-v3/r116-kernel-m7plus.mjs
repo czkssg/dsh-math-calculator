@@ -53,7 +53,7 @@ try {
 
   console.log('-- 实验设计 / MCMC --')
   {
-    const full = await k('doe', { factors: 2, doeLevels: 2 })
+    const full = await k('doe', { factors: 2, levels: 2 })
     assert('全因子 2×2 = 4 次', full.ok === true && near(full.value && full.value.numeric, 4, 1e-9), String(full.value && full.value.numeric))
     const frac = await k('doe', { factors: 4, fraction: 8 })
     assert('部分因子 8 次', frac.ok === true && near(frac.value && frac.value.numeric, 8, 1e-9), String(frac.value && frac.value.numeric))

@@ -4,6 +4,28 @@
 
 ## [未发布]
 
+**内核契约一致性：参数名四处对齐，新增 r124 守护。**
+
+### 为什么
+
+一个内核能力的参数名有四个事实源：CAPABILITIES 的 `params`（AI 唯一查得到的地方）、`cap_*` 里真正 `args.get` 的键、
+dispatch 的 `kernelKeys` 白名单、tool 的 `PARAMETER_SPEC`。改名时只改实现、漏改声明，后果是**静默**的：
+AI 按声明传参，键不在白名单就被丢掉，回落默认值，输出看着正常但其实是另一组参数算出来的；测试也仍然绿。
+
+### 改了什么
+
+- 修正 8 处声明错名（实现早已用新名，只有声明停在旧名）：`kriging` samplePoints/queryPoint、
+  `logic` varCount、`lqr` qMatrix/rMatrix、`ml` design/labels、`crypto` point1/point2、
+  `complex` atPoint、`econometrics` labels/design、`info` probabilities。
+- 删 4 处死声明（声明了但实现从不读）：`stats.ci`、`integral_eq.nodes`、`mcmc.var`、`proof.variables`。
+- `kernelKeys` 白名单：删 `doeLevels`（doe 一直读 `levels`），补 `levels`/`steps`/`iterations`/`bandwidth`
+  ——后四个此前会被静默丢弃。
+- `PARAMETER_SPEC` 新增 `bandwidth`/`iterations`/`order`/`var`；`atPoint` 由 number 改为 json
+  （内核要的是表达式文本，`"0"` 与 `0` 都要收）。
+- 新增 `test-v3/r124-kernel-contract.mjs`（18 项）：能力表解析完整性、cap_ 实现齐全、死声明为 0、
+  隐藏参数只剩 `econometrics.x` 旧名兜底、白名单与 schema 全覆盖、运行期清单与静态表一致、
+  8 个曾错名的参数名闭环回归、多余参数被忽略而不是报错。
+
 **内核分发改为源码 + 环境自检（放弃 exe）。**
 
 ### 为什么放弃单文件
@@ -430,6 +452,7 @@ DID 效应 3、LQR 增益 [0.917, 1.682]、MCMC 均值 0/σ=1.02、BSC 容量 0.
 `samples`（integer）→ `samplePoints`、`q`/`r`（number）→ `qMatrix`/`rMatrix`、
 `p`（integer）→ `probabilities`、`at`（array）→ `atPoint`、`query`（string）→ `queryPoint`、
 `variables`（object）→ `varCount`、`levels`（integer）→ `doeLevels`。
+（`doeLevels` 后来又回退为 `levels`——实现与 PARAMETER_SPEC 一直用的都是 `levels`，见本文件最上面的契约一致性一节。）
 **教训**：给内核加能力前先查 PARAMETER_SPEC 里这个键的既有类型，否则运行期才炸。
 
 `r116-kernel-m7plus` 37 项守护（全部走 tool.execute，验证接线与参数名）。
