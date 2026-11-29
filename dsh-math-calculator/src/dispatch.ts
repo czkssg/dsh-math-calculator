@@ -227,8 +227,8 @@ const FALLBACK_CAPABILITIES = new Set([
   'lie', 'diffgeom', 'complex', 'econometrics', 'proof',
   'groebner', 'category', 'homology', 'operator', 'proofcheck', 'grouprep',
   'numberfield',
-  'graph_alg', 'qp', 'sobol', 'wavelet', 'cox', 'fem2d', 'algebra', 'specfun', 'numethods', 'timeseries', 'transform', 'geometry', 'optimal_control',
-  'decomp',
+  'graph_alg', 'qp', 'sobol', 'wavelet', 'cox', 'fem2d', 'algebra', 'specfun', 'numethods', 'timeseries', 'transform', 'geometry', 'optimal_control', 'queue',
+  'decomp', 'prover',
 ])
 
 /**
@@ -793,9 +793,26 @@ export function dispatchNew(operation: string, rawArgs: Record<string, unknown>)
         })) as never
       }
       if (capability === 'capabilities') {
-        return kernelCapabilities().then((info) => {
-          const list = Object.keys((info as { capabilities?: Record<string, unknown> }).capabilities ?? {})
-          return { result: '内核能力（' + String(list.length) + '）：' + list.join('、'), value: info }
+        /**
+         * 能力查询即 help：传 query 只回匹配项（能力名/说明/领域子串），
+         * 调用方按需问，不必把 70+ 能力的参数表读进上下文。
+         */
+        const keyword = (str(args, 'query') ?? '').trim()
+        return kernelCapabilities(keyword === '' ? undefined : keyword).then((info) => {
+          const caps = (info as { capabilities?: Record<string, unknown> }).capabilities ?? {}
+          const list = Object.keys(caps)
+          const total = Number((info as { total?: number }).total ?? list.length)
+          if (keyword !== '' && list.length === 0) {
+            return {
+              result: '内核能力里没有匹配「' + keyword + '」的项（共 ' + String(total) + ' 个能力）。换个关键词，或省略 query 取全部。',
+              value: info,
+            }
+          }
+          const head =
+            keyword === ''
+              ? '内核能力（' + String(list.length) + '）'
+              : '内核能力匹配「' + keyword + '」（' + String(list.length) + '/' + String(total) + '）'
+          return { result: head + '：' + list.join('、'), value: info }
         }) as never
       }
       /**
@@ -827,6 +844,8 @@ export function dispatchNew(operation: string, rawArgs: Record<string, unknown>)
         'matA', 'vecB', 'nodesX', 'nodesY', 'evalAt', 'method', 'nIter', 'hSeq', 'errSeq', 'valSeq', 'orderP', 'tol', 'maxIter',
         'matrixB', 'colorCount', 'directed',
         'draws', 'effect', 'power', 'pvals', 'weights', 'nLags', 'link', 'evalAt',
+        // number_theory 的 expr 兜底别名 / combinatorics 的数列输入
+        'seq', 'value',
         'priorA', 'priorB', 'priorMean', 'priorSd', 'sigma', 'instruments', 'horizon', 'proportion',
         'mobius', 'mapPoint', 'path', 'term', 'sets', 'targetVar',
         // W8 敏感性与实验设计：Sobol/PCE/GP/MC、分数因子/RSM/D-最优/区组/析因
@@ -842,6 +861,15 @@ export function dispatchNew(operation: string, rawArgs: Record<string, unknown>)
         // W10 机器学习扩 op 与张量分解 / 压缩感知
         'folds', 'startPoint', 'ridgeLambda', 'ranks', 'maxRank', 'tolerance',
         'tensorA', 'tensorB', 'modes', 'atoms', 'trials', 'delta',
+        // W11 排队论 / 卡尔曼扩 / MCMC 扩 / 系统辨识扩
+        'arrivalRate', 'serviceRate', 'servers', 'stateLevel', 'serviceCv',
+        'arrivalRates', 'serviceRates', 'routingMatrix', 'birthRates', 'deathRates',
+        'queueLength', 'responseTime', 'priorityRates', 'priorityServices',
+        'transitionExpr', 'observationExpr', 'ukfAlpha', 'ukfBeta', 'ukfKappa', 'particles',
+        'conditionals', 'sliceWidth', 'leapfrog', 'proposalMean', 'proposalSd', 'chains',
+        'na', 'nc', 'blockRows',
+        // W12 一阶逻辑与证明搜索：prover 的前提/结论/个体域/搜索上限
+        'conclusion', 'domain', 'maxSteps',
 ])
       // degree 不再改写成 order：PCE/doe 需要真.degree（内置 regression 走 non-kernel 分支不受影响）
       const aliases: Record<string, string> = { expression: 'expr', variable: 'var' }
@@ -906,6 +934,23 @@ export function dispatchNew(operation: string, rawArgs: Record<string, unknown>)
     }
 
     case 'optimize': {
+      /**
+       * csp（有限域约束满足）在内核里实现（回溯 + 前向检验）；内置 optimize 只解线性规划。
+       * 若把 csp 塞进 LP 分支，domains/cspConstraints 会被静默忽略，返回一个"有解"的假答案。
+       */
+      if (args['domains'] !== undefined || args['cspConstraints'] !== undefined) {
+        const cspArgs: Record<string, unknown> = { op: 'csp' }
+        if (args['domains'] !== undefined) cspArgs['domains'] = args['domains']
+        if (args['cspConstraints'] !== undefined) cspArgs['cspConstraints'] = args['cspConstraints']
+        if (args['limit'] !== undefined) cspArgs['limit'] = args['limit']
+        return assertKernelCapability('optimize')
+          .then(() => kernelCall('optimize', cspArgs))
+          .then((outcome) => {
+            const base: Record<string, unknown> = { result: '内核（' + outcome.engine + '）：' + outcome.value, value: outcome }
+            if (typeof outcome.notice === 'string' && outcome.notice !== '') base['notice'] = outcome.notice
+            return base
+          }) as never
+      }
       const result = optimize({ objective: str(args, 'objective'), opType: args['opType'] === 'min' ? 'min' : 'max', constraints: (args['constraints'] ?? {}) as never, variables: (args['lpVariables'] ?? {}) as never, integers: strList(args, 'integers') })
       /** 无可行解不是「算不出」，是「约束互相冲突」——按反馈给 no_solution 错误体。 */
       if (!result.feasible) throw new CalcError('no_solution', '线性规划无可行解：约束互相冲突（如某资源上限低于最低需求）', '检查 constraints 的 min 是否大于 max；放宽或删除冲突约束。')

@@ -4,6 +4,52 @@
 
 ## [未发布]
 
+### 内核能力查询即 help：能力表退出技能文档
+
+- `{operation:"kernel", capability:"capabilities"}` 支持 `query`：按能力名 / 说明 / 领域子串过滤，返回 `{capabilities, total, query, expanded}`；省略 query 仍返回全部 72 项（向后兼容 r110/r111/r124）。
+- 中文关键词靠别名表展开：`排队` → `queue`、`证明` → `prover`/`proof`/`proofcheck`、`滤波` → `kalman`、`实验设计` → `doe`、`生存` → `survival`/`cox` 等约 50 条；`expanded` 记录展开出的英文关键词，一眼看清为什么命中。
+- `reference/kernel-capabilities.md` 由 9782 字符的能力参数表（71 行×3 列）改为 **1941 字符的查表指南**：怎么查、返回什么、两步走示例、降级语义、三组能力名单（只列名字）。参数一律现查——文档里的参数表必然过期，运行时才是唯一事实源。
+- `SKILL.md` 的 kernel 小节改成「先查再用」：查 `capabilities?query=`，把返回的 `params` 抄进下一次调用；全文 14166 → 14214 字符。
+- `test-v3/r140-kernel-help.mjs` 22 项：全量 72、英文/中文/无匹配三类查询、`expanded`、未知能力仍报 `unknown_subcommand`、`health` 回归、参考表 < 4000 字符且无参数表头、SKILL 仍讲 help。
+- `test-v3/skill-sync.mjs` 增错误码排除集：`unknown_subcommand` 这类形状像 operation，实际是 `error.type` 的取值，不排除就会因为文档里提了一个错误码而红。39 项全绿。
+
+### W12：一阶逻辑与证明搜索（`prover` 新能力，8 项子能力）
+
+- 新增 `prover` 能力，4 个 op：`resolve`（归结反驳）、`model_check`（有限域穷举 + 反例）、`csp`（约束满足）、`counterexample`。
+- 手写一阶逻辑前端，零新依赖：词法 → 解析（`iff` / `imp` 右结合 / `or` / `and` / 一元 / 原子）→ 消蕴含 → NNF → 绑定变量换名 → Skolem → 子句化 → 归结；含 MGU、因子化与上限（`maxSteps` 默认 64、`maxClauses` 200）。
+- `csp` 挂在 `optimize` 的 `domains` / `cspConstraints` 入口（新增路由，不触碰 LP/QP 分支）。
+- 三个真缺陷：① `forall x. P(x) -> Q(x)` 被解析成 `(forall x. P(x)) -> Q(x)`，量词作用域只到原子、x 变自由变量；② 前提与结论取反各自从 `sk1` 起编号，`exists x. P(x)` 的前提与 `~exists x. P(x)` 的结论拿到同一个 Skolem 常量，错误合一出假证明（改为共享计数器）；③ 前提自相矛盾时 `vacuous` 仍被判 `valid`。
+- 超限改报 `RESOURCE_EXHAUSTED`（domain > 5、谓词元组 > 12）——「调用方范围太大」不该说成「无解」。
+- 实测：苏格拉底三段论 `valid=true`、clauseCount=6，删掉前提即 `false`；排中律 / 全称例化 / 存在引入 / 变量换名均 `true`；`exists x. P(x) ⊬ forall x. P(x)`（步数 0）；K3 三色 `{a:0,b:1,c:2}`、K4 三色无解；前提矛盾 `vacuous=true` 且 `valid=false`。
+- `test-v3/r139-kernel-w12.mjs` 32 项全绿（含 LP 分支不被 csp 吞掉、LP 无解仍报 `no_solution` 的回归守护）。
+
+### 技能拆分：能力参考表独立成文件（摆脱 SKILL.md 的 15000 字符上限）
+
+`SKILL.md` 是 AI 认识插件的入口，71 个内核能力的参数表挤在里面，已经顶到 15000 字符上限（14971）。技能本可以拆成多个文件——能力表本就属于「查表」而不是「流程」，分出去更清楚。
+
+- 新增 `skills/world-deduction/reference/kernel-capabilities.md`（9782 字符）：调用约定 + 三组能力表（符号与代数 16 / 数值与统计 24 / 模型与结构 31 = 71），每行给参数与一句话说明。内容由内核 `kernel.capabilities` 导出后生成，不手抄；能力增删改后重跑生成脚本即可。
+- `SKILL.md` 的 kernel 小节由「三行能力清单 + 四条要点」压成「怎么用 + 指路参考表」：该节 1234 → 734 字符，全文 14971 → 14166。
+- `test-v3/skill-sync.mjs`：内容断言（operation 覆盖、能力名、helpTopic）改为扫**整个技能目录**（`skillCorpus` = `SKILL.md` + `reference/*.md`），格式与长度断言仍只看 `SKILL.md`——入口文档不该长成第二份 help。顺带把 `graph_alg` 补进能力排除集、修掉数组里 `'decomp',,` 的双逗号。
+- `package.json` 的 `files` 已含整个 `skills` 目录，无需改动；`reference/` 只深一层，skill-sync 的「孤儿目录」检查不受影响。
+
+### 修复：全量测试暴露的 7 项失败（内核 + 契约检查 + 覆盖表）
+
+- `mcmc` 的 Metropolis-Hastings 缺 `import numpy as np`，任何 `mcmc` 调用都抛 `NameError`（r116 报「MCMC 恢复标准正态均值 undefined」）——补导入。
+- `doe` 不带 `op` 时只认全因子：旧行为是「给了 `fraction` 就走部分因子」，`cap_doe` 分派写死 `op = args.get("op") or "full"` 把 `fraction` 吞了（r116 报「部分因子 8 次 :: 16」）——改为缺 `op` 时按参数推断：有 `fraction` 用 fraction，否则 full。
+- `r124-kernel-contract`（能力契约四对齐）原实现只扫 `cap_*` 函数体、只认双引号，且看不到 `handlers = {"linear": _kalman_linear}` 这类字典分派，误报 2 条死声明、14 条隐藏参数。改为：建全函数表、单双引号都认、对「显式传 args 的调用」与「裸函数名引用」递归展开 4 层。同时补齐 CAPABILITIES 里实现真读却未声明的 32 个可选参数（`stats` 19 个、`number_theory` 4 个，其余 `combinatorics`/`complex`/`graph_alg`/`specfun`），并把 `seq`、`value` 接进 `kernelKeys` 与 `PARAMETER_SPEC`。现 18/18 全绿。
+- `docs/56领域覆盖落账.md` 有 9 个内核能力一次未被认领（`timeseries`/`geometry`/`queue`/`optimal_control`/`decomp`/`transform`/`algebra`/`specfun`/`numethods`），且多行缺口仍写着「M/M/1 缺」「Sobol 指数缺」「变异函数拟合缺」「EKF/UKF 缺」等 W7–W11 已补的项。补齐认领并按实际重评：#15 未覆盖→薄弱 45%、#24 薄弱 17%→基本 55%、#25→基本 60%、#36 未覆盖→基本 70%、#37→基本 70%、#48/#50→完整 80%，四档计数 7/30/13/6 → **10/31/11/4**；r125 同步（20/20）。
+- `r116` 的线性回归断言仍在读含截距的旧结构（`coefficients[1]`），实际返回 `coefficients`（不含截距）+ `intercept`——改断言为两者分别校验。
+### W11：排队论、卡尔曼扩、MCMC 扩与系统辨识扩（queue 新能力 + kalman/mcmc/sysid 扩，19 项子能力）
+
+- `queue` 新能力，7 个 op：`mm1` / `mmc` / `mg1` / `network`（Jackson 网络）/ `birth_death` / `little` / `priority`；返回 rho、L(length)、Lq(queueLength)、W(wait)、Wq(queueWait)、P0(idleProbability)、stateProbability。
+- `kalman` 扩：`ekf` / `ukf` / `rts` / `particle`（原 `linear` 保留）。
+- `mcmc` 扩：`gibbs` / `hmc` / `importance` / `rhat`（原 `metropolis` 保留）。
+- `sysid` 扩：`armax` / `statespace` / `subspace`（原 `arx` / `symbolic` 保留）。
+- 四处修复：内核缺 numpy 导入；N4SID 把投影误取成残差；UKF 默认 α=1e-3 使协方差病态（改 1.0 并加 lam 守卫，修后 UKF 与 EKF 在线性系统上终态逐位一致）；粒子滤波末 ESS<5% 粒子数时返回 notice 而不是静默给退化估计。
+- 实测锚点：M/M/1 λ=2 μ=4 → L=1、W=0.5、π₃=0.0625；M/M/c c=2 → P0=0.2、Lq=1.06667、L=2.4；Jackson 两节点 → L=4/3；EKF 终态 6.364202937137223；RTS smoothed[0]=1.490172050389687；HMC sd=0.9915；R-hat<1.1；ARMAX 正弦输入 a=0.7 / b=0.5 / R²=1；状态空间辨识恢复极点 0.8/0.5；subspace 估计阶数 2。
+- 进度：子能力 ✓ 255→274、◐ 23→22、✗ 133→115、进入 19 批 125→106。
+- 守护：`test-v3/r138-kernel-w11.mjs`（59 项）——含缺参报 missing_params、未知 op 报 unknown_subcommand 的成对断言。
+
 ### W10：机器学习扩 op + 张量分解与压缩感知（ml 扩 + decomp 新能力，14 项子能力）
 
 - `ml` 按 `op` 分派：linreg/logreg/kmeans（原有）+ pca、cv、ridge、lasso、gradient、autodiff、symbolic（W10 新增）。

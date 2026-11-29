@@ -56,7 +56,9 @@ CAPABILITIES = {
                    "params": ["op", "data", "orderP", "horizon", "expr", "y0", "initial"],
                    "desc": "时间序列 AR(p)（Yule-Walker + 预测 + ACF + 平稳性）与差分方程闭式解（sympy rsolve）"},
     "stats": {"domain": "statistics", "engine": "scipy",
-              "params": ["op", "data?", "dataY?", "x?"],
+              "params": ["op", "data?", "dataY?", "x?", "pvals?", "effect?", "p?", "method?",
+                         "alpha?", "n?", "power?", "proportion?", "groups?", "priorA?", "priorB?",
+                         "priorMean?", "priorSd?", "sigma?", "draws?", "seed?", "c?", "bandwidth?", "evalAt?"],
               "desc": "op=describe/ttest_1samp/ttest_ind/pearsonr/spearmanr/norm_cdf/norm_ppf"},
     "optimize": {"domain": "optimization", "engine": "scipy",
                  "params": ["op?", "expr?", "vars?", "initial?", "bounds?", "maximize?",
@@ -69,7 +71,7 @@ CAPABILITIES = {
                   "params": ["expr", "var?", "bracket"],
                   "desc": "区间求根（brentq），bracket 形如 [a,b]"},
     "number_theory": {"domain": "number_theory", "engine": "sympy",
-                      "params": ["op", "n"], "desc": "op=factor/isprime/divisors/totient/nextprime"},
+                      "params": ["op", "n", "expr?", "value?", "k?", "vars?"], "desc": "op=factor/isprime/divisors/totient/nextprime"},
     "fft": {"domain": "signal", "engine": "numpy", "params": ["data", "inverse?"],
             "desc": "离散傅里叶变换；返回前 16 个非零分量"},
     "ode_num": {"domain": "differential_equations", "engine": "scipy",
@@ -79,7 +81,7 @@ CAPABILITIES = {
                 "params": ["op", "x", "n?", "y?"],
                 "desc": "op=besselj/bessely/erf/erfc/gamma/beta/digamma；beta 需要 y"},
     "combinatorics": {"domain": "discrete_math", "engine": "sympy",
-                      "params": ["op", "n?", "k?", "data?", "sets?"],
+                      "params": ["op", "n?", "k?", "data?", "sets?", "seq?"],
                       "desc": "op=nCr/nPr/factorial/stirling1/stirling2/catalan/partition/partitions/inclusion（容斥，sets 为集合数组）/genfun（由数列前若干项猜有理生成函数）"},
     "markov": {"domain": "stochastic_process", "engine": "numpy",
                "params": ["transition"], "desc": "马尔可夫链稳态分布，transition 为行随机矩阵"},
@@ -89,8 +91,8 @@ CAPABILITIES = {
                  "params": ["op", "data", "dataY?", "x?", "bandwidth?"],
                  "desc": "op=kde/mannwhitney/wilcoxon/kstest"},
     "sysid": {"domain": "system_identification", "engine": "numpy",
-              "params": ["output", "input?", "order?"],
-              "desc": "ARX 最小二乘辨识，返回 a/b 系数"},
+              "params": ["op?", "output", "input?", "order?", "na?", "nc?", "blockRows?"],
+              "desc": "op=arx（缺省，最小二乘，返回 a/b 系数）/armax（迭代方程误差法，返回 a/b/c）/statespace（N4SID 状态空间，返回极点与 A、C）/subspace（子空间法，给奇异值谱与估计阶）"},
     "tensor": {"domain": "tensor_decomposition", "engine": "numpy",
                "params": ["tensor", "rank?", "iterations?"],
                "desc": "CP 分解（ALS），tensor 为三层嵌套数组"},
@@ -119,17 +121,25 @@ CAPABILITIES = {
                 "params": ["op?", "samplePoints", "queryPoint?", "model?", "sill?", "range?", "nugget?", "binCount?", "weightMode?", "lags?"],
                 "desc": "op=predict/ordinary（克里金插值，queryPoint 必填）/variogram（经验变异函数 + 模型拟合）/universal（泛克里金，带 1+x+y 趋势）/moran（空间自相关 Moran 的 I）/covariance（协方差模型）；samplePoints=[[x,y,z],..] 每项三元"},
     "kalman": {"domain": "state_estimation", "engine": "numpy",
-               "params": ["observations", "x0?", "p0?", "a?", "q?", "r?", "h?"],
-               "desc": "标量卡尔曼滤波，返回滤波序列与终态"},
+               "params": ["op?", "observations", "x0?", "p0?", "a?", "q?", "r?", "h?", "transitionExpr?", "observationExpr?", "ukfAlpha?", "ukfBeta?", "ukfKappa?", "particles?", "seed?"],
+               "desc": "op=linear（缺省，标量卡尔曼，返回滤波序列与终态）/ekf（扩展卡尔曼，transitionExpr/observationExpr 里用 x）/ukf（无迹，2n+1 sigma 点）/rts（反向平滑）/particle（SIR 粒子滤波）"},
     "sensitivity": {"domain": "uncertainty", "engine": "numpy+sympy",
-                    "params": ["op?", "expr", "vars", "point?", "ranges?", "samples?", "degree?", "lengthScale?", "noise?", "seed?"],
+                    "params": ["op?", "expr", "vars", "point?", "ranges?", "samples?", "degree?", "lengthScale?",
+                               "noise?", "seed?", "points?", "queryPoint?", "values?"],
                     "desc": "op 缺省 gradient（局部弹性 ∂y/∂x·x/y）；sobol（Saltelli 方差分解，首/总/二阶指数）；pce（多项式混沌，含 R²）；gp（高斯过程代理）；mc（蒙特卡洛传播）"},
     "doe": {"domain": "experimental_design", "engine": "numpy",
             "params": ["op?", "factors?", "levels?", "fraction?", "runs?", "centerPoints?", "blocks?", "points?", "values?"],
             "desc": "op 缺省 full（全因子，factors 1..7、levels 2..5）；fraction（部分因子 Hadamard，报分辨度与混杂）；rsm（中心复合，轴点 α）；doptimal（Fedorov 交换）；blocking（区组）；analysis（主效应与交互）"},
     "mcmc": {"domain": "mcmc", "engine": "numpy",
-             "params": ["logpdf", "x0?", "steps?", "burn?", "step_size?"],
-             "desc": "Metropolis-Hastings 采样，返回均值/方差/接受率"},
+             "params": ["op?", "logpdf", "x0?", "steps?", "burn?", "step_size?", "conditionals?", "startPoint?",
+                        "sliceWidth?", "leapfrog?", "proposalMean?", "proposalSd?", "samples?", "chains?", "seed?"],
+             "desc": "op=mh（缺省，Metropolis-Hastings）/gibbs（切片采样条件分布，conditionals 为各变量的条件对数密度）/hmc（哈密顿蒙特卡洛，自动梯度）/importance（重要性采样）/rhat（多链 R-hat 收敛诊断）"},
+    "queue": {"domain": "queueing", "engine": "numpy",
+              "params": ["op?", "arrivalRate?", "serviceRate?", "servers?", "serviceCv?", "arrivalRates?", "serviceRates?", "routingMatrix?", "birthRates?", "deathRates?", "queueLength?", "responseTime?", "priorityRates?", "priorityServices?", "stateLevel?"],
+              "desc": "op=mm1（缺省，M/M/1）/mmc（多服务台）/mg1（M/G/1 Pollaczek-Khinchine）/network（Jackson 开网络）/birth_death（生灭过程稳态）/little（Little 定律三量任给二）/priority（非抢占优先级）"},
+    "prover": {"domain": "logic_sat", "engine": "python",
+                "params": ["op?", "premises", "conclusion?", "domain?", "maxSteps?"],
+                "desc": "op=resolve 用合一归结反证（前提与结论取反合成子句集，导空子句即成立）；model_check/counterexample 在有限域（最多 5 个元素）穷举所有解释找反例。只覆盖可判定的小规模一阶问题，超出上限明确报错而不是猜。"},
     "logic": {"domain": "logic_sat", "engine": "numpy",
               "params": ["clauses?", "varCount?", "op?", "expr?"],
               "desc": "op=satisfiable/truth_table（clauses 为文字数组 [[1,-2],[2,3]]，varCount 仅 truth_table 用）/simplify（expr 为布尔表达式，给 DNF 与 CNF）"},
@@ -188,13 +198,14 @@ CAPABILITIES = {
                  "params": ["metric", "coords"],
                  "desc": "2D 度量 → 逆度量、Christoffel 符号、Ricci 标量"},
     "complex": {"domain": "complex_analysis", "engine": "sympy",
-                "params": ["op", "expr", "var?", "atPoint?", "mobius?", "mapPoint?", "path?", "targetVar?", "func?", "order?"],
+                "params": ["op", "expr", "var?", "atPoint?", "mobius?", "mapPoint?", "path?", "targetVar?", "func?", "order?",
+                           "from?", "to?"],
                 "desc": "op=residue（默认留数与 2πi 围道）/conformal（Möbius 映射）/contour（参数化围道积分）/singularity（奇点分类）/laurent（洛朗展开）/analytic（zeta、gamma 解析延拓）"},
     "transform": {"domain": "integral_transform", "engine": "sympy",
                 "params": ["op", "expr?", "term?", "var?", "targetVar?"],
                 "desc": "op=laplace/ilaplace/fourier/ifourier（变换对）/ztrans（term 关于 n 的 Z 变换）/conv_radius（幂级数收敛半径 = 最近奇点距离）"},
     "econometrics": {"domain": "econometrics", "engine": "numpy",
-                     "params": ["labels", "design", "groups"],
+                     "params": ["labels", "design", "groups", "data?", "instruments?", "link?", "nLags?"],
                      "desc": "面板固定效应（组内去均值）估计；labels 为因变量，design 为设计矩阵（y/x 与工具参数撞类型）"},
     "proof": {"domain": "theorem_proving", "engine": "dpll",
               "params": ["clauses1", "clauses2"],
@@ -221,13 +232,14 @@ CAPABILITIES = {
                     "params": ["op", "poly", "primeP?"],
                     "desc": "代数数域：op=invariants/factor_prime/pell/class_number/units"},
     "graph_alg": {"domain": "graph_theory", "engine": "scipy",
-                  "params": ["op", "matrix", "sourceNode?", "sinkNode?"],
+                  "params": ["op", "matrix", "sourceNode?", "sinkNode?", "directed?", "colorCount?", "matrixB?"],
                   "desc": "op=matching 二分图最大匹配 / flow 最大流（方阵容量，sourceNode->sinkNode）"},
     "qp": {"domain": "optimization", "engine": "scipy",
            "params": ["hessian", "linear?", "ineq?", "ineqB?", "lower?"],
            "desc": "二次规划 min 0.5 x^T Q x + c^T x，约束 A x <= b 与下界"},
     "sobol": {"domain": "numerical_analysis", "engine": "scipy",
-              "params": ["op?", "dimension?", "samples?", "scramble?", "seed?", "dim?"],
+              "params": ["op?", "dimension?", "samples?", "scramble?", "seed?", "dim?",
+                         "expr?", "vars?", "ranges?", "bins?"],
               "desc": "op 缺省给 Sobol 序列（返回点集与星差）；halton（Halton 序列）；lhs（拉丁超立方，每维分层）；variance_reduction（控制变量法）；quality（卡方与游程检验）"},
     "wavelet": {"domain": "signal_processing", "engine": "numpy",
                 "params": ["signal", "level?"],
@@ -242,7 +254,7 @@ CAPABILITIES = {
                 "params": ["op", "expr?", "var?", "polyA?", "polyB?"],
                 "desc": "多项式代数：factor/gcd/lcm/apart/resultant/discriminant/ratroots/ineq/poly_add/poly_mul/poly_div/poly_mod/param_solve"},
     "specfun": {"domain": "special_functions", "engine": "sympy",
-                  "params": ["op", "expr?", "polyA?", "polyB?", "point?", "modulus?", "phi?"],
+                  "params": ["op", "expr?", "polyA?", "polyB?", "point?", "modulus?", "phi?", "k?", "m?", "at?"],
                   "desc": "特殊函数：zeta/hyper(超几何)/elliptic_k/elliptic_f/lambertw"},
     "numethods": {"domain": "numerical_analysis", "engine": "scipy",
                   "params": ["op", "matA?", "vecB?", "nodesX?", "nodesY?", "evalAt?", "method?", "nIter?", "hSeq?", "errSeq?", "valSeq?", "orderP?", "tol?", "maxIter?", "expr?", "var?", "from?", "to?"],
@@ -1901,7 +1913,9 @@ def cap_nonparam(args):
                    "可用：kde/mannwhitney/wilcoxon/kstest")
 
 
-def cap_sysid(args):
+# ── W11：系统辨识扩 op（armax / statespace / subspace） ──
+
+def _sysid_arx(args):
     import numpy as np
 
     y = np.array(need_number_list(need(args, "output"), "output"), dtype=float)
@@ -1931,16 +1945,187 @@ def cap_sysid(args):
     parts = ["a: " + ", ".join("{:.6g}".format(float(v)) for v in a_coef)]
     if u is not None:
         parts.append("b: " + ", ".join("{:.6g}".format(float(v)) for v in coef[order:]))
-    return {"value": "ARX(order={}) ".format(order) + "；".join(parts) + "；R²={:.6g}".format(r2),
+    return {"value": "ARX(order={}) ".format(order) + "；".join(parts) + "；R2={:.6g}".format(r2),
             "numeric": r2, "precision": "numeric", "engine": "numpy",
             "coefficients": {"a": [float(v) for v in a_coef],
                              "b": [float(v) for v in coef[order:]] if u is not None else []}}
 
 
+def _sysid_design(y, u, na, extra_terms):
+    import numpy as np
+
+    rows, targets = [], []
+    lag = max(na, na if u is not None else 0, len(extra_terms[0]) if extra_terms else 0)
+    for t in range(lag, len(y)):
+        row = [y[t - i] for i in range(1, na + 1)]
+        if u is not None:
+            row += [u[t - j] for j in range(0, na)]
+        for series in extra_terms:
+            row += [series[t - k] for k in range(1, len(series)) if t - k >= 0]
+        rows.append(row)
+        targets.append(y[t])
+    return np.array(rows, dtype=float), np.array(targets, dtype=float), lag
 
 
-# ── 扩展能力（M6，零新依赖：张量/压缩感知/积分方程/模糊/控制/序理论） ──
+def _sysid_armax(args):
+    import numpy as np
 
+    y = np.array(need_number_list(need(args, "output"), "output"), dtype=float)
+    u = np.array(need_number_list(need(args, "input"), "input"), dtype=float)
+    na = int(args.get("na") or args.get("order") or 2)
+    nc = int(args.get("nc") or 1)
+    if na < 1 or nc < 1:
+        raise RpcError("ARITY_MISMATCH", "na 与 nc 至少 1", "")
+    if len(u) != len(y):
+        raise RpcError("ARITY_MISMATCH", "input 与 output 长度必须一致", "")
+    if len(y) <= 2 * na + nc + 2:
+        raise RpcError("ARITY_MISMATCH", "样本太少，至少 2*na+nc+3 个点", "加长序列或降低 na/nc")
+    # 迭代方程误差法：先 ARX 得初值，再用残差滞后项拟合 MA，重复若干轮
+    noise = np.zeros(len(y))
+    a_coef = np.zeros(na)
+    b_coef = np.zeros(na)
+    c_coef = np.zeros(nc)
+    r2 = 0.0
+    for _ in range(6):
+        rows, targets = [], []
+        lag = max(na, na, nc)
+        for t in range(lag, len(y)):
+            row = [y[t - i] for i in range(1, na + 1)]
+            row += [u[t - j] for j in range(0, na)]
+            row += [noise[t - k] for k in range(1, nc + 1)]
+            rows.append(row)
+            targets.append(y[t])
+        matrix = np.array(rows, dtype=float)
+        vector = np.array(targets, dtype=float)
+        coef, *_ = np.linalg.lstsq(matrix, vector, rcond=None)
+        a_coef = coef[:na]
+        b_coef = coef[na:2 * na]
+        c_coef = coef[2 * na:2 * na + nc]
+        fitted = matrix @ coef
+        noise = np.zeros(len(y))
+        noise[lag:] = vector - fitted
+        total = float(np.var(vector))
+        r2 = 1.0 - float(np.var(vector - fitted)) / total if total > 0 else 1.0
+    return {"value": "ARMAX(na={}, nb={}, nc={})：a={}；b={}；c={}；R2={:.6g}".format(
+                na, na, nc,
+                ", ".join("{:.4g}".format(float(v)) for v in a_coef),
+                ", ".join("{:.4g}".format(float(v)) for v in b_coef),
+                ", ".join("{:.4g}".format(float(v)) for v in c_coef), r2),
+            "numeric": r2, "precision": "numeric", "engine": "numpy+iterative",
+            "coefficients": {"a": [float(v) for v in a_coef], "b": [float(v) for v in b_coef],
+                             "c": [float(v) for v in c_coef]}, "r2": float(r2)}
+
+
+def _sysid_hankel(series, block_rows):
+    import numpy as np
+
+    series = np.asarray(series, dtype=float)
+    width = len(series) - block_rows + 1
+    if width < block_rows:
+        raise RpcError("ARITY_MISMATCH", "样本太少，blockRows 需要至少 2*blockRows 个数据点", "加长序列或降低 blockRows")
+    matrix = np.zeros((block_rows, width))
+    for row in range(block_rows):
+        matrix[row, :] = series[row:row + width]
+    return matrix
+
+
+def _sysid_subspace_core(args, want_order):
+    import numpy as np
+
+    y = np.array(need_number_list(need(args, "output"), "output"), dtype=float)
+    u = np.array(need_number_list(need(args, "input"), "input"), dtype=float)
+    if len(u) != len(y):
+        raise RpcError("ARITY_MISMATCH", "input 与 output 长度必须一致", "")
+    order = int(args.get("order") or 2)
+    block_rows = int(args.get("blockRows") or 4)
+    if order < 1:
+        raise RpcError("ARITY_MISMATCH", "order 至少 1", "")
+    if block_rows < order:
+        raise RpcError("ARITY_MISMATCH", "blockRows 不能小于 order", "")
+    if len(y) < 4 * block_rows:
+        raise RpcError("ARITY_MISMATCH", "样本太少，至少 4*blockRows 个点", "加长序列或降低 blockRows")
+    # 块 Hankel：上行是过去，下行是未来（N4SID 的经典排布）
+    up = _sysid_hankel(u, block_rows)
+    yp = _sysid_hankel(y, block_rows)
+    uf = _sysid_hankel(u[block_rows:], block_rows)
+    yf = _sysid_hankel(y[block_rows:], block_rows)
+    width = min(yp.shape[1], yf.shape[1], up.shape[1], uf.shape[1])
+    yp, uf, yf = yp[:, :width], uf[:, :width], yf[:, :width]
+    up = up[:, :width]
+    # 确定性 N4SID：先用 [Up; Uf] 消去输入的影响，再把 Yf 投到 Yp 的行空间
+    regressors = np.vstack([up, uf])
+    coef_f, *_ = np.linalg.lstsq(regressors.T, yf.T, rcond=None)
+    yf_perp = (yf - (regressors.T @ coef_f).T)
+    coef_p, *_ = np.linalg.lstsq(regressors.T, yp.T, rcond=None)
+    yp_perp = (yp - (regressors.T @ coef_p).T)
+    cross, *_ = np.linalg.lstsq(yp_perp.T, yf_perp.T, rcond=None)
+    observable = (yp_perp.T @ cross).T
+    left, singular, right = np.linalg.svd(observable, full_matrices=False)
+    if singular.size < order:
+        raise RpcError("ARITY_MISMATCH", "奇异值只有 {} 个，不足以辨识 {} 阶".format(singular.size, order), "降低 order 或加长数据")
+    # 自动定阶：奇异值相对首值跌破 1e-3 视为噪声（供 subspace 报告）
+    threshold = singular[0] * 1e-3 if singular.size and singular[0] > 0 else 0.0
+    estimated = int(np.sum(singular > threshold)) if threshold > 0 else singular.size
+    rank_used = order if not want_order else max(1, min(order, estimated))
+    gamma = left[:, :rank_used] @ np.diag(np.sqrt(singular[:rank_used]))
+    state_c = gamma[0:1, :] if block_rows >= 1 else gamma[:1, :]
+    upper = gamma[:-1, :]
+    lower = gamma[1:, :]
+    transition, *_ = np.linalg.lstsq(upper, lower, rcond=None)
+    poles = np.linalg.eigvals(transition.T)
+    return {"order": int(rank_used), "estimatedOrder": int(estimated),
+            "singularValues": [float(v) for v in singular[:max(8, rank_used + 2)]],
+            "poles": [[float(v.real), float(v.imag)] for v in poles],
+            "outputMatrix": [float(v) for v in state_c.reshape(-1)],
+            "transitionMatrix": [[float(v.real) for v in row] for row in transition.T],
+            "samples": int(len(y)), "blockRows": int(block_rows)}
+
+
+def _sysid_statespace(args):
+    import numpy as np
+    outcome = _sysid_subspace_core(args, want_order=False)
+    poles = outcome["poles"]
+    magnitudes = sorted(float(np.hypot(p[0], p[1])) for p in poles)
+    return {"value": "状态空间辨识（阶 {}，{} 样本）：极点模 {}".format(
+                outcome["order"], outcome["samples"],
+                ", ".join("{:.4g}".format(v) for v in magnitudes)),
+            "numeric": float(magnitudes[-1]) if magnitudes else 0.0,
+            "precision": "numeric", "engine": "numpy+N4SID",
+            "order": outcome["order"], "poles": poles,
+            "outputMatrix": outcome["outputMatrix"],
+            "transitionMatrix": outcome["transitionMatrix"],
+            "singularValues": outcome["singularValues"],
+            "stable": bool(all(v < 1.0 + 1e-9 for v in magnitudes))}
+
+
+def _sysid_subspace(args):
+    outcome = _sysid_subspace_core(args, want_order=True)
+    poles = outcome["poles"]
+    singular = outcome["singularValues"]
+    ratios = [singular[i] / singular[i + 1] for i in range(len(singular) - 1) if singular[i + 1] > 0]
+    return {"value": "子空间法（估计阶 {}，{} 样本）：首 4 个奇异值 {}；最大奇异值比 {:.4g}".format(
+                outcome["estimatedOrder"], outcome["samples"],
+                ", ".join("{:.4g}".format(v) for v in singular[:4]),
+                max(ratios) if ratios else 0.0),
+            "numeric": float(outcome["estimatedOrder"]), "precision": "numeric",
+            "engine": "numpy+N4SID", "estimatedOrder": outcome["estimatedOrder"],
+            "singularValues": singular, "singularRatios": [float(v) for v in ratios],
+            "poles": poles, "blockRows": outcome["blockRows"]}
+
+
+def cap_sysid(args):
+    """系统辨识：ARX（默认）、ARMAX、状态空间（N4SID）、子空间法。"""
+
+    op = str(args.get("op") or "arx")
+    if op in ("arx", "default"):
+        return _sysid_arx(args)
+    if op in ("armax", "arma"):
+        return _sysid_armax(args)
+    if op in ("statespace", "state_space", "ss"):
+        return _sysid_statespace(args)
+    if op in ("subspace", "n4sid"):
+        return _sysid_subspace(args)
+    raise RpcError("NO_CAPABILITY", "sysid 没有 op=" + op, "可用：arx / armax / statespace / subspace")
 def cap_tensor(args):
     import numpy as np
 
@@ -2704,19 +2889,29 @@ def cap_kriging(args):
             "variance": max(variance, 0.0), "weights": [float(w) for w in weights]}
 
 
-def cap_kalman(args):
+# ── W11：状态估计扩 op（kalman 的 ekf / ukf / rts / particle） ──
+
+def _kalman_params(args):
     import numpy as np
 
     observations = np.array(need_number_list(need(args, "observations"), "observations"), dtype=float)
     state = float(args.get("x0") if args.get("x0") is not None else 0.0)
     cov = float(args.get("p0") if args.get("p0") is not None else 1.0)
-    transition = float(args.get("a") if args.get("a") is not None else 1.0)
     process = float(args.get("q") if args.get("q") is not None else 0.01)
     noise = float(args.get("r") if args.get("r") is not None else 1.0)
-    measure = float(args.get("h") if args.get("h") is not None else 1.0)
     if noise <= 0:
         raise RpcError("DOMAIN_ERROR", "r（观测噪声方差）必须为正", "")
+    if process < 0 or cov < 0:
+        raise RpcError("DOMAIN_ERROR", "q 与 p0 不能为负", "")
+    return observations, state, cov, process, noise
+
+
+def _kalman_linear(args):
+    observations, state, cov, process, noise = _kalman_params(args)
+    transition = float(args.get("a") if args.get("a") is not None else 1.0)
+    measure = float(args.get("h") if args.get("h") is not None else 1.0)
     estimates = []
+    covariances = []
     for z in observations:
         state = transition * state
         cov = transition * transition * cov + process
@@ -2724,14 +2919,214 @@ def cap_kalman(args):
         state = state + gain * (float(z) - measure * state)
         cov = (1.0 - gain * measure) * cov
         estimates.append(float(state))
+        covariances.append(float(cov))
     return {"value": "滤波序列（末 6 个）：" + ", ".join("{:.4g}".format(v) for v in estimates[-6:])
                     + "；终态 {:.6g}".format(estimates[-1]),
             "numeric": float(estimates[-1]), "precision": "numeric", "engine": "numpy",
-            "estimates": estimates}
+            "estimates": estimates, "covariances": covariances}
 
 
-# ── W8：敏感性与实验设计（sensitivity / doe / sobol 扩 op，零新依赖） ──
+def _kalman_expr(args, key, default):
+    import numpy as np
+    import sympy as sp
 
+    text = args.get(key)
+    if text is None or str(text).strip() == "":
+        text = default
+    symbol = sp.Symbol("x")
+    parsed = symbolize(str(text))
+    if symbol not in parsed.free_symbols:
+        return lambda value: float(parsed), lambda value: 0.0
+    function = sp.lambdify(symbol, parsed, "numpy")
+    derivative = sp.lambdify(symbol, sp.diff(parsed, symbol), "numpy")
+
+    def evaluate(value):
+        outcome = float(function(value))
+        if not np.isfinite(outcome):
+            raise RpcError("DOMAIN_ERROR", key + " 在状态 {:.4g} 处非有限".format(value), "检查定义域")
+        return outcome
+
+    def slope(value):
+        outcome = float(derivative(value))
+        if not np.isfinite(outcome):
+            raise RpcError("DOMAIN_ERROR", key + " 的导数在 {:.4g} 处非有限".format(value), "检查定义域")
+        return outcome
+
+    return evaluate, slope
+
+
+def _kalman_ekf(args):
+    import numpy as np
+    observations, state, cov, process, noise = _kalman_params(args)
+    transition, transition_slope = _kalman_expr(args, "transitionExpr", "x")
+    measure, measure_slope = _kalman_expr(args, "observationExpr", "x")
+    estimates = []
+    covariances = []
+    for z in observations:
+        prior = transition(state)
+        prior_slope = transition_slope(state)
+        prior_cov = prior_slope * prior_slope * cov + process
+        measure_slope_value = measure_slope(prior)
+        innovation = float(z) - measure(prior)
+        denominator = measure_slope_value * measure_slope_value * prior_cov + noise
+        gain = prior_cov * measure_slope_value / denominator
+        state = prior + gain * innovation
+        cov = (1.0 - gain * measure_slope_value) * prior_cov
+        if cov < 0:
+            cov = abs(cov) * 1e-6
+        estimates.append(float(state))
+        covariances.append(float(cov))
+    return {"value": "EKF（{:.0f} 个观测）：终态 {:.6g}，末协方差 {:.4g}".format(len(estimates), estimates[-1], covariances[-1]),
+            "numeric": float(estimates[-1]), "precision": "numeric", "engine": "numpy+EKF",
+            "estimates": estimates, "covariances": covariances}
+
+
+def _kalman_ukf(args):
+    import numpy as np
+    import math
+
+    observations, state, cov, process, noise = _kalman_params(args)
+    transition, _ = _kalman_expr(args, "transitionExpr", "x")
+    measure, _ = _kalman_expr(args, "observationExpr", "x")
+    alpha = float(args.get("ukfAlpha") if args.get("ukfAlpha") is not None else 1.0)
+    beta = float(args.get("ukfBeta") if args.get("ukfBeta") is not None else 2.0)
+    kappa = float(args.get("ukfKappa") if args.get("ukfKappa") is not None else 0.0)
+    if not 0 < alpha <= 1 or kappa + 1 <= 0:
+        raise RpcError("DOMAIN_ERROR", "ukfAlpha 须在 (0,1]，ukfKappa 须 > -1", "")
+    dimension = 1
+    lam = alpha * alpha * (dimension + kappa) - dimension
+    if dimension + lam <= 1e-9:
+        raise RpcError("DOMAIN_ERROR", "sigma 点扩散退化为 0（alpha 过大或 kappa 过小）", "1 维建议 ukfAlpha=1、ukfKappa=0")  # fmt: skip
+    scale = math.sqrt(dimension + lam) if dimension + lam > 0 else 1.0
+    mean_weights = [lam / (dimension + lam)] + [0.5 / (dimension + lam)] * (2 * dimension)
+    cov_weights = [lam / (dimension + lam) + (1.0 - alpha * alpha + beta)] + [0.5 / (dimension + lam)] * (2 * dimension)
+    estimates = []
+    covariances = []
+    for z in observations:
+        spread = scale * math.sqrt(max(cov, 0.0))
+        points = [state + spread, state - spread]
+        propagated = [transition(point) for point in points]
+        prior = mean_weights[1] * propagated[0] + mean_weights[2] * propagated[1]
+        prior_cov = cov_weights[1] * (propagated[0] - prior) ** 2 + cov_weights[2] * (propagated[1] - prior) ** 2 + process
+        if prior_cov < 0:
+            prior_cov = abs(prior_cov) * 1e-6 + 1e-12
+        spread_pred = scale * math.sqrt(max(prior_cov, 0.0))
+        prediction_points = [prior + spread_pred, prior - spread_pred]
+        measured = [measure(point) for point in prediction_points]
+        predicted_measure = mean_weights[1] * measured[0] + mean_weights[2] * measured[1]
+        measure_cov = cov_weights[1] * (measured[0] - predicted_measure) ** 2 + cov_weights[2] * (measured[1] - predicted_measure) ** 2 + noise
+        cross_cov = cov_weights[1] * (prediction_points[0] - prior) * (measured[0] - predicted_measure) + cov_weights[2] * (prediction_points[1] - prior) * (measured[1] - predicted_measure)
+        gain = cross_cov / measure_cov
+        state = prior + gain * (float(z) - predicted_measure)
+        cov = prior_cov - gain * cross_cov
+        if cov < 0:
+            cov = abs(cov) * 1e-6
+        estimates.append(float(state))
+        covariances.append(float(cov))
+    return {"value": "UKF（{:.0f} 个观测）：终态 {:.6g}，末协方差 {:.4g}".format(len(estimates), estimates[-1], covariances[-1]),
+            "numeric": float(estimates[-1]), "precision": "numeric", "engine": "numpy+UKF",
+            "estimates": estimates, "covariances": covariances,
+            "sigmaPoints": 2 * dimension + 1}
+
+
+def _kalman_rts(args):
+    observations, state, cov, process, noise = _kalman_params(args)
+    transition = float(args.get("a") if args.get("a") is not None else 1.0)
+    measure = float(args.get("h") if args.get("h") is not None else 1.0)
+    filtered = []
+    filtered_cov = []
+    predicted = []
+    predicted_cov = []
+    for z in observations:
+        prior = transition * state
+        prior_cov = transition * transition * cov + process
+        gain = prior_cov * measure / (measure * measure * prior_cov + noise)
+        state = prior + gain * (float(z) - measure * prior)
+        cov = (1.0 - gain * measure) * prior_cov
+        predicted.append(float(prior))
+        predicted_cov.append(float(prior_cov))
+        filtered.append(float(state))
+        filtered_cov.append(float(cov))
+    smoothed = list(filtered)
+    smoothed_cov = list(filtered_cov)
+    for index in range(len(filtered) - 2, -1, -1):
+        denominator = predicted_cov[index + 1]
+        if denominator <= 0:
+            gain = 0.0
+        else:
+            gain = filtered_cov[index] * transition / denominator
+        smoothed[index] = filtered[index] + gain * (smoothed[index + 1] - predicted[index + 1])
+        smoothed_cov[index] = filtered_cov[index] + gain * gain * (smoothed_cov[index + 1] - predicted_cov[index + 1])
+    return {"value": "RTS 平滑（{:.0f} 个观测）：末状态 {:.6g}，首状态 {:.6g}".format(len(smoothed), smoothed[-1], smoothed[0]),
+            "numeric": float(smoothed[-1]), "precision": "numeric", "engine": "numpy+RTS",
+            "smoothed": [float(v) for v in smoothed], "filtered": filtered,
+            "smoothedCovariances": [float(v) for v in smoothed_cov], "filteredCovariances": filtered_cov}
+
+
+def _kalman_particle(args):
+    import numpy as np
+    observations, state, cov, process, noise = _kalman_params(args)
+    transition, _ = _kalman_expr(args, "transitionExpr", "x")
+    measure, _ = _kalman_expr(args, "observationExpr", "x")
+    count = int(args.get("particles") or 200)
+    if count < 10 or count > 20000:
+        raise RpcError("ARITY_MISMATCH", "particles 须在 10..20000", "")
+    generator = np.random.default_rng(int(args.get("seed") or 0))
+    particles = generator.normal(state, np.sqrt(max(cov, 1e-12)), count)
+    weights = np.full(count, 1.0 / count)
+    estimates = []
+    effective = []
+    for z in observations:
+        particles = np.array([transition(float(p)) for p in particles]) + generator.normal(0.0, np.sqrt(max(process, 0.0)), count)
+        predicted = np.array([measure(float(p)) for p in particles])
+        log_weights = -0.5 * (float(z) - predicted) ** 2 / noise
+        log_weights -= log_weights.max()
+        weights = np.exp(log_weights)
+        total = weights.sum()
+        if not np.isfinite(total) or total <= 0:
+            weights = np.full(count, 1.0 / count)
+        else:
+            weights = weights / total
+        ess = 1.0 / float(np.sum(weights * weights))
+        estimates.append(float(np.sum(particles * weights)))
+        effective.append(ess)
+        if ess < count / 2.0:
+            positions = (generator.random() + np.arange(count)) / count
+            cumulative = np.cumsum(weights)
+            cumulative[-1] = 1.0
+            indices = np.searchsorted(cumulative, positions)
+            particles = particles[np.clip(indices, 0, count - 1)]
+            weights = np.full(count, 1.0 / count)
+    spread = float(np.sqrt(np.sum(weights * (particles - estimates[-1]) ** 2)))
+    notice = None
+    if count > 0 and effective[-1] < 0.05 * count:
+        notice = "粒子严重退化（末 ESS={:.1f}/{}）：加大 particles 或 process 噪声，结果仅供参考".format(effective[-1], count)
+    return {"notice": notice, "value": "粒子滤波（{} 粒子，{:.0f} 个观测）：终态 {:.6g}，末有效粒子 {:.4g}".format(count, len(estimates), estimates[-1], effective[-1]),
+            "numeric": float(estimates[-1]), "precision": "numeric", "engine": "numpy+SIR",
+            "estimates": estimates, "effectiveSampleSize": [float(v) for v in effective],
+            "particles": count, "stateSd": spread, "resampled": bool(effective[-1] < count / 2.0)}
+
+
+def cap_kalman(args):
+    """状态估计：线性 Kalman（默认）、EKF、UKF、RTS 平滑、粒子滤波。"""
+
+    op = str(args.get("op") or "linear")
+    handlers = {
+        "linear": _kalman_linear,
+        "kalman": _kalman_linear,
+        "ekf": _kalman_ekf,
+        "extended": _kalman_ekf,
+        "ukf": _kalman_ukf,
+        "unscented": _kalman_ukf,
+        "rts": _kalman_rts,
+        "smoothing": _kalman_rts,
+        "particle": _kalman_particle,
+        "pf": _kalman_particle,
+    }
+    handler = handlers.get(op)
+    if handler is None:
+        raise RpcError("NO_CAPABILITY", "kalman 没有 op=" + op, "可用：linear / ekf / ukf / rts / particle")
+    return handler(args)
 def _w8_names(args):
     import sympy as sp
 
@@ -3082,7 +3477,9 @@ def _doe_full(args):
             "numeric": float(len(design)), "precision": "exact", "engine": "numpy",
             "design": [list(row) for row in design]}
 
-def cap_mcmc(args):
+# ── W11：MCMC 扩 op（gibbs / hmc / importance / rhat） ──
+
+def _mcmc_metropolis(args):
     import numpy as np
     import sympy as sp
 
@@ -3123,9 +3520,235 @@ def cap_mcmc(args):
             "acceptanceRate": float(rate)}
 
 
+def _mcmc_gibbs(args):
+    import numpy as np
+    import sympy as sp
 
-# ── 扩展能力（M8，零新依赖：SAT/LQR/因果/ML/有限元/精算） ──
+    conditionals = args.get("conditionals")
+    if not isinstance(conditionals, list) or len(conditionals) < 2:
+        raise RpcError("ARITY_MISMATCH", "conditionals 需要至少 2 个条件对数密度表达式", "每个表达式用单字母变量名")
+    if len(conditionals) > 8:
+        raise RpcError("ARITY_MISMATCH", "conditionals 最多 8 个变量", "")
+    names = ["x", "y", "z", "w", "u", "v", "t", "s"][:len(conditionals)]
+    start = args.get("startPoint")
+    if isinstance(start, list) and len(start) == len(conditionals):
+        current = [float(v) for v in start]
+    else:
+        current = [0.0] * len(conditionals)
+    steps = max(10, int(args.get("steps") or 2000))
+    burn = max(0, int(args.get("burn") or min(500, steps // 5)))
+    width = float(args.get("sliceWidth") if args.get("sliceWidth") is not None else 1.0)
+    if width <= 0:
+        raise RpcError("DOMAIN_ERROR", "sliceWidth 必须为正", "")
+    generator = np.random.default_rng(int(args.get("seed") or 0))
+    parsed_conditionals = [symbolize(str(text)) for text in conditionals]
+    kept = []
+    for step in range(steps):
+        for index, parsed in enumerate(parsed_conditionals):
+            substitutions = {}
+            for other in range(len(conditionals)):
+                if other != index:
+                    substitutions[sp.Symbol(names[other])] = current[other]
+            expression = parsed.subs(substitutions)
+            free = sorted(expression.free_symbols, key=str)
+            if len(free) != 1:
+                raise RpcError("DOMAIN_ERROR", "第 {} 个条件分布应只依赖 1 个变量，实际 {} 个".format(index + 1, len(free)), "检查 conditionals 的变量名")
+            density = sp.lambdify(free[0], expression, "numpy")
+            base = current[index]
+            try:
+                base_log = float(density(base))
+            except Exception:  # noqa: BLE001
+                raise RpcError("DOMAIN_ERROR", "条件分布在当前点无法求值", "检查表达式")
+            level = base_log - float(generator.exponential(1.0))
+            left = base - generator.random() * width
+            right = left + width
 
+            def above(point):
+                value = float(density(point))
+                return bool(np.isfinite(value) and value > level)
+
+            for _ in range(200):
+                if not above(left):
+                    break
+                left -= width
+            for _ in range(200):
+                if not above(right):
+                    break
+                right += width
+            proposal = base
+            for _ in range(200):
+                proposal = left + generator.random() * (right - left)
+                if above(proposal):
+                    break
+            current[index] = float(proposal)
+        if step >= burn:
+            kept.append(list(current))
+    if not kept:
+        raise RpcError("DOMAIN_ERROR", "没有有效样本（burn 超过步数）", "减少 burn 或增加 steps")
+    samples = np.array(kept, dtype=float)
+    means = [float(v) for v in samples.mean(axis=0)]
+    deviations = [float(v) for v in samples.std(axis=0, ddof=1)]
+    return {"value": "Gibbs 切片采样（{} 变量，{} 步，burn {}）：均值 {}".format(
+                len(conditionals), steps, burn, ", ".join("{:.4g}".format(v) for v in means)),
+            "numeric": float(means[0]), "precision": "numeric", "engine": "numpy+slice",
+            "variables": names[:len(conditionals)], "means": means, "sd": deviations,
+            "samples": len(kept)}
+
+
+def _mcmc_hmc(args):
+    import numpy as np
+    import sympy as sp
+
+    text = need(args, "logpdf")
+    symbol = sp.Symbol("x")
+    parsed = symbolize(str(text))
+    density = sp.lambdify(symbol, parsed, "numpy")
+    gradient_expr = sp.diff(parsed, symbol)
+    gradient = sp.lambdify(symbol, gradient_expr, "numpy")
+    initial = float(args.get("x0") if args.get("x0") is not None else 0.0)
+    steps = max(10, int(args.get("steps") or 2000))
+    burn = max(0, int(args.get("burn") or min(500, steps // 5)))
+    step_size = float(args.get("step_size") if args.get("step_size") is not None else 0.1)
+    leapfrog = int(args.get("leapfrog") or 10)
+    if step_size <= 0:
+        raise RpcError("DOMAIN_ERROR", "step_size 必须为正", "")
+    if leapfrog < 1 or leapfrog > 200:
+        raise RpcError("ARITY_MISMATCH", "leapfrog 须在 1..200", "")
+    generator = np.random.default_rng(int(args.get("seed") or 0))
+    position = initial
+    accepted = 0
+    kept = []
+    for index in range(steps):
+        momentum = float(generator.normal(0.0, 1.0))
+        current = position
+        current_momentum = momentum
+        try:
+            current_log = float(density(current))
+            slope = float(gradient(current))
+        except Exception:  # noqa: BLE001
+            raise RpcError("DOMAIN_ERROR", "logpdf 或梯度无法求值", "检查定义域与表达式")
+        momentum = momentum + 0.5 * step_size * slope
+        for _ in range(leapfrog):
+            position = position + step_size * momentum
+            slope = float(gradient(position))
+            if not np.isfinite(slope):
+                break
+            momentum = momentum + step_size * slope
+        momentum = momentum - 0.5 * step_size * slope
+        try:
+            proposal_log = float(density(position))
+        except Exception:  # noqa: BLE001
+            proposal_log = float("-inf")
+        energy_current = -current_log + 0.5 * current_momentum * current_momentum
+        energy_proposal = -proposal_log + 0.5 * momentum * momentum
+        if np.log(float(generator.random())) < energy_current - energy_proposal:
+            accepted += 1
+        else:
+            position = current
+        if index >= burn:
+            kept.append(float(position))
+    if not kept:
+        raise RpcError("DOMAIN_ERROR", "没有有效样本（burn 超过步数）", "减少 burn 或增加 steps")
+    samples = np.array(kept)
+    rate = accepted / steps
+    return {"value": "HMC（{} 步，leapfrog {}，步长 {}）：后验均值 {:.6g}，标准差 {:.6g}，接受率 {:.3g}".format(
+                steps, leapfrog, step_size, float(samples.mean()), float(samples.std(ddof=1)), rate),
+            "numeric": float(samples.mean()), "precision": "numeric", "engine": "numpy+HMC",
+            "sd": float(samples.std(ddof=1)), "acceptanceRate": float(rate),
+            "gradient": str(gradient_expr)}
+
+
+def _mcmc_importance(args):
+    import numpy as np
+    import math
+    import sympy as sp
+
+    target = symbolize(str(need(args, "logpdf")))
+    symbol = sp.Symbol("x")
+    target_function = sp.lambdify(symbol, target, "numpy")
+    mean = float(args.get("proposalMean") if args.get("proposalMean") is not None else 0.0)
+    deviation = float(args.get("proposalSd") if args.get("proposalSd") is not None else 1.0)
+    if deviation <= 0:
+        raise RpcError("DOMAIN_ERROR", "proposalSd 必须为正", "")
+    count = max(10, int(args.get("samples") or 2000))
+    generator = np.random.default_rng(int(args.get("seed") or 0))
+    draws = generator.normal(mean, deviation, count)
+    log_target = np.array([float(target_function(float(v))) for v in draws])
+    if not np.all(np.isfinite(log_target)):
+        raise RpcError("DOMAIN_ERROR", "目标密度在抽样点出现非有限值", "调整 proposalMean/proposalSd")
+    log_proposal = -0.5 * ((draws - mean) / deviation) ** 2 - math.log(deviation)
+    log_weights = log_target - log_proposal
+    log_weights -= log_weights.max()
+    weights = np.exp(log_weights)
+    total = float(weights.sum())
+    weights = weights / total
+    ess = 1.0 / float(np.sum(weights * weights))
+    estimate = float(np.sum(draws * weights))
+    variance = float(np.sum(weights * (draws - estimate) ** 2))
+    return {"value": "重要性采样（{} 样本，建议分布 N({:.4g},{:.4g})）：加权均值 {:.6g}，ESS {:.1f}（{:.2f}%）".format(
+                count, mean, deviation, estimate, ess, 100.0 * ess / count),
+            "numeric": estimate, "precision": "numeric", "engine": "numpy+IS",
+            "sd": math.sqrt(max(variance, 0.0)), "effectiveSampleSize": float(ess),
+            "essRatio": float(ess / count), "samples": count}
+
+
+def _mcmc_rhat(args):
+    import numpy as np
+    chains = args.get("chains")
+    if not isinstance(chains, list) or len(chains) < 2:
+        raise RpcError("ARITY_MISMATCH", "chains 需要至少 2 条链（每条是样本数组）", "例如 [[0,1,2,3],[0.1,1.1,2.1,3.1]]")
+    matrix = []
+    for item in chains:
+        if not isinstance(item, list) or len(item) < 4:
+            raise RpcError("ARITY_MISMATCH", "每条链至少 4 个样本", "")
+        matrix.append([float(v) for v in item])
+    width = len(matrix[0])
+    if any(len(row) != width for row in matrix):
+        raise RpcError("ARITY_MISMATCH", "所有链长度必须一致", "")
+    array = np.array(matrix, dtype=float)
+    chain_count, sample_count = array.shape
+    chain_means = array.mean(axis=1)
+    within = float(array.var(axis=1, ddof=1).mean())
+    between = float(sample_count * chain_means.var(ddof=1))
+    if within <= 0:
+        raise RpcError("DOMAIN_ERROR", "链内方差为 0（样本全同），R-hat 无定义", "检查采样是否卡死")
+    variance = (sample_count - 1.0) / sample_count * within + between / sample_count
+    rhat = float(np.sqrt(variance / within))
+    half = sample_count // 2
+    if half >= 2:
+        split = np.concatenate([array[:, :half], array[:, sample_count - half:]], axis=0)
+        split_means = split.mean(axis=1)
+        split_within = float(split.var(axis=1, ddof=1).mean())
+        split_between = float(half * split_means.var(ddof=1))
+        split_variance = (half - 1.0) / half * split_within + split_between / half
+        split_rhat = float(np.sqrt(split_variance / split_within)) if split_within > 0 else rhat
+    else:
+        split_rhat = rhat
+    ess = float(chain_count * sample_count)
+    verdict = "收敛（R-hat < 1.1）" if split_rhat < 1.1 else "未收敛（R-hat >= 1.1，需要更长链或多链）"
+    return {"value": "R-hat 诊断：{} 链 x {} 样本，R-hat {:.4g}，split-R-hat {:.4g}，{}；均值 {:.6g}".format(
+                chain_count, sample_count, rhat, split_rhat, verdict, float(array.mean())),
+            "numeric": split_rhat, "precision": "numeric", "engine": "Gelman-Rubin",
+            "rhat": rhat, "splitRhat": split_rhat, "betweenVariance": between,
+            "withinVariance": within, "ess": ess, "converged": bool(split_rhat < 1.1),
+            "verdict": verdict}
+
+
+def cap_mcmc(args):
+    """MCMC：Metropolis-Hastings（默认）、Gibbs、HMC、重要性采样、R-hat 诊断。"""
+
+    op = str(args.get("op") or "mh")
+    if op in ("mh", "metropolis", "metropolis_hastings"):
+        return _mcmc_metropolis(args)
+    if op in ("gibbs", "slice"):
+        return _mcmc_gibbs(args)
+    if op in ("hmc", "hamiltonian"):
+        return _mcmc_hmc(args)
+    if op in ("importance", "is"):
+        return _mcmc_importance(args)
+    if op in ("rhat", "diagnostic", "convergence"):
+        return _mcmc_rhat(args)
+    raise RpcError("NO_CAPABILITY", "mcmc 没有 op=" + op, "可用：mh / gibbs / hmc / importance / rhat")
 def _dpll(clauses, assignment):
     """DPLL：单元传播 + 纯文字 + 回溯。clauses 为文字列表的列表。"""
     while True:
@@ -6531,7 +7154,11 @@ def cap_sensitivity(args):
 
 def cap_doe(args):
     args = args or {}
-    op = (args.get("op") or "full").strip()
+    # 不带 op 时按参数推断：给了 fraction 就是部分因子（旧行为），否则全因子。
+    op = args.get("op")
+    if op is None or str(op).strip() == "":
+        op = "fraction" if args.get("fraction") is not None else "full"
+    op = str(op).strip()
     if op == "full":
         return _doe_full(args)
     if op in ("fraction", "frac", "orthogonal"):
@@ -7189,8 +7816,987 @@ def cap_decomp(args):
     return handler(args)
 
 
+
+# ── W11：排队论（queue 新能力，零新依赖） ──
+
+def _queue_rates(args):
+    lam = float(need(args, "arrivalRate"))
+    mu = float(need(args, "serviceRate"))
+    if lam <= 0 or mu <= 0:
+        raise RpcError("DOMAIN_ERROR", "arrivalRate 与 serviceRate 必须为正", "")
+    rho = lam / mu
+    if rho >= 1.0:
+        raise RpcError("DOMAIN_ERROR", "到达强度 rho={:.4g} >= 1，队列不稳定".format(rho), "降低 arrivalRate 或提高 serviceRate")
+    return lam, mu, rho
+
+
+def _queue_mm1(args):
+    import math
+
+    lam, mu, rho = _queue_rates(args)
+    length = rho / (1.0 - rho)
+    wait = 1.0 / (mu - lam)
+    queue_length = rho * rho / (1.0 - rho)
+    queue_wait = rho / (mu - lam)
+    probability = {}
+    for n in range(0, 5):
+        probability[str(n)] = (1.0 - rho) * (rho ** n)
+    if args.get("stateLevel") is not None:
+        n = int(args.get("stateLevel"))
+        if n < 0:
+            raise RpcError("DOMAIN_ERROR", "stateLevel 必须是非负整数", "")
+        probability = {(str(n)): (1.0 - rho) * (rho ** n)}
+    return {"value": "M/M/1（lambda={:.6g}, mu={:.6g}）：rho={:.6g}，L={:.6g}，Lq={:.6g}，W={:.6g}，Wq={:.6g}，P0={:.6g}".format(
+                lam, mu, rho, length, queue_length, wait, queue_wait, 1.0 - rho),
+            "numeric": float(length), "precision": "exact", "engine": "closed-form",
+            "rho": float(rho), "length": float(length), "queueLength": float(queue_length),
+            "wait": float(wait), "queueWait": float(queue_wait), "utilization": float(rho),
+            "idleProbability": float(1.0 - rho), "stateProbability": probability}
+
+
+def _queue_mmc(args):
+    import math
+
+    lam = float(need(args, "arrivalRate"))
+    mu = float(need(args, "serviceRate"))
+    servers = int(args.get("servers") or 1)
+    if lam <= 0 or mu <= 0:
+        raise RpcError("DOMAIN_ERROR", "arrivalRate 与 serviceRate 必须为正", "")
+    if servers < 1:
+        raise RpcError("ARITY_MISMATCH", "servers 至少 1", "")
+    rho = lam / (servers * mu)
+    if rho >= 1.0:
+        raise RpcError("DOMAIN_ERROR", "每台利用率 rho={:.4g} >= 1，队列不稳定".format(rho), "增加 servers 或提高 serviceRate")
+    traffic = lam / mu
+    total = 0.0
+    for n in range(servers):
+        total += (traffic ** n) / math.factorial(n)
+    total += (traffic ** servers) / (math.factorial(servers) * (1.0 - rho))
+    idle = 1.0 / total
+    queue_length = idle * (traffic ** servers) * rho / (math.factorial(servers) * (1.0 - rho) ** 2)
+    queue_wait = queue_length / lam
+    wait = queue_wait + 1.0 / mu
+    length = lam * wait
+    # Erlang C：到达后需排队的概率
+    erlang_c = queue_length * (1.0 - rho) * servers * mu / lam if lam > 0 else 0.0
+    return {"value": "M/M/c（lambda={:.6g}, mu={:.6g}, c={}）：rho={:.6g}，L={:.6g}，Lq={:.6g}，W={:.6g}，Wq={:.6g}，P0={:.6g}".format(
+                lam, mu, servers, rho, length, queue_length, wait, queue_wait, idle),
+            "numeric": float(length), "precision": "exact", "engine": "closed-form",
+            "rho": float(rho), "servers": servers, "length": float(length),
+            "queueLength": float(queue_length), "wait": float(wait), "queueWait": float(queue_wait),
+            "idleProbability": float(idle), "erlangC": float(erlang_c)}
+
+
+def _queue_mg1(args):
+    lam, mu, rho = _queue_rates(args)
+    cv = float(args.get("serviceCv") if args.get("serviceCv") is not None else 1.0)
+    if cv < 0:
+        raise RpcError("DOMAIN_ERROR", "serviceCv（服务时间变异系数）不能为负", "")
+    service_mean = 1.0 / mu
+    second_moment = service_mean * service_mean * (1.0 + cv * cv)
+    queue_wait = lam * second_moment / (2.0 * (1.0 - rho))
+    queue_length = lam * queue_wait
+    wait = queue_wait + service_mean
+    length = lam * wait
+    return {"value": "M/G/1（lambda={:.6g}, mu={:.6g}, Cs={:.6g}）：rho={:.6g}，L={:.6g}，Lq={:.6g}，W={:.6g}，Wq={:.6g}（P-K 公式）".format(
+                lam, mu, cv, rho, length, queue_length, wait, queue_wait),
+            "numeric": float(queue_wait), "precision": "exact", "engine": "Pollaczek-Khinchine",
+            "rho": float(rho), "length": float(length), "queueLength": float(queue_length),
+            "wait": float(wait), "queueWait": float(queue_wait), "serviceCv": float(cv)}
+
+
+def _queue_network(args):
+    import numpy as np
+
+    external = np.array(need_number_list(need(args, "arrivalRates"), "arrivalRates"), dtype=float)
+    services = np.array(need_number_list(need(args, "serviceRates"), "serviceRates"), dtype=float)
+    routing = np.array(need_matrix(need(args, "routingMatrix")), dtype=float)
+    size = len(external)
+    if len(services) != size:
+        raise RpcError("ARITY_MISMATCH", "serviceRates 必须与 arrivalRates 等长", "")
+    if routing.shape != (size, size):
+        raise RpcError("ARITY_MISMATCH", "routingMatrix 必须是 {}x{} 矩阵".format(size, size), "行=去向，列=来源时用转置求解")
+    if np.any(routing < 0) or np.any(services <= 0) or np.any(external < 0):
+        raise RpcError("DOMAIN_ERROR", "到达率与服务率须非负、路由概率须非负", "")
+    if np.any(routing.sum(axis=1) > 1.0 + 1e-12):
+        raise RpcError("DOMAIN_ERROR", "routingMatrix 每行之和不能超过 1", "超出说明有外部离开，请减去离开概率")
+    # Jackson 开网络：lambda = gamma + P^T lambda
+    solution = np.linalg.solve(np.eye(size) - routing.T, external)
+    utilization = solution / services
+    if np.any(utilization >= 1.0):
+        bad = int(np.argmax(utilization))
+        raise RpcError("DOMAIN_ERROR", "节点 {} 利用率 {:.4g} >= 1，网络不稳定".format(bad + 1, float(utilization[bad])), "提高该节点服务率")
+    lengths = utilization / (1.0 - utilization)
+    total_length = float(lengths.sum())
+    throughput = float(external.sum())
+    wait = total_length / throughput if throughput > 0 else 0.0
+    return {"value": "Jackson 网络（{} 节点）：总吞吐 {:.6g}，各节点 L={}，总 L={:.6g}，平均逗留 W={:.6g}".format(
+                size, throughput, ", ".join("{:.4g}".format(float(v)) for v in lengths), total_length, wait),
+            "numeric": float(total_length), "precision": "exact", "engine": "Jackson network",
+            "throughput": throughput, "nodeLengths": [float(v) for v in lengths],
+            "nodeThroughput": [float(v) for v in solution], "utilization": [float(v) for v in utilization],
+            "length": total_length, "wait": float(wait)}
+
+
+def _queue_birth_death(args):
+    import numpy as np
+
+    births = np.array(need_number_list(need(args, "birthRates"), "birthRates"), dtype=float)
+    deaths = np.array(need_number_list(need(args, "deathRates"), "deathRates"), dtype=float)
+    if len(deaths) != len(births):
+        raise RpcError("ARITY_MISMATCH", "deathRates 必须与 birthRates 等长（状态 0..N 对应 mortality 到 N）", "")
+    if np.any(births <= 0) or np.any(deaths <= 0):
+        raise RpcError("DOMAIN_ERROR", "birthRates 与 deathRates 必须全为正（零值请截断状态空间）", "")
+    ratios = births / deaths
+    stationary = np.ones(len(births) + 1)
+    for index in range(1, len(stationary)):
+        stationary[index] = stationary[index - 1] * ratios[index - 1]
+    total = float(stationary.sum())
+    if not np.isfinite(total) or total <= 0:
+        raise RpcError("NO_CONVERGENCE", "稳态分布发散（生率长期大于死率）", "截断状态空间或提高死率")
+    probabilities = stationary / total
+    mean = float(np.dot(np.arange(len(probabilities)), probabilities))
+    return {"value": "生灭过程稳态（{} 状态）：均值 {:.6g}，P0={:.6g}，P1={:.6g}，末态概率 {:.6g}".format(
+                len(probabilities), mean, float(probabilities[0]),
+                float(probabilities[1]) if len(probabilities) > 1 else 0.0, float(probabilities[-1])),
+            "numeric": mean, "precision": "exact", "engine": "closed-form",
+            "stationary": [float(v) for v in probabilities], "mean": mean,
+            "normalization": float(probabilities.sum())}
+
+
+def _queue_little(args):
+    lam_raw = args.get("arrivalRate")
+    length_raw = args.get("queueLength")
+    time_raw = args.get("responseTime")
+    given = [item for item in (lam_raw, length_raw, time_raw) if item is not None]
+    if len(given) < 2:
+        raise RpcError("ARITY_MISMATCH", "Little 定律需要三量中任意两个：arrivalRate / queueLength / responseTime", "例如 {arrivalRate:2, queueLength:3}")
+    if lam_raw is not None and length_raw is not None:
+        lam = float(lam_raw)
+        length = float(length_raw)
+        if lam <= 0 or length < 0:
+            raise RpcError("DOMAIN_ERROR", "arrivalRate 必须为正、queueLength 不能为负", "")
+        time = length / lam
+        solved = "responseTime"
+    elif lam_raw is not None and time_raw is not None:
+        lam = float(lam_raw)
+        time = float(time_raw)
+        if lam <= 0 or time < 0:
+            raise RpcError("DOMAIN_ERROR", "arrivalRate 必须为正、responseTime 不能为负", "")
+        length = lam * time
+        solved = "queueLength"
+    else:
+        length = float(length_raw)
+        time = float(time_raw)
+        if time <= 0:
+            raise RpcError("DOMAIN_ERROR", "responseTime 必须为正才能反解吞吐", "")
+        lam = length / time
+        solved = "arrivalRate"
+    return {"value": "Little 定律 L=lambda*W：L={:.6g}，lambda={:.6g}，W={:.6g}（解出 {}）".format(
+                length, lam, time, solved),
+            "numeric": float(length), "precision": "exact", "engine": "Little law",
+            "length": float(length), "throughput": float(lam), "wait": float(time),
+            "solved": solved}
+
+
+def _queue_priority(args):
+    lam_rates = need_number_list(need(args, "priorityRates"), "priorityRates")
+    mu_rates = need_number_list(need(args, "priorityServices"), "priorityServices")
+    if len(lam_rates) != len(mu_rates):
+        raise RpcError("ARITY_MISMATCH", "priorityRates 与 priorityServices 必须等长（每类一项）", "")
+    lam = [float(v) for v in lam_rates]
+    mu = [float(v) for v in mu_rates]
+    if any(v <= 0 for v in lam) or any(v <= 0 for v in mu):
+        raise RpcError("DOMAIN_ERROR", "每类到达率与服务率必须为正（无该类流量请删掉该项）", "")
+    rho = [lam[i] / mu[i] for i in range(len(lam))]
+    total = sum(rho)
+    if total >= 1.0:
+        raise RpcError("DOMAIN_ERROR", "总利用率 {:.4g} >= 1，队列不稳定".format(total), "")
+    # 非抢占优先级：Wq_k = sum_{i<=k} lambda_i E[S_i^2] / (2 (1-sigma_{k-1})(1-sigma_k))，M/M/1 下 E[S^2]=2/mu^2
+    results = []
+    cumulative = 0.0
+    numerator = 0.0
+    for index in range(len(lam)):
+        service_mean = 1.0 / mu[index]
+        second_moment = 2.0 * service_mean * service_mean
+        numerator += lam[index] * second_moment
+        previous = cumulative
+        cumulative += rho[index]
+        denominator = 2.0 * (1.0 - previous) * (1.0 - cumulative)
+        queue_wait = numerator / denominator
+        wait = queue_wait + service_mean
+        length = lam[index] * wait
+        queue_length = lam[index] * queue_wait
+        results.append({"class": index + 1, "rho": float(rho[index]), "queueWait": float(queue_wait),
+                        "wait": float(wait), "length": float(length), "queueLength": float(queue_length)})
+    first = results[0]
+    return {"value": "非抢占优先级 M/M/1（{} 类）：rho 合计 {:.6g}；第 1 类 Wq={:.6g}，末类 Wq={:.6g}".format(
+                len(results), total, float(first["queueWait"]), float(results[-1]["queueWait"])),
+            "numeric": float(first["queueWait"]), "precision": "exact", "engine": "priority queue",
+            "classes": results, "totalUtilization": float(total)}
+
+
+def cap_queue(args):
+    """排队论：M/M/1、M/M/c、M/G/1、排队网络、生灭过程、Little 定律、优先级队列。"""
+
+    op = str(args.get("op") or "mm1")
+    handlers = {
+        "mm1": _queue_mm1,
+        "mmc": _queue_mmc,
+        "mm_c": _queue_mmc,
+        "mg1": _queue_mg1,
+        "mg_1": _queue_mg1,
+        "network": _queue_network,
+        "jackson": _queue_network,
+        "birth_death": _queue_birth_death,
+        "birthdeath": _queue_birth_death,
+        "little": _queue_little,
+        "priority": _queue_priority,
+    }
+    handler = handlers.get(op)
+    if handler is None:
+        raise RpcError("NO_CAPABILITY", "queue 没有 op=\u201c" + op + "\u201d", "可用：mm1 / mmc / mg1 / network / birth_death / little / priority")
+    return handler(args)
+
+
+# ── W12：一阶逻辑与约束求解（prover 新能力 + logic 扩 CSP） ──
+#
+# 为什么自己写而不是引求解器：z3 是重型二进制依赖（几十 MB、平台相关），
+# 与本项目「内核可选、零额外依赖」的定位冲突。这里只覆盖**可判定的小规模**
+# 一阶问题（有限子句集、合一归结），并明确拒绝超出范围的输入，而不是
+# 给一个看起来对的答案。
+
+_FOL_TOKEN = re.compile(r"\s*(<->|->|[~&|(),.]|[A-Za-z_][A-Za-z_0-9]*)")
+
+
+def _fol_tokens(text):
+    """把一阶公式串切成 token。只认 ASCII 运算符与标识符。"""
+    tokens = []
+    pos = 0
+    while pos < len(text):
+        match = _FOL_TOKEN.match(text, pos)
+        if not match:
+            if not text[pos:].strip():
+                break
+            raise RpcError("PARSE_ERROR", "无法识别的字符：{!r}".format(text[pos:pos + 1]),
+                           "运算符用 ~ & | -> <->，量词用 forall/exists")
+        tokens.append(match.group(1))
+        pos = match.end()
+    return tokens
+
+
+class _FolParser:
+    """一阶公式递归下降解析器。
+
+    文法（优先级由低到高）：iff → imp（右结合）→ or → and → unary → atom。
+    项统一表示成 ("t", 名称, 参数元组)；公式表示成带标签的元组。
+    """
+
+    def __init__(self, text):
+        self.tokens = _fol_tokens(text)
+        self.pos = 0
+
+    def peek(self):
+        return self.tokens[self.pos] if self.pos < len(self.tokens) else None
+
+    def next(self):
+        token = self.peek()
+        if token is None:
+            raise RpcError("PARSE_ERROR", "公式意外结束", "检查括号与量词后的公式")
+        self.pos += 1
+        return token
+
+    def expect(self, token):
+        got = self.next()
+        if got != token:
+            raise RpcError("PARSE_ERROR", "期望 {!r}，实际 {!r}".format(token, got), "")
+        return got
+
+    def parse(self):
+        formula = self.formula()
+        if self.peek() is not None:
+            raise RpcError("PARSE_ERROR", "公式末尾多余内容：{!r}".format(self.peek()), "")
+        return formula
+
+    def formula(self):
+        left = self.implication()
+        while self.peek() == "<->":
+            self.next()
+            left = ("iff", left, self.implication())
+        return left
+
+    def implication(self):
+        left = self.disjunction()
+        if self.peek() == "->":
+            self.next()
+            return ("imp", left, self.implication())
+        return left
+
+    def disjunction(self):
+        items = [self.conjunction()]
+        while self.peek() == "|":
+            self.next()
+            items.append(self.conjunction())
+        return items[0] if len(items) == 1 else ("or", tuple(items))
+
+    def conjunction(self):
+        items = [self.unary()]
+        while self.peek() == "&":
+            self.next()
+            items.append(self.unary())
+        return items[0] if len(items) == 1 else ("and", tuple(items))
+
+    def unary(self):
+        token = self.peek()
+        if token == "~":
+            self.next()
+            return ("not", self.unary())
+        if token in ("forall", "exists"):
+            self.next()
+            names = [self.next()]
+            while self.peek() == ",":
+                self.next()
+                names.append(self.next())
+            for name in names:
+                if not re.match(r"^[A-Za-z_][A-Za-z_0-9]*$", name):
+                    raise RpcError("PARSE_ERROR", "量词后需要变量名，实际 {!r}".format(name), "")
+            self.expect(".")
+            return ("forall" if token == "forall" else "exists", tuple(names), self.formula())
+        return self.atom()
+
+    def atom(self):
+        if self.peek() == "(":
+            self.next()
+            inner = self.formula()
+            self.expect(")")
+            return inner
+        name = self.next()
+        if not re.match(r"^[A-Za-z_][A-Za-z_0-9]*$", name):
+            raise RpcError("PARSE_ERROR", "这里需要谓词名，实际 {!r}".format(name), "")
+        if name in ("true", "false"):
+            return (name,)
+        args = []
+        if self.peek() == "(":
+            self.next()
+            args.append(self.term())
+            while self.peek() == ",":
+                self.next()
+                args.append(self.term())
+            self.expect(")")
+        return ("pred", name, tuple(args))
+
+    def term(self):
+        name = self.next()
+        if not re.match(r"^[A-Za-z_][A-Za-z_0-9]*$", name):
+            raise RpcError("PARSE_ERROR", "这里需要项，实际 {!r}".format(name), "")
+        args = []
+        if self.peek() == "(":
+            self.next()
+            args.append(self.term())
+            while self.peek() == ",":
+                self.next()
+                args.append(self.term())
+            self.expect(")")
+        return ("t", name, tuple(args))
+
+
+def _fol_free_terms(node, bound, out):
+    """收集公式里出现但未被量词绑定的名称（常量或自由变量）。"""
+    tag = node[0]
+    if tag == "pred":
+        for term in node[2]:
+            _fol_term_free_names(term, bound, out)
+    elif tag == "not":
+        _fol_free_terms(node[1], bound, out)
+    elif tag in ("and", "or"):
+        for child in node[1]:
+            _fol_free_terms(child, bound, out)
+    elif tag in ("imp", "iff"):
+        _fol_free_terms(node[1], bound, out)
+        _fol_free_terms(node[2], bound, out)
+    elif tag in ("forall", "exists"):
+        _fol_free_terms(node[2], bound | set(node[1]), out)
+
+
+def _fol_term_free_names(term, bound, out):
+    if term[1] not in bound:
+        out.add(term[1])
+    for arg in term[2]:
+        _fol_term_free_names(arg, bound, out)
+
+
+def _fol_eliminate(node):
+    """消去 <-> 与 ->：只保留 ~ & | 与量词。"""
+    tag = node[0]
+    if tag in ("pred", "true", "false"):
+        return node
+    if tag == "not":
+        return ("not", _fol_eliminate(node[1]))
+    if tag in ("and", "or"):
+        return (tag, tuple(_fol_eliminate(child) for child in node[1]))
+    if tag == "imp":
+        return ("or", (("not", _fol_eliminate(node[1])), _fol_eliminate(node[2])))
+    if tag == "iff":
+        left = _fol_eliminate(node[1])
+        right = _fol_eliminate(node[2])
+        return ("and", (("or", (("not", left), right)), ("or", (("not", right), left))))
+    return (tag, node[1], _fol_eliminate(node[2]))
+
+
+def _fol_nnf(node, negated=False):
+    """否定范式：~ 只落在谓词上（德摩根 + 量词对偶）。"""
+    tag = node[0]
+    if tag in ("pred", "true", "false"):
+        if not negated:
+            return node
+        if tag == "true":
+            return ("false",)
+        if tag == "false":
+            return ("true",)
+        return ("not", node)
+    if tag == "not":
+        return _fol_nnf(node[1], not negated)
+    if tag == "and":
+        target = "or" if negated else "and"
+        return (target, tuple(_fol_nnf(child, negated) for child in node[1]))
+    if tag == "or":
+        target = "and" if negated else "or"
+        return (target, tuple(_fol_nnf(child, negated) for child in node[1]))
+    if tag in ("forall", "exists"):
+        target = "exists" if (tag == "forall") == negated else "forall"
+        return (target, node[1], _fol_nnf(node[2], negated))
+    raise RpcError("PARSE_ERROR", "内部错误：NNF 遇到未知节点 " + tag, "")
+
+
+def _fol_rename(node, mapping):
+    tag = node[0]
+    if tag == "pred":
+        return ("pred", node[1], tuple(_fol_rename_term(term, mapping) for term in node[2]))
+    if tag == "not":
+        return ("not", _fol_rename(node[1], mapping))
+    if tag in ("and", "or"):
+        return (tag, tuple(_fol_rename(child, mapping) for child in node[1]))
+    if tag in ("forall", "exists"):
+        fresh = {name: mapping.get(name, name) for name in node[1]}
+        inner = dict(mapping)
+        for index, name in enumerate(node[1]):
+            inner[name] = fresh[name] + "_" + str(index + 1) if fresh[name] == name else fresh[name]
+        return (tag, tuple(inner[name] for name in node[1]), _fol_rename(node[2], inner))
+    return node
+
+
+def _fol_rename_term(term, mapping):
+    name = mapping.get(term[1], term[1])
+    return ("t", name, tuple(_fol_rename_term(arg, mapping) for arg in term[2]))
+
+
+def _fol_mark(node, bound=None, counter=None):
+    """量词唯一化：把每个绑定变量改成 ?name_k，之后「? 开头的无参项 = 变量，其余 = 常量」。
+
+    为什么必须先做：`forall x P(x) & forall x Q(x)` 里两个 x 彼此独立，若都保留原名，
+    Skolem 化与合一会把它们当成同一个变量，得出错误证明。唯一化后同名不再可能。
+    """
+    bound = dict(bound or {})
+    counter = counter if counter is not None else [0]
+    tag = node[0]
+    if tag == "pred":
+        return ("pred", node[1], tuple(_fol_mark_term(term, bound) for term in node[2]))
+    if tag == "not":
+        return ("not", _fol_mark(node[1], bound, counter))
+    if tag in ("and", "or"):
+        return (tag, tuple(_fol_mark(child, bound, counter) for child in node[1]))
+    if tag in ("imp", "iff"):
+        return (tag, _fol_mark(node[1], bound, counter), _fol_mark(node[2], bound, counter))
+    if tag in ("forall", "exists"):
+        inner = dict(bound)
+        names = []
+        for name in node[1]:
+            counter[0] += 1
+            unique = "?" + name + "_" + str(counter[0])
+            inner[name] = unique
+            names.append(unique)
+        return (tag, tuple(names), _fol_mark(node[2], inner, counter))
+    return node
+
+
+def _fol_mark_term(term, bound):
+    if not term[2] and term[1] in bound:
+        return ("t", bound[term[1]], ())
+    return ("t", term[1], tuple(_fol_mark_term(arg, bound) for arg in term[2]))
+
+
+def _fol_skolem(node, scope, counter):
+    """Skolem 化：exists 换成 Skolem 函数（以当前 forall 变量为参数），丢掉 forall。"""
+    tag = node[0]
+    if tag in ("pred", "true", "false"):
+        return node
+    if tag == "not":
+        return ("not", _fol_skolem(node[1], scope, counter))
+    if tag in ("and", "or"):
+        return (tag, tuple(_fol_skolem(child, scope, counter) for child in node[1]))
+    if tag == "forall":
+        return _fol_skolem(node[2], scope + list(node[1]), counter)
+    if tag == "exists":
+        counter[0] += 1
+        name = "sk" + str(counter[0])
+        skolem = ("t", name, tuple(("t", variable, ()) for variable in scope))
+        return _fol_skolem(_fol_substitute(node[2], list(node[1]), [skolem]), scope, counter)
+    raise RpcError("PARSE_ERROR", "内部错误：Skolem 化遇到未知节点 " + tag, "")
+
+
+def _fol_substitute(node, names, replacements):
+    """把公式里名为 names[i] 的自由变量换成 replacements[i]（Skolem/合一共用）。"""
+    table = dict(zip(names, replacements))
+    tag = node[0]
+    if tag == "pred":
+        return ("pred", node[1], tuple(_fol_sub_term(term, table) for term in node[2]))
+    if tag == "not":
+        return ("not", _fol_substitute(node[1], names, replacements))
+    if tag in ("and", "or"):
+        return (tag, tuple(_fol_substitute(child, names, replacements) for child in node[1]))
+    if tag in ("forall", "exists"):
+        shadowed = [name for name in names if name not in node[1]]
+        kept = [replacements[names.index(name)] for name in shadowed]
+        return (tag, node[1], _fol_substitute(node[2], shadowed, kept))
+    return node
+
+
+def _fol_sub_term(term, table):
+    if not term[2] and term[1] in table:
+        return table[term[1]]
+    return ("t", term[1], tuple(_fol_sub_term(arg, table) for arg in term[2]))
+
+
+def _fol_cnf(node):
+    """把无量词 NNF 公式转成子句集：返回 [(文字, ...)]，文字是 (sign, pred)。"""
+    tag = node[0]
+    if tag == "true":
+        return []
+    if tag == "false":
+        return [()]
+    if tag == "pred":
+        return [((1, node),)]
+    if tag == "not":
+        inner = node[1]
+        if inner[0] != "pred":
+            raise RpcError("PARSE_ERROR", "内部错误：NNN 后 ~ 下应只剩谓词", "")
+        return [((-1, inner),)]
+    if tag == "or":
+        result = [()]
+        for child in node[1]:
+            child_clauses = _fol_cnf(child)
+            merged = []
+            for left in result:
+                for right in child_clauses:
+                    merged.append(left + right)
+            result = merged
+        return result
+    if tag == "and":
+        clauses = []
+        for child in node[1]:
+            clauses.extend(_fol_cnf(child))
+        return clauses
+    raise RpcError("PARSE_ERROR", "内部错误：CNF 遇到量词（应已 Skolem 化）", "")
+
+
+def _fol_clause_text(clause):
+    parts = []
+    for sign, pred in clause:
+        name = pred[1] + "(" + ", ".join(_fol_term_text(term) for term in pred[2]) + ")" if pred[2] else pred[1]
+        parts.append(name if sign > 0 else "~" + name)
+    return " | ".join(parts) if parts else "□"
+
+
+def _fol_term_text(term):
+    if not term[2]:
+        return term[1]
+    return term[1] + "(" + ", ".join(_fol_term_text(arg) for arg in term[2]) + ")"
+
+
+# ── W12-B：合一、归结反证、有限域模型检验 ──
+
+def _fol_is_var(term):
+    """变量判据：mark 后变量名一律以 ? 开头且无参。"""
+    return not term[2] and term[1].startswith("?")
+
+
+def _fol_walk(term, subst):
+    while _fol_is_var(term) and term[1] in subst:
+        nxt = subst[term[1]]
+        if nxt == term:
+            break
+        term = nxt
+    return term
+
+
+def _fol_apply(term, subst):
+    term = _fol_walk(term, subst)
+    if not term[2]:
+        return term
+    return ("t", term[1], tuple(_fol_apply(arg, subst) for arg in term[2]))
+
+
+def _fol_occurs(variable, term, subst):
+    term = _fol_walk(term, subst)
+    if _fol_is_var(term) and term[1] == variable:
+        return True
+    return any(_fol_occurs(variable, arg, subst) for arg in term[2])
+
+
+def _fol_unify(left, right, subst):
+    """最一般合一（MGU）。返回新的替换字典；不可合一返回 None。"""
+    left = _fol_walk(left, subst)
+    right = _fol_walk(right, subst)
+    if left == right:
+        return subst
+    if _fol_is_var(left):
+        if _fol_occurs(left[1], right, subst):
+            return None
+        merged = dict(subst)
+        merged[left[1]] = right
+        return merged
+    if _fol_is_var(right):
+        if _fol_occurs(right[1], left, subst):
+            return None
+        merged = dict(subst)
+        merged[right[1]] = left
+        return merged
+    if left[1] != right[1] or len(left[2]) != len(right[2]):
+        return None
+    for a, b in zip(left[2], right[2]):
+        subst = _fol_unify(a, b, subst)
+        if subst is None:
+            return None
+    return subst
+
+
+def _fol_literal_text(literal):
+    sign, pred = literal
+    body = pred[1]
+    if pred[2]:
+        body += "(" + ", ".join(_fol_term_text(term) for term in pred[2]) + ")"
+    return ("~" if sign < 0 else "") + body
+
+
+def _fol_clause_key(clause):
+    return tuple(sorted(_fol_literal_text(literal) for literal in clause))
+
+
+def _fol_freshen(clause, suffix):
+    """子句标准化分离：把变量整体换名，避免两次归结共用同一变量名。"""
+    table = {}
+
+    def convert(term):
+        if _fol_is_var(term):
+            if term[1] not in table:
+                table[term[1]] = ("t", term[1] + "@" + suffix, ())
+            return table[term[1]]
+        return ("t", term[1], tuple(convert(arg) for arg in term[2]))
+
+    return tuple((sign, ("pred", pred[1], tuple(convert(term) for term in pred[2]))) for sign, pred in clause)
+
+
+def _fol_apply_literal(literal, subst):
+    sign, pred = literal
+    return (sign, ("pred", pred[1], tuple(_fol_apply(term, subst) for term in pred[2])))
+
+
+def _fol_resolve_pair(left, right):
+    """二元归结：枚举互补文字对，合一成功后合并剩余文字。"""
+    resolvents = []
+    for i, (lsign, lpred) in enumerate(left):
+        for j, (rsign, rpred) in enumerate(right):
+            if lsign == rsign:
+                continue
+            if lpred[1] != rpred[1] or len(lpred[2]) != len(rpred[2]):
+                continue
+            subst = {}
+            ok = True
+            for a, b in zip(lpred[2], rpred[2]):
+                subst = _fol_unify(a, b, subst)
+                if subst is None:
+                    ok = False
+                    break
+            if not ok:
+                continue
+            merged = [literal for k, literal in enumerate(left) if k != i]
+            merged += [literal for k, literal in enumerate(right) if k != j]
+            resolvents.append(tuple(_fol_apply_literal(literal, subst) for literal in merged))
+    return resolvents
+
+
+def _fol_refute(clauses, max_steps=64, max_clauses=200):
+    """给定子句策略的饱和归结：返回 (是否导出空子句, 步骤, 子句数, 是否因上限截断)。"""
+    seen = set()
+    pending = []
+    for clause in clauses:
+        key = _fol_clause_key(clause)
+        if key in seen:
+            continue
+        seen.add(key)
+        pending.append(clause)
+    if any(len(clause) == 0 for clause in pending):
+        return True, [{"resolvent": "空子句（输入中已含）", "from": ["输入"]}], len(seen), False
+    steps = []
+    processed = []
+    truncated = False
+    while pending:
+        if len(seen) > max_clauses:
+            truncated = True
+            break
+        clause = pending.pop(0)
+        for existing in processed:
+            index = len(steps)
+            left = _fol_freshen(clause, "a" + str(index))
+            right = _fol_freshen(existing, "b" + str(index))
+            for resolvent in _fol_resolve_pair(left, right):
+                if len(resolvent) > 8:
+                    continue
+                key = _fol_clause_key(resolvent)
+                if key in seen:
+                    continue
+                seen.add(key)
+                steps.append({
+                    "resolvent": _fol_clause_text(resolvent) if resolvent else "空子句",
+                    "from": [_fol_clause_text(left), _fol_clause_text(right)],
+                })
+                if not resolvent:
+                    return True, steps, len(seen), False
+                pending.append(resolvent)
+            if len(seen) > max_clauses:
+                break
+        processed.append(clause)
+        if len(steps) > max_steps * 4:
+            truncated = True
+            break
+    return False, steps, len(seen), truncated
+
+
+def _w12_parse_formula(text, label):
+    if not isinstance(text, str) or not text.strip():
+        raise RpcError("ARITY_MISMATCH", label + " 需要公式字符串", "例如 forall x. P(x) -> P(x)")
+    return _FolParser(text).parse()
+
+
+def _w12_formula_list(raw, label):
+    if raw is None:
+        raise RpcError("ARITY_MISMATCH", label + " 缺失", "例如 [\"forall x. man(x) -> mortal(x)\", \"man(socrates)\"]")
+    if isinstance(raw, str):
+        return [_w12_parse_formula(raw, label)]
+    if isinstance(raw, list):
+        if not raw:
+            raise RpcError("ARITY_MISMATCH", label + " 不能为空数组", "至少给一条公式")
+        return [_w12_parse_formula(item, label + "[" + str(index) + "]") for index, item in enumerate(raw)]
+    raise RpcError("ARITY_MISMATCH", label + " 需要字符串或字符串数组", "收到 " + type(raw).__name__)
+
+
+def _w12_clauses(formula, counter=None):
+    """公式 → 子句集：量词唯一化 → 消蕴含 → NNF → Skolem → CNF。
+
+    counter 必须由同一问题的所有公式共享：前提与「结论取反」各自从 sk1 起编号时，
+    两个本不相等的存在量词实例会重名，被归结当成同一个常量合一，
+    把「结论不成立」误判成定理（真 bug，2026-11-30 由 r139 测出）。
+    """
+    marked = _fol_mark(formula)
+    simplified = _fol_eliminate(marked)
+    negated = _fol_nnf(simplified)
+    if counter is None:
+        counter = [0]
+    skolemized = _fol_skolem(negated, [], counter)
+    return _fol_cnf(skolemized)
+
+
+def _w12_resolve(args):
+    max_steps = int(args.get("maxSteps") or 64)
+    formulas = _w12_formula_list(args.get("premises"), "premises")
+    conclusion = args.get("conclusion")
+    if conclusion is not None:
+        formulas.append(("not", _w12_parse_formula(conclusion, "conclusion")))
+    skolem_counter = [0]
+    clauses = []
+    for formula in formulas:
+        clauses.extend(_w12_clauses(formula, skolem_counter))
+    ok, steps, size, truncated = _fol_refute(clauses, max_steps=max(4, min(max_steps, 256)))
+    lines = ["═══ 一阶归结反证（" + ("成立" if ok else "未导出空子句") + "）═══"]
+    lines.append("  子句集 " + str(size) + " 条；前提 " + str(len(formulas)) + " 条" + ("（含结论取反）" if conclusion is not None else ""))
+    for clause in clauses[:8]:
+        lines.append("  子句：" + _fol_clause_text(clause))
+    if len(clauses) > 8:
+        lines.append("  …其余 " + str(len(clauses) - 8) + " 条子句省略")
+    for index, step in enumerate(steps[:20]):
+        lines.append("  " + str(index + 1) + ". " + str(step["from"][0]) + "  ⊕  " + str(step["from"][1]) + "  ⇒  " + str(step["resolvent"]))
+    if len(steps) > 20:
+        lines.append("  …其余 " + str(len(steps) - 20) + " 步省略")
+    if not ok:
+        if truncated:
+            lines.append("  未能在上限内导出空子句（搜索被截断）：这既可能是反证不成立，也可能是需要更大 maxSteps；不要当成已证明。")
+        else:
+            lines.append("  子句集已饱和仍无空子句：前提 ∧ ¬结论 可满足，即结论不是前提的逻辑推论。")
+    return {
+        "valid": ok,
+        "clauseCount": size,
+        "clauseTotal": len(clauses),
+        "stepCount": len(steps),
+        "truncated": truncated,
+        "steps": steps,
+        "numeric": 1.0 if ok else 0.0,
+        "text": "\n".join(lines),
+        "engine": "python（自研合一归结）",
+    }
+
+
+def _w12_scan(node, preds, constants):
+    tag = node[0]
+    if tag == "pred":
+        preds.add((node[1], len(node[2])))
+        for term in node[2]:
+            _w12_scan_term(term, constants)
+        return
+    if tag == "not":
+        _w12_scan(node[1], preds, constants)
+        return
+    if tag in ("and", "or"):
+        for child in node[1]:
+            _w12_scan(child, preds, constants)
+        return
+    if tag in ("imp", "iff"):
+        _w12_scan(node[1], preds, constants)
+        _w12_scan(node[2], preds, constants)
+        return
+    if tag in ("forall", "exists"):
+        _w12_scan(node[2], preds, constants)
+
+
+def _w12_scan_term(term, constants):
+    if not term[2]:
+        if not term[1].startswith("?") and term[1] not in constants:
+            constants.append(term[1])
+        return
+    for arg in term[2]:
+        _w12_scan_term(arg, constants)
+
+
+def _w12_term_value(term, env):
+    if not term[2]:
+        return env.get(term[1], term[1])
+    return term[1] + "(" + ",".join(str(_w12_term_value(arg, env)) for arg in term[2]) + ")"
+
+
+def _w12_holds(formula, env, assignment, domain):
+    tag = formula[0]
+    if tag == "true":
+        return True
+    if tag == "false":
+        return False
+    if tag == "pred":
+        key = (formula[1], tuple(_w12_term_value(term, env) for term in formula[2]))
+        return bool(assignment.get(key, False))
+    if tag == "not":
+        return not _w12_holds(formula[1], env, assignment, domain)
+    if tag == "and":
+        return all(_w12_holds(child, env, assignment, domain) for child in formula[1])
+    if tag == "or":
+        return any(_w12_holds(child, env, assignment, domain) for child in formula[1])
+    if tag == "imp":
+        return (not _w12_holds(formula[1], env, assignment, domain)) or _w12_holds(formula[2], env, assignment, domain)
+    if tag == "iff":
+        return _w12_holds(formula[1], env, assignment, domain) == _w12_holds(formula[2], env, assignment, domain)
+    if tag in ("forall", "exists"):
+        names = formula[1]
+        results = []
+        for combo in itertools.product(domain, repeat=len(names)):
+            inner = dict(env)
+            inner.update(zip(names, combo))
+            results.append(_w12_holds(formula[2], inner, assignment, domain))
+        return all(results) if tag == "forall" else any(results)
+    raise RpcError("PARSE_ERROR", "内部错误：求值遇到未知节点 " + str(tag), "")
+
+
+def _w12_model_check(args):
+    formulas = _w12_formula_list(args.get("premises"), "premises")
+    conclusion = args.get("conclusion")
+    counter = [0]
+    marked = [_fol_mark(formula, None, counter) for formula in formulas]
+    target = _fol_mark(_w12_parse_formula(conclusion, "conclusion"), None, counter) if conclusion is not None else None
+    preds = set()
+    constants = []
+    for formula in marked:
+        _w12_scan(formula, preds, constants)
+    if target is not None:
+        _w12_scan(target, preds, constants)
+    domain = args.get("domain")
+    if domain is None:
+        domain = sorted(constants) or ["a", "b"]
+    if not isinstance(domain, list) or not domain:
+        raise RpcError("ARITY_MISMATCH", "domain 需要非空数组", "例如 [\"a\",\"b\",\"c\"]")
+    domain = [str(item) for item in domain]
+    if len(domain) > 5:
+        raise RpcError("RESOURCE_EXHAUSTED", "domain 最多 5 个元素（穷举是 |D|^(谓词元组数)）", "缩小 domain，或改用 resolve")
+    atoms = []
+    for name, arity in sorted(preds):
+        for combo in itertools.product(domain, repeat=arity):
+            atoms.append((name, tuple(combo)))
+    if len(atoms) > 12:
+        raise RpcError("RESOURCE_EXHAUSTED", "谓词元组共 " + str(len(atoms)) + " 个，穷举 2^" + str(len(atoms)) + " 个解释超出上限（12）", "缩小 domain 或减少谓词")
+    checked = 0
+    counterexample = None
+    vacuous = True
+    if not preds:
+        vacuous = False
+    for bits in itertools.product((True, False), repeat=len(atoms)):
+        assignment = dict(zip(atoms, bits))
+        checked += 1
+        if not all(_w12_holds(formula, {}, assignment, domain) for formula in marked):
+            continue
+        vacuous = False
+        if target is None:
+            continue
+        if _w12_holds(target, {}, assignment, domain):
+            continue
+        counterexample = {
+            "domain": domain,
+            "trueAtoms": [name + "(" + ",".join(combo) + ")" for (name, combo), value in assignment.items() if value],
+            "falseAtoms": [name + "(" + ",".join(combo) + ")" for (name, combo), value in assignment.items() if not value],
+        }
+        break
+    valid = target is not None and counterexample is None and not vacuous
+    lines = ["═══ 有限域模型检验（" + ("蕴含成立" if valid else ("找到反例" if counterexample else "前提不可满足")) + "）═══"]
+    lines.append("  域 " + str(domain) + "（" + str(len(domain)) + " 个元素）；谓词元组 " + str(len(atoms)) + " 个；检查解释 " + str(checked) + " 个")
+    if vacuous:
+        lines.append("  注意：没有任何解释能让前提全真——前提本身不可满足，蕴含是空真（vacuous），不能当作结论已被支持。")
+    if counterexample is not None:
+        lines.append("  反例：真原子 " + ("、".join(counterexample["trueAtoms"]) or "（无）"))
+        lines.append("        假原子 " + ("、".join(counterexample["falseAtoms"]) or "（无）"))
+    return {
+        "valid": valid,
+        "domain": domain,
+        "atomCount": len(atoms),
+        "interpretations": checked,
+        "vacuous": vacuous,
+        "counterexample": counterexample,
+        "numeric": 1.0 if valid else 0.0,
+        "text": "\n".join(lines),
+        "engine": "python（有限域穷举）",
+    }
+
+
+def cap_prover(args):
+    """一阶逻辑证明：resolve（合一归结反证）/ model_check（有限域穷举找反例）。"""
+    args = args or {}
+    op = str(args.get("op") or "resolve").strip().lower()
+    if op in ("resolve", "resolution", "refute", "prove"):
+        return _w12_resolve(args)
+    if op in ("model_check", "modelcheck", "check", "counterexample", "counter_example"):
+        result = _w12_model_check(args)
+        if op in ("counterexample", "counter_example"):
+            result["counterexampleOnly"] = True
+        return result
+    raise RpcError("NO_CAPABILITY", "prover 不支持的 op：" + op, "可用：resolve / model_check / counterexample")
+
 HANDLERS = {
+    "prover": cap_prover,
     "integrate": cap_integrate,
+    "queue": cap_queue,
     "transform": cap_transform,
     "differentiate": cap_differentiate,
     "simplify": cap_simplify,
@@ -7276,7 +8882,11 @@ def handle(request: dict) -> dict:
     if method == "kernel.health":
         return {"ok": True, "python": sys.version.split()[0], "contract": CONTRACT}
     if method == "kernel.capabilities":
-        return {"contract": CONTRACT, "capabilities": CAPABILITIES}
+        query = str((params or {}).get("query") or "").strip().lower()
+        if query:
+            matched, expanded = _capability_match(query)
+            return {"contract": CONTRACT, "capabilities": matched, "total": len(CAPABILITIES), "query": query, "expanded": expanded}
+        return {"contract": CONTRACT, "capabilities": CAPABILITIES, "total": len(CAPABILITIES)}
     if method == "kernel.shutdown":
         return {"ok": True, "shutdown": True}
     if method == "kernel.call":
@@ -7299,6 +8909,48 @@ def _json_safe(value):
     if isinstance(value, (list, tuple)):
         return [_json_safe(item) for item in value]
     return value
+
+
+# ── 能力查询的中文别名：内核 desc 只有英文，中文关键词靠这张表展开 ──
+CAPABILITY_QUERY_ALIASES = {
+    "排队": ["queue"], "队列": ["queue"],
+    "逻辑": ["logic", "prover", "sat", "fol"], "证明": ["proof", "prover"],
+    "微积分": ["integrate", "differentiate", "limit", "series"],
+    "求导": ["differentiate"], "积分": ["integrate"], "极限": ["limit"], "级数": ["series"],
+    "线性代数": ["linalg", "matrix"], "矩阵": ["linalg", "matrix"],
+    "统计": ["stats", "dist", "regression"], "概率": ["markov", "mcmc", "probability"],
+    "优化": ["optimize", "qp"], "最优控制": ["optimal_control", "lqr"],
+    "微分方程": ["dsolve", "ode_num"], "偏微分": ["fem"],
+    "图论": ["graph_alg"], "数论": ["number_theory"], "组合": ["combinatorics"],
+    "几何": ["geometry", "diffgeom"], "插值": ["numethods"], "逼近": ["numethods", "nonparam"],
+    "时间序列": ["timeseries"], "滤波": ["kalman"], "金融": ["finance"], "密码": ["crypto"],
+    "博弈": ["game"], "信息论": ["info"], "信号": ["signalproc", "wavelet", "fft"],
+    "实验设计": ["doe"], "敏感性": ["sensitivity", "sobol"], "灵敏度": ["sensitivity", "sobol"],
+    "生存": ["survival", "cox"], "精算": ["actuarial"], "克里金": ["kriging"],
+    "机器学习": ["ml"], "因果": ["causal"], "系统辨识": ["sysid"],
+    "代数": ["algebra", "groebner"], "群论": ["grouprep"], "拓扑": ["homology", "category"],
+    "复分析": ["complex"], "变换": ["transform", "fft"], "数值": ["numethods", "fem"],
+    "有限元": ["fem"], "运筹": ["optimize", "queue"], "随机": ["markov", "mcmc"],
+}
+
+
+def _capability_match(query):
+    """按能力名/说明/领域做子串匹配；中文关键词先经别名表展开成英文能力名。"""
+    keys = [query]
+    for zh, english in CAPABILITY_QUERY_ALIASES.items():
+        if zh in query or query in zh:
+            keys.extend(english)
+    matched = {}
+    expanded = []
+    for name, info in CAPABILITIES.items():
+        haystack = (name + " " + str(info.get("desc") or "") + " " + str(info.get("domain") or "")).lower()
+        for key in keys:
+            if key and key in haystack:
+                matched[name] = info
+                if key != query:
+                    expanded.append(key)
+                break
+    return matched, sorted(set(expanded))
 
 
 def main() -> None:

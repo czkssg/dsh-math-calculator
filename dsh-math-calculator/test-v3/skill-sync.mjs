@@ -65,6 +65,22 @@ const skillPath = join(skillsDir, 'world-deduction', 'SKILL.md')
  */
 const skillRaw = existsSync(skillPath) ? readFileSync(skillPath, 'utf8') : ''
 const skill = skillRaw.replace(/\r\n/g, '\n')
+
+/**
+ * ★ 技能可以拆成多个文件：SKILL.md 只留入口与流程，能力细表放 reference/。
+ *
+ * 内容断言（能力名、helpTopic）必须扫**整个技能目录**，否则把能力表搬进
+ * reference/ 之后，SKILL.md 里不再出现那些名字，断言会成片误报。
+ * 格式与长度断言仍只看 SKILL.md —— 它是入口，不该长成第二份 help。
+ */
+const skillDir = dirname(skillPath)
+const referenceDir = join(skillDir, 'reference')
+const referenceTexts = existsSync(referenceDir)
+  ? readdirSync(referenceDir)
+      .filter((f) => f.endsWith('.md'))
+      .map((f) => readFileSync(join(referenceDir, f), 'utf8').replace(/\r\n/g, '\n'))
+  : []
+const skillCorpus = [skill, ...referenceTexts].join('\n\n')
 const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'))
 const operations = mathExecuteTool.parameters.properties.operation.enum
 
@@ -155,7 +171,7 @@ console.log('-- 3. ★ 新增 operation 必须进 skill（同步的核心）--')
    * 判据不是「详细解释」—— help 负责细节。skill 只要**提到这个名字**，
    * 让 AI 知道「有这么个东西」就够。没提到 = AI 永远不会想到用它。
    */
-  const missing = operations.filter((op) => op !== 'auto' && op !== 'help' && !skill.includes(op))
+  const missing = operations.filter((op) => op !== 'auto' && op !== 'help' && !skillCorpus.includes(op))
   assert('★ 所有 operation 都在 skill 里被提到', missing.length === 0, missing.join(','))
 
   /**
@@ -167,8 +183,8 @@ console.log('-- 3. ★ 新增 operation 必须进 skill（同步的核心）--')
   const known = new Set(operations)
   /** 从 skill 的代码块与反引号里抽疑似 operation 名。 */
   const candidates = new Set()
-  for (const m of skill.matchAll(/`([a-z_][a-z0-9_]*)`/g)) candidates.add(m[1])
-  for (const m of skill.matchAll(/\{operation:"([a-z_][a-z0-9_]*)"\}/g)) candidates.add(m[1])
+  for (const m of skillCorpus.matchAll(/`([a-z_][a-z0-9_]*)`/g)) candidates.add(m[1])
+  for (const m of skillCorpus.matchAll(/\{operation:"([a-z_][a-z0-9_]*)"\}/g)) candidates.add(m[1])
   /**
    * 只校验「像是 operation」的那些，且排除工具名本身。
    *
@@ -186,7 +202,8 @@ console.log('-- 3. ★ 新增 operation 必须进 skill（同步的核心）--')
     'special', 'combinatorics', 'markov', 'fractal', 'nonparam', 'sysid',
     'tensor', 'omp', 'integral_eq', 'fuzzy', 'control', 'order',
     'optimal_control',
-  'decomp',,
+    'queue',
+    'decomp', 'graph_alg', 'prover',
     'survival', 'kriging', 'kalman', 'sensitivity', 'doe', 'mcmc',
     'logic', 'lqr', 'causal', 'ml', 'fem', 'actuarial',
     'crypto', 'finance', 'game', 'dynamics', 'info', 'signalproc',
@@ -195,7 +212,16 @@ console.log('-- 3. ★ 新增 operation 必须进 skill（同步的核心）--')
     'health', 'capabilities', 'algebra', 'specfun', 'timeseries',
   'transform', 'numethods', 'geometry',
   ])
-  const NOT_OPEARTIONS = new Set(['math_execute', ...KERNEL_CAPABILITIES])
+  /**
+   * 错误码的形状也像 operation（`unknown_subcommand`、`missing_params`、
+   * `resource_exhausted`…），但它们是 `error.type` 的取值，不是 operation ——
+   * 同上必须显式排除，否则文档里只要提到一个错误码测试就红。
+   */
+  const ERROR_CODES = new Set([
+    'unknown_subcommand', 'missing_params', 'invalid_argument', 'no_solution',
+    'syntax_error', 'internal_error', 'resource_exhausted', 'timeout', 'unavailable',
+  ])
+  const NOT_OPEARTIONS = new Set(['math_execute', ...KERNEL_CAPABILITIES, ...ERROR_CODES])
   const suspicious = [...candidates].filter(
     (word) => !known.has(word) && !NOT_OPEARTIONS.has(word) && /^[a-z]+(_[a-z]+)+$/.test(word),
   )
@@ -208,7 +234,7 @@ console.log('-- 4. ★ skill 里引用的 helpTopic 必须真实存在 --')
 {
   const topicKeys = new Set(HELP_TOPICS.map((t) => t.key))
   const referenced = new Set()
-  for (const m of skill.matchAll(/helpTopic:"([a-zA-Z0-9_-]+)"/g)) referenced.add(m[1])
+  for (const m of skillCorpus.matchAll(/helpTopic:"([a-zA-Z0-9_-]+)"/g)) referenced.add(m[1])
   const bogus = [...referenced].filter((key) => !topicKeys.has(key))
   assert('★ 引用的 helpTopic 都真实存在', bogus.length === 0, bogus.join(','))
   assert('至少引用了几个 helpTopic', referenced.size >= 2, String(referenced.size))

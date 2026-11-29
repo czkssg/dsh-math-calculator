@@ -294,9 +294,19 @@ export async function kernelCall(capability: string, args: Record<string, unknow
   return result as KernelResult
 }
 
-/** 内核能力清单。 */
-export async function kernelCapabilities(): Promise<Record<string, unknown>> {
-  return (await rpc('kernel.capabilities', {})) as Record<string, unknown>
+/**
+ * 内核能力清单。
+ *
+ * 参数按能力名 / 说明 / 领域做子串过滤（不区分大小写），只返回匹配项；
+ * 让调用方按需查询，而不是一次拉回全部能力表（省 token，也不会拿到过期参数）。
+ *
+ * @param query 关键词；省略或空串取全部
+ * @returns 内核能力清单（含 contract / capabilities / total）
+ */
+export async function kernelCapabilities(query?: string): Promise<Record<string, unknown>> {
+  const trimmed = (query ?? '').trim()
+  const params: Record<string, unknown> = trimmed === '' ? {} : { query: trimmed }
+  return (await rpc('kernel.capabilities', params)) as Record<string, unknown>
 }
 
 /** 健康检查。 */

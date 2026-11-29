@@ -79,7 +79,7 @@ try {
   console.log('-- ML / 有限元 / 精算 --')
   {
     const lin = await k('ml', { op: 'linreg', design: [[1], [2], [3], [4]], labels: [3, 5, 7, 9] })
-    assert('线性回归 y=1+2x', lin.ok === true && near(lin.value && lin.value.coefficients && lin.value.coefficients[1], 2, 1e-6), JSON.stringify(lin.value && lin.value.coefficients))
+    assert('线性回归 y=1+2x', lin.ok === true && near(lin.value && lin.value.coefficients && lin.value.coefficients[0], 2, 1e-6) && near(lin.value && lin.value.intercept, 1, 1e-6), JSON.stringify(lin.value && { coefficients: lin.value.coefficients, intercept: lin.value.intercept }))
     const kmc = await k('ml', { op: 'kmeans', design: [[0], [1], [10], [11]], k: 2 })
     assert('KMeans 惯性 = 1', kmc.ok === true && near(kmc.value && kmc.value.numeric, 1, 1e-9), String(kmc.value && kmc.value.numeric))
     const fem = await k('fem', { nodes: 11, source: 1 })

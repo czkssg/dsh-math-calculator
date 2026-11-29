@@ -48,19 +48,56 @@ for (let i = 1; i < capSegs.length; i += 2) {
   caps.set(capSegs[i], pm[1].split(',').map((s) => s.trim().replace(/"/g, '')).filter(Boolean))
 }
 
-// 2) 实现真正读的键：need(args, "x") / args.get("x") / args["x"]
-const implReads = new Map()
-const segs = pySrc.split(/^def cap_([a-z_0-9]+)\(/m)
-for (let i = 1; i < segs.length; i += 2) {
-  const name = segs[i]
-  const rest = segs[i + 1] || ''
+// 2) 实现真正读的键：need(args, "x") / args.get("x") / args["x"]（引号单双都认）
+//
+// 能力常把解析委托给私有 helper（_w8_names(args)、_doe_full(args)、_sensitivity_sobol(args)…），
+// 只扫 cap_ 函数体会把这些参数误判成「声明了却不读」。所以对「显式传 args 的调用」做有限层展开，
+// 让检查认的是「这个能力实际消费了哪些键」，而不是「这些键写在第几行」。
+const fnBodies = new Map()
+const fnSegs = pySrc.split(/^def ([a-z_0-9]+)\(/m)
+for (let i = 1; i < fnSegs.length; i += 2) {
+  const rest = fnSegs[i + 1] || ''
   const cut = rest.search(/^def /m)
-  const body = cut === -1 ? rest : rest.slice(0, cut)
+  fnBodies.set(fnSegs[i], cut === -1 ? rest : rest.slice(0, cut))
+}
+const READ_PATTERNS = [
+  /need\(args,\s*['"]([^'"]+)['"]/g,
+  /args\.get\(\s*['"]([^'"]+)['"]/g,
+  /args\[\s*['"]([^'"]+)['"]\s*\]/g,
+]
+function readsIn(body) {
   const got = new Set()
-  for (const mm of body.matchAll(/need\(args,\s*"([^"]+)"/g)) got.add(mm[1])
-  for (const mm of body.matchAll(/args\.get\(\s*"([^"]+)"/g)) got.add(mm[1])
-  for (const mm of body.matchAll(/args\[\s*"([^"]+)"\s*\]/g)) got.add(mm[1])
-  implReads.set(name, got)
+  for (const re of READ_PATTERNS) for (const mm of body.matchAll(re)) got.add(mm[1])
+  return got
+}
+const implReads = new Map()
+for (const [fnName, fnBody] of fnBodies) {
+  if (!fnName.startsWith('cap_')) continue
+  const got = new Set()
+  const seen = new Set([fnName])
+  let level = [fnBody]
+  for (let depth = 0; depth < 4 && level.length; depth += 1) {
+    const next = []
+    for (const body of level) {
+      for (const key of readsIn(body)) got.add(key)
+      for (const mm of body.matchAll(/([a-z_0-9]+)\(\s*args\b/g)) {
+        if (seen.has(mm[1])) continue
+        seen.add(mm[1])
+        const helperBody = fnBodies.get(mm[1])
+        if (helperBody) next.push(helperBody)
+      }
+      // 字典分派：cap_kalman/cap_ml 把处理器放进 handlers/dispatch 表，
+      // helper 名以裸标识符出现（'linear': _kalman_linear），没有 name(args 的字面调用。
+      for (const mm of body.matchAll(/\b([_a-z][a-z_0-9]*)\b/g)) {
+        const bare = mm[1]
+        if (seen.has(bare) || bare.startsWith('cap_') || !fnBodies.has(bare)) continue
+        seen.add(bare)
+        next.push(fnBodies.get(bare))
+      }
+    }
+    level = next
+  }
+  implReads.set(fnName.slice(4), got)
 }
 
 // 3) 白名单与参数 schema
