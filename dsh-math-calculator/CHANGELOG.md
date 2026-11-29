@@ -4,6 +4,13 @@
 
 ## [未发布]
 
+### W4：图论补全（graph_alg 扩 8 项子能力）
+
+- `graph_alg` 新增 8 个 op：shortest（Dijkstra 最短路 + 路径回溯）、components（弱连通分量）、mst（最小生成树，不连通时给生成森林）、coloring（DSatur 贪心着色）、centrality（度/接近/中介，Brandes 未加权无向）、toposort（Kahn；自环报 DOMAIN_ERROR、有环报 NO_SOLUTION）、articulation（Tarjan 割点与桥）、isomorphic（度序列剪枝 + 回溯，≤10 阶）。
+- 覆盖 56 领域 #11 图论八项缺口；graph_alg 分支数增至 10 个（matching / flow / shortest / components / mst / coloring / centrality / toposort / articulation / isomorphic）。
+- 实测锚点：五点链 0→4 权重和 5；两簇加孤立点 3 个分量 [3,2,1]；三角形 MST 总权重 3（取 1 + 2）；K3 色数 3、C4 色数 2；星形图中心度 3 / 中介 3 / 接近 1；路径 0-1-2 割点 [1]、桥 2 条；P3 与重标号同构、与 K3 不同构。
+- 子能力清单进度：✓ 168 → 176，◐ 37 → 36，✗ 206 → 199；进入批次 212 → 204。
+- 守护：test-v3/r130-kernel-w4.mjs（31 项）。
 ### W3：数值分析基础（numethods，11 项子能力）
 
 - 新增内核能力 `numethods`（scipy）：qr / lu / cholesky / cond / sparse / interp / spline / integrate / diff / convorder / iterative / richardson。

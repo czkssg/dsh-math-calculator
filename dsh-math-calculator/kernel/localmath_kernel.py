@@ -2650,7 +2650,8 @@ def cap_grouprep(args):
 def cap_graph_alg(args):
     import numpy as np
     from scipy.sparse import csr_matrix
-    from scipy.sparse.csgraph import maximum_bipartite_matching, maximum_flow
+    from scipy.sparse.csgraph import (maximum_bipartite_matching, maximum_flow, dijkstra,
+                                    connected_components, minimum_spanning_tree)
 
     op = (args.get("op") or "matching").lower()
     matrix = np.array(need_matrix(need(args, "matrix")), dtype=float)
@@ -2680,7 +2681,237 @@ def cap_graph_alg(args):
         return {"value": "最大流：{} → {} 流量 {:.0f}".format(source_node, sink_node, float(flow_value)),
                 "numeric": float(flow_value), "precision": "exact", "engine": "scipy",
                 "flow": edges}
-    raise RpcError("NO_CAPABILITY", "未知 graph_alg op：" + op, "可用：matching/flow")
+    if op == "shortest":
+        src = int(args.get("sourceNode") if args.get("sourceNode") is not None else 0)
+        dst = int(args.get("sinkNode") if args.get("sinkNode") is not None else matrix.shape[0] - 1)
+        n = matrix.shape[0]
+        if matrix.shape[1] != n:
+            raise RpcError("ARITY_MISMATCH", "shortest 的 matrix 必须是方阵", "")
+        if not (0 <= src < n and 0 <= dst < n):
+            raise RpcError("DOMAIN_ERROR", "节点编号越界", "范围 0.." + str(n - 1))
+        graph = csr_matrix(np.where(matrix != 0, matrix, 0.0))
+        dist, pred = dijkstra(graph, indices=src, return_predecessors=True,
+                             directed=bool(args.get("directed")))
+        if not np.isfinite(dist[dst]):
+            raise RpcError("NO_SOLUTION", "{} 到 {} 不可达".format(src, dst), "检查边或换 directed")
+        path = [dst]
+        cursor = int(pred[dst])
+        while cursor != -9999 and cursor != src:
+            path.append(cursor)
+            cursor = int(pred[cursor])
+        path.append(src)
+        path.reverse()
+        return {"value": "最短路 {}→{} 权重 {:.6g}，路径 {}".format(src, dst, float(dist[dst]), "→".join(map(str, path))),
+                "numeric": float(dist[dst]), "precision": "numeric", "engine": "scipy",
+                "distance": float(dist[dst]), "path": path,
+                "distances": [float(v) if np.isfinite(v) else None for v in dist]}
+
+    if op == "components":
+        graph = csr_matrix((matrix != 0).astype(np.int8))
+        count, labels = connected_components(graph, directed=bool(args.get("directed")))
+        groups = [[int(i) for i in range(matrix.shape[0]) if labels[i] == k] for k in range(count)]
+        return {"value": "连通分量 {} 个，规模 {}".format(count, [len(g) for g in groups]),
+                "numeric": float(count), "precision": "exact", "engine": "scipy",
+                "count": int(count), "components": groups, "labels": [int(v) for v in labels]}
+
+    if op == "mst":
+        n = matrix.shape[0]
+        if matrix.shape[1] != n:
+            raise RpcError("ARITY_MISMATCH", "mst 的 matrix 必须是方阵", "")
+        graph = csr_matrix(np.where(matrix != 0, matrix, 0.0))
+        tree = minimum_spanning_tree(graph)
+        coo = tree.tocoo()
+        edges = [[int(i), int(j), float(w)] for i, j, w in zip(coo.row, coo.col, coo.data)]
+        total = float(tree.sum())
+        reachable, _ = connected_components(csr_matrix((matrix != 0).astype(np.int8)), directed=False)
+        label = "生成树" if reachable == 1 else "生成森林（原图不连通，{} 个分量）".format(reachable)
+        return {"value": "最小{}：{} 条边，总权重 {:.6g}".format(label, len(edges), total),
+                "numeric": total, "precision": "numeric", "engine": "scipy",
+                "edges": edges, "totalWeight": total, "connected": bool(reachable == 1)}
+
+    if op == "coloring":
+        n = matrix.shape[0]
+        adjacent = [set(int(j) for j in range(n) if matrix[i, j] != 0 and i != j) for i in range(n)]
+        colors = [-1] * n
+        limit = int(args.get("colorCount") or n)
+        for _ in range(n):
+            pending = [v for v in range(n) if colors[v] < 0]
+            if not pending:
+                break
+            # DSatur：已着色邻居的颜色种类最多者优先，并列取度大者
+            vertex = max(pending, key=lambda v: (len({colors[u] for u in adjacent[v] if colors[u] >= 0}),
+                                                 len(adjacent[v])))
+            used = {colors[u] for u in adjacent[vertex] if colors[u] >= 0}
+            pick = next((c for c in range(limit) if c not in used), None)
+            if pick is None:
+                raise RpcError("DOMAIN_ERROR", "colorCount 太小，{} 种颜色不够".format(limit),
+                               "不传 colorCount 让它自动求上界")
+            colors[vertex] = pick
+        used_count = max(colors) + 1 if colors else 0
+        ok = all(colors[i] != colors[j] for i in range(n) for j in adjacent[i])
+        return {"value": "贪心（DSatur）着色：{} 种颜色，合法 {}".format(used_count, "是" if ok else "否"),
+                "numeric": float(used_count), "precision": "exact", "engine": "numpy",
+                "colors": colors, "colorCount": used_count, "valid": bool(ok)}
+
+    if op == "centrality":
+        n = matrix.shape[0]
+        weights = (matrix != 0).astype(float)
+        degree = weights.sum(axis=1)
+        graph = csr_matrix(weights)
+        closeness = []
+        for v in range(n):
+            d = dijkstra(graph, indices=v, directed=False)
+            total = float(np.sum(d[np.isfinite(d)]))
+            reachable = int(np.sum(np.isfinite(d))) - 1
+            closeness.append((reachable / total) if total > 0 and reachable > 0 else 0.0)
+        betweenness = np.zeros(n)
+        for origin in range(n):  # Brandes（未加权、无向）
+            order, preds, sigma = [], [[] for _ in range(n)], np.zeros(n)
+            sigma[origin] = 1.0
+            dist = np.full(n, -1)
+            dist[origin] = 0
+            queue = [origin]
+            head = 0
+            while head < len(queue):
+                v = queue[head]
+                head += 1
+                order.append(v)
+                for w in np.nonzero(weights[v])[0]:
+                    w = int(w)
+                    if dist[w] < 0:
+                        dist[w] = dist[v] + 1
+                        queue.append(w)
+                    if dist[w] == dist[v] + 1:
+                        sigma[w] += sigma[v]
+                        preds[w].append(v)
+            delta = np.zeros(n)
+            for w in reversed(order):
+                for v in preds[w]:
+                    delta[v] += (sigma[v] / sigma[w]) * (1.0 + delta[w])
+                if w != origin:
+                    betweenness[w] += delta[w]
+        betweenness = betweenness / 2.0
+        top_deg = int(np.argmax(degree))
+        top_bet = int(np.argmax(betweenness))
+        top_clo = int(np.argmax(closeness))
+        return {"value": "中心性：度最大 {}（{}），中介最大 {}（{:.4g}），接近最大 {}（{:.4g}）".format(
+                    top_deg, int(degree[top_deg]), top_bet, float(betweenness[top_bet]),
+                    top_clo, float(closeness[top_clo])),
+                "numeric": float(betweenness[top_bet]), "precision": "numeric", "engine": "numpy",
+                "degree": [float(v) for v in degree],
+                "betweenness": [float(v) for v in betweenness],
+                "closeness": [float(v) for v in closeness]}
+
+    if op == "toposort":
+        n = matrix.shape[0]
+        if matrix.shape[1] != n:
+            raise RpcError("ARITY_MISMATCH", "toposort 的 matrix 必须是方阵", "")
+        indegree = [int(np.sum(matrix[:, j] != 0)) for j in range(n)]
+        for i in range(n):
+            if matrix[i, i] != 0:
+                raise RpcError("DOMAIN_ERROR", "自环存在，无法拓扑排序", "")
+        queue = [v for v in range(n) if indegree[v] == 0]
+        order = []
+        while queue:
+            v = queue.pop(0)
+            order.append(v)
+            for w in np.nonzero(matrix[v])[0]:
+                w = int(w)
+                indegree[w] -= 1
+                if indegree[w] == 0:
+                    queue.append(w)
+        if len(order) != n:
+            raise RpcError("NO_SOLUTION", "图中有环，无法拓扑排序", "先用 components 或删环")
+        return {"value": "拓扑序：{}".format("→".join(map(str, order))),
+                "numeric": None, "precision": "exact", "engine": "numpy", "order": order}
+
+    if op == "articulation":
+        import sys
+
+        n = matrix.shape[0]
+        adjacent = [set(int(j) for j in range(n) if matrix[i, j] != 0 and i != j) for i in range(n)]
+        sys.setrecursionlimit(max(10000, 4 * n + 100))
+        disc = [-1] * n
+        low = [0] * n
+        parents = [-1] * n
+        points, bridges = set(), []
+        clock = [0]
+
+        def _dfs(u):
+            disc[u] = low[u] = clock[0]
+            clock[0] += 1
+            children = 0
+            for v in sorted(adjacent[u]):
+                if disc[v] < 0:
+                    children += 1
+                    parents[v] = u
+                    _dfs(v)
+                    low[u] = min(low[u], low[v])
+                    if parents[u] == -1 and children > 1:
+                        points.add(u)
+                    if parents[u] != -1 and low[v] >= disc[u]:
+                        points.add(u)
+                    if low[v] > disc[u]:
+                        bridges.append(sorted([u, v]))
+                elif v != parents[u]:
+                    low[u] = min(low[u], disc[v])
+
+        for v in range(n):
+            if disc[v] < 0:
+                _dfs(v)
+        return {"value": "割点 {} 个 {}，桥 {} 条".format(len(points), sorted(points), len(bridges)),
+                "numeric": float(len(points)), "precision": "exact", "engine": "numpy",
+                "articulationPoints": sorted(points), "bridges": bridges}
+
+    if op == "isomorphic":
+        n = matrix.shape[0]
+        other = args.get("matrixB")
+        if other is None:
+            raise RpcError("ARITY_MISMATCH", "isomorphic 需要 matrixB（第二个图的邻接矩阵）", "")
+        b = np.array(need_matrix(other), dtype=float)
+        if b.shape != matrix.shape:
+            raise RpcError("DOMAIN_ERROR", "两图阶数不同，必然不同构", "{}×{} vs {}×{}".format(
+                               matrix.shape[0], matrix.shape[1], b.shape[0], b.shape[1]))
+        if n > 10:
+            raise RpcError("DOMAIN_ERROR", "同构回溯只支持 ≤10 阶（当前 {}）".format(n), "先按度序列/不变量筛")
+        ga = [[int(j) for j in range(n) if matrix[i, j] != 0 and i != j] for i in range(n)]
+        gb = [[int(j) for j in range(n) if b[i, j] != 0 and i != j] for i in range(n)]
+        if sorted(len(x) for x in ga) != sorted(len(x) for x in gb):
+            return {"value": "不同构（度序列不同）", "numeric": 0.0, "precision": "exact",
+                    "engine": "numpy", "isomorphic": False, "mapping": None}
+        mapping = [-1] * n
+        used = [False] * n
+        found = [None]
+
+        def _match(i):
+            if i == n:
+                found[0] = list(mapping)
+                return True
+            for j in range(n):
+                if used[j] or len(ga[i]) != len(gb[j]):
+                    continue
+                keep = True
+                for k in range(i):
+                    if (k in ga[i]) != (mapping[k] in gb[j]):
+                        keep = False
+                        break
+                if not keep:
+                    continue
+                mapping[i] = j
+                used[j] = True
+                if _match(i + 1):
+                    return True
+                mapping[i] = -1
+                used[j] = False
+            return False
+
+        ok = _match(0)
+        return {"value": "同构：{}，映射 {}".format("是" if ok else "否", found[0] if ok else "无"),
+                "numeric": 1.0 if ok else 0.0, "precision": "exact", "engine": "numpy",
+                "isomorphic": bool(ok), "mapping": found[0]}
+
+    raise RpcError("NO_CAPABILITY", "未知 graph_alg op：" + op,
+                   "可用：matching/flow/shortest/components/mst/coloring/centrality/toposort/articulation/isomorphic")
 
 
 def cap_qp(args):

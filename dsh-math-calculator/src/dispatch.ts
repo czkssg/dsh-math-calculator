@@ -824,6 +824,7 @@ export function dispatchNew(operation: string, rawArgs: Record<string, unknown>)
         'sourceNode', 'sinkNode', 'hessian', 'linear', 'ineq', 'ineqB', 'lower',
         'dimension', 'scramble', 'level', 'covariates', 'gridN',
         'matA', 'vecB', 'nodesX', 'nodesY', 'evalAt', 'method', 'nIter', 'hSeq', 'errSeq', 'valSeq', 'orderP', 'tol', 'maxIter',
+        'matrixB', 'colorCount', 'directed',
 ])
       const aliases: Record<string, string> = { expression: 'expr', variable: 'var', degree: 'order' }
       const rawArgs = args as Record<string, unknown>
