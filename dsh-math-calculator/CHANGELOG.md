@@ -4,6 +4,14 @@
 
 ## [未发布]
 
+### W3：数值分析基础（numethods，11 项子能力）
+
+- 新增内核能力 `numethods`（scipy）：qr / lu / cholesky / cond / sparse / interp / spline / integrate / diff / convorder / iterative / richardson。
+- 覆盖 56 领域 #6 线性代数 4 项（QR、LU/Cholesky、条件数、稀疏）与 #7 数值分析 7 项（Lagrange/Newton 插值、三次样条/PCHIP、数值积分、数值微分、误差与收敛阶、迭代法、Richardson 外推）。
+- 实测锚点：QR 正交性 4.4e-16、∫₀¹x² = 1/3（Romberg/Simpson/Gauss 三法一致）、sin′(0) 误差 < 1e-16、误差 ∝ h² → p = 2、三点插值 0.25、自然样条 0.3125、Jacobi 解 [1/11, 7/11]。
+- 两个 scipy 1.17 的坑：`fixed_quad` 返回失真值（∫₀¹x² 给 0.0022）→ 改用 `leggauss` 自写 Gauss-Legendre；`lambdify` 结果先转 float 会丢虚部，复步法求导恒为 0 → 保留复数再取 imag。
+- 守护：test-v3/r129-kernel-w3.mjs（33 项）。
+
 ### W1–W2：代数核心与数论/特殊函数（21 项子能力已落地）
 
 **做了什么**

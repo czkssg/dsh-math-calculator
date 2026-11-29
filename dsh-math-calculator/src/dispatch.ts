@@ -227,7 +227,7 @@ const FALLBACK_CAPABILITIES = new Set([
   'lie', 'diffgeom', 'complex', 'econometrics', 'proof',
   'groebner', 'category', 'homology', 'operator', 'proofcheck', 'grouprep',
   'numberfield',
-  'graph_alg', 'qp', 'sobol', 'wavelet', 'cox', 'fem2d', 'algebra', 'specfun',
+  'graph_alg', 'qp', 'sobol', 'wavelet', 'cox', 'fem2d', 'algebra', 'specfun', 'numethods',
 ])
 
 /**
@@ -812,7 +812,7 @@ export function dispatchNew(operation: string, rawArgs: Record<string, unknown>)
         'observations', 'x0', 'p0', 'q', 'r', 'h', 'step_size', 'burn', 'queryPoint', 'model',
         'sill', 'range', 'nugget', 'times', 'events', 'times2', 'events2', 'point',
         'factors', 'fraction', 'levels', 'steps', 'iterations', 'bandwidth', 'logpdf', 'clauses', 'varCount', 'treated',
-        'polyA', 'polyB', 'moduli', 'residues', 'point', 'modulus', 'phi',
+        'polyA', 'polyB', 'moduli', 'residues', 'modulus', 'phi',
         'control', 'post', 'instrument', 'source', 'left', 'right', 'qx', 'rate', 'age',
         'p', 'm', 'e', 'point1', 'point2', 'spot', 'strike', 'time', 'volatility',
         'cashflows', 'payoff', 'payoff2', 'map', 'parameter', 'joint', 'error_rate',
@@ -823,7 +823,8 @@ export function dispatchNew(operation: string, rawArgs: Record<string, unknown>)
         'poly', 'primeP',
         'sourceNode', 'sinkNode', 'hessian', 'linear', 'ineq', 'ineqB', 'lower',
         'dimension', 'scramble', 'level', 'covariates', 'gridN',
-      ])
+        'matA', 'vecB', 'nodesX', 'nodesY', 'evalAt', 'method', 'nIter', 'hSeq', 'errSeq', 'valSeq', 'orderP', 'tol', 'maxIter',
+])
       const aliases: Record<string, string> = { expression: 'expr', variable: 'var', degree: 'order' }
       const rawArgs = args as Record<string, unknown>
       const callArgs: Record<string, unknown> = {}

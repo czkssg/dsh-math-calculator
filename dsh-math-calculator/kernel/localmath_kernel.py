@@ -212,8 +212,11 @@ CAPABILITIES = {
                 "params": ["op", "expr?", "var?", "polyA?", "polyB?"],
                 "desc": "多项式代数：factor/gcd/lcm/apart/resultant/discriminant/ratroots/ineq/poly_add/poly_mul/poly_div/poly_mod/param_solve"},
     "specfun": {"domain": "special_functions", "engine": "sympy",
-                "params": ["op", "expr?", "polyA?", "polyB?", "at?", "m?", "k?"],
-                "desc": "特殊函数：zeta/hyper(超几何)/elliptic_k/elliptic_f/lambertw"},
+                  "params": ["op", "expr?", "polyA?", "polyB?", "point?", "modulus?", "phi?"],
+                  "desc": "特殊函数：zeta/hyper(超几何)/elliptic_k/elliptic_f/lambertw"},
+    "numethods": {"domain": "numerical_analysis", "engine": "scipy",
+                  "params": ["op", "matA?", "vecB?", "nodesX?", "nodesY?", "evalAt?", "method?", "nIter?", "hSeq?", "errSeq?", "valSeq?", "orderP?", "tol?", "maxIter?", "expr?", "var?", "from?", "to?"],
+                  "desc": "数值分析：qr/lu/cholesky/cond/sparse/interp/spline/integrate/diff/convorder/iterative/richardson"},
 }
 
 
@@ -3129,6 +3132,326 @@ def cap_specfun(args):
     raise RpcError("METHOD_NOT_FOUND", "specfun 不支持 op=" + op,
                    "可用 zeta/hyper/elliptic/elliptic_k/elliptic_f/lambertw")
 
+def _romberg_table(f, lo, hi, levels):
+    """Romberg 表（自写，scipy 的 romberg 已在新版本移除）。"""
+    h = hi - lo
+    table = [[0.5 * h * (f(lo) + f(hi))]]
+    for i in range(1, levels):
+        h *= 0.5
+        total = 0.0
+        for k in range(1, 2 ** (i - 1) + 1):
+            total += f(lo + (2 * k - 1) * h)
+        row = [0.5 * table[i - 1][0] + h * total]
+        for j in range(1, i + 1):
+            row.append(row[j - 1] + (row[j - 1] - table[i - 1][j - 1]) / (4 ** j - 1))
+        table.append(row)
+    return table
+
+
+def cap_numethods(args):
+    """数值分析基础：矩阵分解 / 条件数 / 稀疏 / 插值 / 数值积分微分 / 收敛阶 / 迭代法 / 外推。"""
+    import numpy as np
+    try:
+        import scipy.linalg as sla
+        import scipy.integrate as sint
+        import scipy.interpolate as sinterp
+        import scipy.sparse as sps
+    except ImportError as exc:  # pragma: no cover - 环境缺库
+        raise RpcError("ENGINE_UNAVAILABLE", "scipy 不可用：" + str(exc), "pip install scipy")
+
+    op = (args.get("op") or "").strip().lower()
+    if not op:
+        raise RpcError("ARITY_MISMATCH", "缺少参数 op", "如 {op:'qr'}")
+
+    def matrix(key="matA"):
+        raw = args.get(key)
+        if raw is None:
+            raise RpcError("ARITY_MISMATCH", "缺少参数 " + key, "传二维数组，如 [[4,1],[1,3]]")
+        return np.array(need_matrix(raw), dtype=float)
+
+    def vector(key):
+        return np.array(need_number_list(args.get(key), key), dtype=float)
+
+    def rows(a):
+        return [[float(x) for x in row] for row in np.atleast_2d(a)]
+
+    def numeric(value, text, **extra):
+        payload = {"value": text, "numeric": float(value), "precision": "numeric", "engine": "numpy"}
+        payload.update(extra)
+        return payload
+
+    def lagrange_value(xs, ys, at):
+        poly = sinterp.lagrange(xs, ys)
+        return float(poly(at))
+
+    def newton_value(xs, ys, at):
+        n = len(xs)
+        coeff = np.array(ys, dtype=float)
+        for j in range(1, n):
+            for i in range(n - 1, j - 1, -1):
+                coeff[i] = (coeff[i] - coeff[i - 1]) / (xs[i] - xs[i - j])
+        value = float(coeff[n - 1])
+        for k in range(n - 2, -1, -1):
+            value = float(coeff[k] + (at - xs[k]) * value)
+        return value
+
+    if op == "qr":
+        a = matrix()
+        q, r = np.linalg.qr(a)
+        orth = float(np.max(np.abs(q.T @ q - np.eye(q.shape[1]))))
+        recon = float(np.max(np.abs(q @ r - a)))
+        return {"value": "QR 分解：Q {}×{}，R {}×{}；‖QᵀQ−I‖∞={:.2e}，‖QR−A‖∞={:.2e}".format(
+                    a.shape[0], a.shape[1], r.shape[0], r.shape[1], orth, recon),
+                "numeric": orth, "precision": "numeric", "engine": "numpy",
+                "q": rows(q), "r": rows(r), "orthogonality": orth, "reconstruction": recon}
+
+    if op == "lu":
+        a = matrix()
+        perm, l, u = sla.lu(a)
+        recon = float(np.max(np.abs(perm @ l @ u - a)))
+        return {"value": "LU 分解（带行置换）：P L U 重构误差 {:.2e}".format(recon),
+                "numeric": recon, "precision": "numeric", "engine": "numpy",
+                "p": rows(perm), "l": rows(l), "u": rows(u), "reconstruction": recon}
+
+    if op == "cholesky":
+        a = matrix()
+        if float(np.max(np.abs(a - a.T))) > 1e-10:
+            raise RpcError("DOMAIN_ERROR", "矩阵不对称，不能做 Cholesky", "先对称化，或改用 lu")
+        try:
+            l = np.linalg.cholesky(a)
+        except np.linalg.LinAlgError:
+            raise RpcError("DOMAIN_ERROR", "矩阵不是正定，不能做 Cholesky", "检查特征值是否都大于 0")
+        recon = float(np.max(np.abs(l @ l.T - a)))
+        return {"value": "Cholesky：L Lᵀ 重构误差 {:.2e}".format(recon),
+                "numeric": recon, "precision": "numeric", "engine": "numpy",
+                "l": rows(l), "reconstruction": recon}
+
+    if op == "cond":
+        a = matrix()
+        try:
+            k2 = float(np.linalg.cond(a, 2))
+        except np.linalg.LinAlgError:
+            raise RpcError("DOMAIN_ERROR", "无法计算条件数", "检查矩阵是否奇异")
+        label = "良态" if k2 < 1e3 else ("病态风险" if k2 < 1e12 else "严重病态")
+        return numeric(k2, "条件数 κ₂ = {:.6g}（{}）".format(k2, label), condition=k2)
+
+    if op == "sparse":
+        a = matrix()
+        csr = sps.csr_matrix(a)
+        nnz = int(csr.nnz)
+        density = nnz / float(a.shape[0] * a.shape[1])
+        payload = {"value": "稀疏存储（CSR）：{}×{}，非零 {}，密度 {:.3%}".format(
+                        a.shape[0], a.shape[1], nnz, density),
+                    "numeric": density, "precision": "numeric", "engine": "scipy",
+                    "nnz": nnz, "density": density, "format": "csr"}
+        if args.get("vecB") is not None:
+            b = vector("vecB")
+            x = np.asarray(sps.linalg.spsolve(csr, b)).reshape(-1)
+            resid = float(np.max(np.abs(a @ x - b)))
+            payload.update({"solution": [float(v) for v in x], "residual": resid,
+                            "value": payload["value"] + "；稀疏求解残差 {:.2e}".format(resid)})
+        return payload
+
+    if op == "interp":
+        xs = vector("nodesX")
+        ys = vector("nodesY")
+        if len(xs) != len(ys):
+            raise RpcError("ARITY_MISMATCH", "nodesX 与 nodesY 长度必须一致", "")
+        if len(xs) < 2:
+            raise RpcError("ARITY_MISMATCH", "插值至少 2 个节点", "")
+        at = float(args.get("evalAt") if args.get("evalAt") is not None else xs[0])
+        method = (args.get("method") or "lagrange").strip().lower()
+        order = np.argsort(xs)
+        xs_sorted, ys_sorted = xs[order], ys[order]
+        if method == "lagrange":
+            value = lagrange_value(xs_sorted, ys_sorted, at)
+        elif method == "newton":
+            value = newton_value(xs_sorted, ys_sorted, at)
+        else:
+            raise RpcError("NO_CAPABILITY", "未知插值方法：" + method, "可用：lagrange / newton")
+        residual = max(abs(lagrange_value(xs_sorted, ys_sorted, float(x)) - float(y))
+                       for x, y in zip(xs_sorted, ys_sorted))
+        return {"value": "{} 插值：{} 个节点，x={:.6g} → {:.10g}（节点残差 {:.1e}）".format(
+                        method, len(xs_sorted), at, value, residual),
+                "numeric": value, "precision": "numeric", "engine": "scipy",
+                "interpolated": value, "nodeResidual": float(residual), "method": method}
+
+    if op == "spline":
+        xs = vector("nodesX")
+        ys = vector("nodesY")
+        if len(xs) != len(ys):
+            raise RpcError("ARITY_MISMATCH", "nodesX 与 nodesY 长度必须一致", "")
+        at = float(args.get("evalAt") if args.get("evalAt") is not None else xs[0])
+        method = (args.get("method") or "cubic").strip().lower()
+        if method == "pchip":
+            if len(xs) < 2:
+                raise RpcError("ARITY_MISMATCH", "PCHIP 至少 2 个节点", "")
+            spline = sinterp.PchipInterpolator(xs, ys)
+        else:
+            if len(xs) < 3:
+                raise RpcError("ARITY_MISMATCH", "三次样条至少 3 个节点", "改用 method:'pchip' 或补节点")
+            spline = sinterp.CubicSpline(xs, ys, bc_type="natural")
+        value = float(spline(at))
+        residual = float(np.max(np.abs(spline(xs) - ys)))
+        return {"value": "{} 插值：x={:.6g} → {:.10g}（节点残差 {:.1e}）".format(
+                        "PCHIP" if method == "pchip" else "自然三次样条", at, value, residual),
+                "numeric": value, "precision": "numeric", "engine": "scipy",
+                "interpolated": value, "nodeResidual": residual, "method": method}
+
+    if op == "integrate":
+        import sympy as sp
+        expr = need(args, "expr")
+        var = args.get("var") or "x"
+        sym = sp.Symbol(var)
+        parsed = symbolize(expr, {var: sym})
+        lo_raw, hi_raw = args.get("from"), args.get("to")
+        if lo_raw is None or hi_raw is None:
+            raise RpcError("ARITY_MISMATCH", "数值积分需要 from 与 to", "")
+        lo, hi = float(sp.N(parse_bound(lo_raw))), float(sp.N(parse_bound(hi_raw)))
+        func = sp.lambdify(sym, parsed, "numpy")
+        f = lambda t: float(np.asarray(func(t), dtype=float).reshape(-1)[0])
+        method = (args.get("method") or "romberg").strip().lower()
+        levels = int(args.get("nIter") or 8)
+        if method == "romberg":
+            levels = max(2, min(levels, 20))
+            table = _romberg_table(f, lo, hi, levels)
+            value = float(table[-1][-1])
+            err = abs(value - float(table[-2][-1])) if len(table) > 1 else None
+            extra = {"table": [[float(v) for v in row] for row in table]}
+        elif method == "simpson":
+            n = max(2, int(args.get("nIter") or 100))
+            if n % 2:
+                n += 1
+            nodes = np.linspace(lo, hi, n + 1)
+            value = float(sint.simpson(np.array([f(t) for t in nodes]), x=nodes))
+            err = None
+            extra = {}
+        elif method in ("gauss", "gausslegendre"):
+            # scipy 1.17 的 fixed_quad 返回失真值（∫₀¹x² 给 0.0022），改为自写
+            # Gauss-Legendre：节点/权重来自 leggauss，再仿射映射到 [lo, hi]。
+            n = max(2, min(int(args.get("nIter") or 5), 50))
+            nodes_gl, weights_gl = np.polynomial.legendre.leggauss(n)
+            mid, half = 0.5 * (hi + lo), 0.5 * (hi - lo)
+            value = float(half * np.sum(weights_gl * np.array([f(mid + half * t) for t in nodes_gl])))
+            err = None
+            extra = {}
+        else:
+            raise RpcError("NO_CAPABILITY", "未知积分方法：" + method, "可用：romberg / simpson / gauss")
+        return {"value": "{} 数值积分 ∫[{:.6g},{:.6g}] f = {:.12g}".format(
+                        method, lo, hi, value),
+                "numeric": value, "precision": "numeric", "engine": "scipy",
+                "estimate": value, "errorEstimate": err, **extra}
+
+    if op == "diff":
+        import sympy as sp
+        expr = need(args, "expr")
+        var = args.get("var") or "x"
+        sym = sp.Symbol(var)
+        parsed = symbolize(expr, {var: sym})
+        at = float(args.get("evalAt") if args.get("evalAt") is not None else 0.0)
+        method = (args.get("method") or "central").strip().lower()
+        func = sp.lambdify(sym, parsed, "numpy")
+        f = lambda t: float(np.asarray(func(t), dtype=float).reshape(-1)[0])
+        # 复步法没有相消误差，取极小步长才压得住截断项（1e-5 会留下 O(h²)≈1.7e-11）。
+        given_step = args.get("tol")
+        step = float(given_step) if given_step is not None else (1e-20 if method == "complex" else 1e-5)
+        if method == "complex":
+            # 不能在 f() 里先 float()——虚部会被当场丢掉，导数恒为 0。
+            raw = np.asarray(func(complex(at, step)), dtype=complex).reshape(-1)[0]
+            value = float(raw.imag / step)
+        elif method == "richardson":
+            h = step
+            d1 = (f(at + h) - f(at - h)) / (2 * h)
+            d2 = (f(at + h / 2) - f(at - h / 2)) / h
+            value = float(d2 + (d2 - d1) / 3.0)
+        else:
+            value = float((f(at + step) - f(at - step)) / (2 * step))
+        exact = float(sp.N(sp.diff(parsed, sym).subs(sym, at), 30))
+        return {"value": "{} 数值导数 f'({:.6g}) = {:.12g}（精确 {:.12g}，误差 {:.1e}）".format(
+                        method, at, value, exact, abs(value - exact)),
+                "numeric": value, "precision": "numeric", "engine": "scipy",
+                "derivative": value, "exact": exact, "error": abs(value - exact), "method": method}
+
+    if op == "convorder":
+        hs = vector("hSeq")
+        es = vector("errSeq")
+        if len(hs) != len(es):
+            raise RpcError("ARITY_MISMATCH", "hSeq 与 errSeq 长度必须一致", "")
+        if len(hs) < 2:
+            raise RpcError("ARITY_MISMATCH", "收敛阶至少需要 2 组 (h, 误差)", "")
+        order = float(np.polyfit(np.log(hs), np.log(es), 1)[0])
+        return numeric(order, "收敛阶 p ≈ {:.4f}（误差 ∝ h^p）".format(order), order=order)
+
+    if op == "iterative":
+        a = matrix()
+        b = vector("vecB")
+        if a.shape[0] != a.shape[1] or a.shape[0] != len(b):
+            raise RpcError("ARITY_MISMATCH", "matA 必须是方阵且与 vecB 等长", "")
+        method = (args.get("method") or "jacobi").strip().lower()
+        tol = float(args.get("tol") or 1e-12)
+        max_iter = int(args.get("maxIter") or 2000)
+        n = len(b)
+        x = np.zeros(n)
+        iterations = 0
+        if method in ("jacobi", "gs", "gaussseidel"):
+            diag = np.diag(a)
+            if float(np.min(np.abs(diag))) < 1e-14:
+                raise RpcError("DOMAIN_ERROR", "对角线含 0，Jacobi/GS 不适用", "先做行置换或改用 cg")
+            off = a - np.diag(diag)
+            for iterations in range(1, max_iter + 1):
+                if method == "jacobi":
+                    new_x = (b - off @ x) / diag
+                else:
+                    new_x = x.copy()
+                    for i in range(n):
+                        new_x[i] = (b[i] - a[i, :i] @ new_x[:i] - a[i, i + 1:] @ x[i + 1:]) / a[i, i]
+                if float(np.max(np.abs(new_x - x))) < tol:
+                    x = new_x
+                    break
+                x = new_x
+        elif method == "cg":
+            counter = [0]
+
+            def _cb(_xk):
+                counter[0] += 1
+
+            x, info = sps.linalg.cg(a, b, rtol=tol, maxiter=max_iter, callback=_cb)
+            x = np.asarray(x).reshape(-1)
+            iterations = counter[0] if info == 0 else int(info)
+        else:
+            raise RpcError("NO_CAPABILITY", "未知迭代法：" + method, "可用：jacobi / gs / cg")
+        resid = float(np.max(np.abs(a @ x - b)))
+        direct = np.linalg.solve(a, b)
+        return {"value": "{} 迭代：{} 次，残差 {:.2e}，与直接解差 {:.2e}".format(
+                        method, iterations, resid, float(np.max(np.abs(x - direct)))),
+                "numeric": float(x[0]) if n else None, "precision": "numeric", "engine": "scipy",
+                "solution": [float(v) for v in x], "iterations": iterations,
+                "residual": resid, "method": method}
+
+    if op == "richardson":
+        hs = vector("hSeq")
+        vs = vector("valSeq")
+        if len(hs) != len(vs):
+            raise RpcError("ARITY_MISMATCH", "hSeq 与 valSeq 长度必须一致", "")
+        p = float(args.get("orderP") if args.get("orderP") is not None else 2.0)
+        table = [[v] for v in vs]
+        for i in range(1, len(vs)):
+            row = [vs[i]]
+            for j in range(1, i + 1):
+                ratio = (hs[i - j] / hs[i]) ** p - 1.0
+                if abs(ratio) < 1e-14:
+                    raise RpcError("DOMAIN_ERROR", "h 比值退化，无法外推", "让相邻 h 成倍数")
+                row.append(row[j - 1] + (row[j - 1] - table[i - 1][j - 1]) / ratio)
+            table.append(row)
+        value = float(table[-1][-1])
+        return {"value": "Richardson 外推（p={:g}）：{:.12g}（原始 {:.12g}）".format(
+                        p, value, float(vs[-1])),
+                "numeric": value, "precision": "numeric", "engine": "numpy",
+                "extrapolated": value, "table": [[float(v) for v in row] for row in table]}
+
+    raise RpcError("METHOD_NOT_FOUND", "未知 numethods op：" + op,
+                   "可用：qr/lu/cholesky/cond/sparse/interp/spline/integrate/diff/convorder/iterative/richardson")
+
 HANDLERS = {
     "integrate": cap_integrate,
     "differentiate": cap_differentiate,
@@ -3158,6 +3481,7 @@ HANDLERS = {
     "order": cap_order,
     "algebra": cap_algebra,
     "specfun": cap_specfun,
+    "numethods": cap_numethods,
     "survival": cap_survival,
     "kriging": cap_kriging,
     "kalman": cap_kalman,
