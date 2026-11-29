@@ -4,6 +4,31 @@
 
 ## [未发布]
 
+**内核 M12：六项经典算法补齐（图算法 / 二次规划 / Sobol / 小波 / Cox / 2D 有限元）。**
+
+### 为什么
+
+覆盖表第三节把「匹配与网络流、二次规划、2D PDE、Cox、Sobol、小波」列为「缺失的经典算法」。
+这批都不需要新依赖（scipy 1.17 已带 maximum_flow / maximum_bipartite_matching / qmc / SLSQP），
+是「装库即可」的缺口里最该先补的一批。
+
+### 改了什么
+
+- 内核新增 6 个能力（56 → 62）：`graph_alg`（二分图匹配 / 最大流）、`qp`（SLSQP 二次规划）、
+  `sobol`（qmc 低差异序列 + 星差）、`wavelet`（自研正交 Haar，无 pywt）、
+  `cox`（Breslow 部分似然 + Newton）、`fem2d`（单位正方形 Q1，稀疏组装 + spsolve）。
+- `src/dispatch.ts`：`kernelKeys` 放行 12 个新参数（sourceNode / sinkNode / hessian / linear / ineq /
+  ineqB / lower / dimension / scramble / level / covariates / gridN）；`FALLBACK_CAPABILITIES` 增至 62。
+- `src/tool.ts`：`PARAMETER_SPEC` 同步登记这 12 个参数，避免「认不出来的参数」告警。
+- `skills/world-deduction/SKILL.md`：能力表补 6 名、总数改 62（仍在 15000 字符内）。
+- `docs/56领域覆盖落账.md`：11 / 13 / 14 / 16 / 29 / 32 / 33 七个领域补能力名与实测锚点，缺口列同步收窄。
+
+### 验证
+
+- `test-v3/r126-kernel-m12.mjs`（28 项）：匹配数 3 与 Hall 失败 1、最大流 5、QP 无约束 [1,2] / -5 与
+  约束 [0,1] / -3、Sobol 首两点 (0,0) / (0.5,0.5)、Haar 一层 [7.0711, 15.5563] / -1.4142、
+  Cox β=0.481211825（与手推 u²-u-1=0 一致、协变量翻转精确变号）、2D 泊松 gridN=16 误差 <1% 且随网格收敛。
+
 **56 领域覆盖落账：一张可被测试守护的承诺表。**
 
 ### 为什么

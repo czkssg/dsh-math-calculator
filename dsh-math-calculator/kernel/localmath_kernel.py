@@ -190,6 +190,24 @@ CAPABILITIES = {
     "numberfield": {"domain": "algebraic_number_theory", "engine": "sympy",
                     "params": ["op", "poly", "primeP?"],
                     "desc": "代数数域：op=invariants/factor_prime/pell/class_number/units"},
+    "graph_alg": {"domain": "graph_theory", "engine": "scipy",
+                  "params": ["op", "matrix", "sourceNode?", "sinkNode?"],
+                  "desc": "op=matching 二分图最大匹配 / flow 最大流（方阵容量，sourceNode->sinkNode）"},
+    "qp": {"domain": "optimization", "engine": "scipy",
+           "params": ["hessian", "linear?", "ineq?", "ineqB?", "lower?"],
+           "desc": "二次规划 min 0.5 x^T Q x + c^T x，约束 A x <= b 与下界"},
+    "sobol": {"domain": "numerical_analysis", "engine": "scipy",
+              "params": ["dimension?", "samples?", "scramble?"],
+              "desc": "Sobol 低差异序列，返回点集与星差"},
+    "wavelet": {"domain": "signal_processing", "engine": "numpy",
+                "params": ["signal", "level?"],
+                "desc": "Haar 小波多级分解与重构误差（能量守恒校验）"},
+    "cox": {"domain": "survival_analysis", "engine": "numpy",
+            "params": ["times", "events?", "covariates"],
+            "desc": "Cox 比例风险：部分似然 Newton-Raphson，返回 beta/HR/标准误"},
+    "fem2d": {"domain": "numerical_pde", "engine": "scipy",
+              "params": ["gridN?", "source?"],
+              "desc": "单位正方形二维泊松有限元（Q1 四边形，零 Dirichlet）"},
 }
 
 
@@ -2491,6 +2509,329 @@ def cap_grouprep(args):
             "numeric": float(order), "precision": "exact", "engine": "sympy",
             "order": order, "orbits": orbits, "transitive": transitive, "degree": degree}
 
+# ── M12：图算法 / 二次规划 / 低差异序列 / 小波 / Cox / 二维有限元 ──────
+
+def cap_graph_alg(args):
+    import numpy as np
+    from scipy.sparse import csr_matrix
+    from scipy.sparse.csgraph import maximum_bipartite_matching, maximum_flow
+
+    op = (args.get("op") or "matching").lower()
+    matrix = np.array(need_matrix(need(args, "matrix")), dtype=float)
+    if op == "matching":
+        graph = csr_matrix(matrix != 0)
+        match = maximum_bipartite_matching(graph, perm_type="column")
+        pairs = [[int(i), int(j)] for i, j in enumerate(match) if j >= 0]
+        return {"value": "二分图最大匹配：{} 条边（左 {} / 右 {}）".format(
+                    len(pairs), matrix.shape[0], matrix.shape[1]),
+                "numeric": float(len(pairs)), "precision": "exact", "engine": "scipy",
+                "pairs": pairs, "matched": len(pairs)}
+    if op == "flow":
+        if matrix.shape[0] != matrix.shape[1]:
+            raise RpcError("ARITY_MISMATCH", "flow 的 matrix 必须是方阵（第 i 行第 j 列为 i 到 j 的容量）", "")
+        source_node = int(args.get("sourceNode") if args.get("sourceNode") is not None else 0)
+        sink_node = int(args.get("sinkNode") if args.get("sinkNode") is not None else matrix.shape[0] - 1)
+        total = matrix.shape[0]
+        if not (0 <= source_node < total and 0 <= sink_node < total) or source_node == sink_node:
+            raise RpcError("DOMAIN_ERROR", "sourceNode/sinkNode 必须是不同的合法节点编号", "节点范围 0.." + str(total - 1))
+        capacity = np.rint(matrix).astype(np.int32)
+        outcome = maximum_flow(csr_matrix(capacity), source_node, sink_node)
+        flow_value = getattr(outcome, "flow_value", None)
+        flow_matrix = getattr(outcome, "flow", None)
+        if flow_value is None or flow_matrix is None:  # 旧版 scipy 返回 (flow_value, flow) 元组
+            flow_value, flow_matrix = outcome
+        edges = [[int(i), int(j), int(flow_matrix[i, j])] for i in range(total) for j in range(total) if flow_matrix[i, j] > 0]
+        return {"value": "最大流：{} → {} 流量 {:.0f}".format(source_node, sink_node, float(flow_value)),
+                "numeric": float(flow_value), "precision": "exact", "engine": "scipy",
+                "flow": edges}
+    raise RpcError("NO_CAPABILITY", "未知 graph_alg op：" + op, "可用：matching/flow")
+
+
+def cap_qp(args):
+    import numpy as np
+    from scipy.optimize import minimize
+
+    hessian = np.array(need_matrix(need(args, "hessian")), dtype=float)
+    if hessian.shape[0] != hessian.shape[1]:
+        raise RpcError("ARITY_MISMATCH", "hessian 必须是方阵", "")
+    n = hessian.shape[0]
+    linear_raw = args.get("linear")
+    linear = np.array(need_number_list(linear_raw, "linear"), dtype=float) if linear_raw is not None else np.zeros(n)
+    if linear.size != n:
+        raise RpcError("ARITY_MISMATCH", "linear 长度必须等于 hessian 阶数", "")
+    constraints = []
+    a_mat = None
+    b_vec = None
+    ineq_raw = args.get("ineq")
+    if ineq_raw is not None:
+        a_mat = np.array(need_matrix(ineq_raw), dtype=float)
+        if a_mat.shape[1] != n:
+            raise RpcError("ARITY_MISMATCH", "ineq 列数必须等于 hessian 阶数", "")
+        b_raw = args.get("ineqB")
+        b_vec = np.array(need_number_list(b_raw, "ineqB"), dtype=float) if b_raw is not None else np.zeros(a_mat.shape[0])
+        if b_vec.size != a_mat.shape[0]:
+            raise RpcError("ARITY_MISMATCH", "ineqB 长度必须等于 ineq 行数", "")
+        # 传入语义是 A x <= b；SLSQP 用 fun(x) >= 0 的形式
+        constraints.append({"type": "ineq",
+                            "fun": lambda xv: b_vec - a_mat @ xv,
+                            "jac": lambda xv: -a_mat})
+    bounds = None
+    lower_raw = args.get("lower")
+    if lower_raw is not None:
+        low = np.array(need_number_list(lower_raw, "lower"), dtype=float) if isinstance(lower_raw, list) else np.full(n, float(lower_raw))
+        if low.size != n:
+            raise RpcError("ARITY_MISMATCH", "lower 长度必须等于 hessian 阶数", "")
+        bounds = [(float(v), None) for v in low]
+    x0 = np.zeros(n)
+    if a_mat is not None:
+        try:
+            candidate = np.linalg.lstsq(a_mat, b_vec, rcond=None)[0]
+            if np.all(a_mat @ candidate <= b_vec + 1e-9):
+                x0 = candidate
+        except np.linalg.LinAlgError:
+            pass
+    if bounds is not None:
+        x0 = np.array([max(float(bounds[i][0]), float(x0[i])) for i in range(n)])
+    objective = lambda xv: 0.5 * float(xv @ hessian @ xv) + float(linear @ xv)
+    gradient = lambda xv: hessian @ xv + linear
+    result = minimize(objective, x0, jac=gradient, method="SLSQP", bounds=bounds,
+                      constraints=constraints, options={"maxiter": 500, "ftol": 1e-12})
+    if not result.success:
+        raise RpcError("NO_CONVERGENCE", "二次规划未收敛：" + str(result.message), "检查 hessian 是否半正定、约束是否可行")
+    solution = [float(v) for v in result.x]
+    grad_norm = float(np.linalg.norm(gradient(result.x)))
+    return {"value": "二次规划：x={}，目标 {:.6g}，梯度范数 {:.3g}".format(
+                "[" + ", ".join("{:.6g}".format(v) for v in solution) + "]", float(result.fun), grad_norm),
+            "numeric": float(result.fun), "precision": "numeric", "engine": "scipy",
+            "solution": solution, "gradientNorm": grad_norm, "iterations": int(result.nit)}
+
+
+def cap_sobol(args):
+    import numpy as np
+    from scipy.stats import qmc
+
+    dimension = int(args.get("dimension") or 2)
+    if dimension < 1:
+        raise RpcError("ARITY_MISMATCH", "dimension 至少 1", "")
+    samples = int(args.get("samples") or 16)
+    if samples < 1:
+        raise RpcError("ARITY_MISMATCH", "samples 至少 1", "")
+    scramble = bool(args.get("scramble") or False)
+    sampler = qmc.Sobol(d=dimension, scramble=scramble)
+    points = sampler.random(samples)
+    means = points.mean(axis=0)
+    # 一维经验分布的星差上界：sup|F_n(t)-t|，逐维取最大
+    grid = np.linspace(0.0, 1.0, 201)
+    discrepancy = 0.0
+    for dim in range(dimension):
+        column = np.sort(points[:, dim])
+        empirical = np.searchsorted(column, grid, side="right") / float(samples)
+        discrepancy = max(discrepancy, float(np.max(np.abs(empirical - grid))))
+    return {"value": "Sobol {} 维 / {} 点（scramble={}）：星差 {:.4g}，均值最大偏差 {:.4g}".format(
+                dimension, samples, scramble, discrepancy, float(np.max(np.abs(means - 0.5)))),
+            "numeric": discrepancy, "precision": "numeric", "engine": "scipy",
+            "points": points.tolist(), "means": [float(v) for v in means]}
+
+
+def cap_wavelet(args):
+    import numpy as np
+
+    signal = np.array(need_number_list(need(args, "signal"), "signal"), dtype=float)
+    requested = int(args.get("level") or 1)
+    if requested < 1:
+        raise RpcError("ARITY_MISMATCH", "level 至少 1", "")
+    original = signal.copy()
+    if signal.size % 2 != 0:
+        signal = np.append(signal, 0.0)
+    depth = 0
+    probe = signal.size
+    while probe % 2 == 0 and probe > 1:
+        probe //= 2
+        depth += 1
+    level = min(requested, depth)
+    if level < 1:
+        raise RpcError("DOMAIN_ERROR", "信号长度不足以做一层 Haar 分解", "至少 2 个点")
+    approx = signal.copy()
+    details = []
+    length = signal.size
+    for _ in range(level):
+        current = approx[:length]
+        approx = (current[0::2] + current[1::2]) / np.sqrt(2.0)
+        details.append((current[0::2] - current[1::2]) / np.sqrt(2.0))
+        length //= 2
+    energy_in = float(np.sum(signal ** 2))
+    energy_out = float(np.sum(approx ** 2) + sum(float(np.sum(d ** 2)) for d in details))
+    recon = approx.copy()
+    for detail in reversed(details):
+        even = (recon + detail) / np.sqrt(2.0)
+        odd = (recon - detail) / np.sqrt(2.0)
+        merged = np.empty(even.size + odd.size)
+        merged[0::2] = even
+        merged[1::2] = odd
+        recon = merged
+    error = float(np.max(np.abs(recon - signal)))
+    return {"value": "Haar 小波 {} 层：近似 {} 个 / 细节 {} 个，能量相对误差 {:.3g}，重构最大误差 {:.3g}".format(
+                level, approx.size, sum(d.size for d in details),
+                abs(energy_out - energy_in) / max(energy_in, 1e-30), error),
+            "numeric": error, "precision": "numeric", "engine": "numpy",
+            "approximation": [float(v) for v in approx],
+            "details": [[float(v) for v in d] for d in details],
+            "reconstructionError": error}
+
+
+def cap_cox(args):
+    import numpy as np
+
+    times = np.array(need_number_list(need(args, "times"), "times"), dtype=float)
+    events_raw = args.get("events")
+    events = np.array(events_raw, dtype=int) if isinstance(events_raw, list) and events_raw else np.ones(times.size, dtype=int)
+    if events.size != times.size:
+        raise RpcError("ARITY_MISMATCH", "events 长度必须与 times 一致", "")
+    covariates = np.array(need_matrix(need(args, "covariates")), dtype=float)
+    if covariates.shape[0] != times.size:
+        raise RpcError("ARITY_MISMATCH", "covariates 行数必须等于 times 长度", "")
+    sample_count, feature_count = covariates.shape
+    if int(events.sum()) < 1:
+        raise RpcError("DOMAIN_ERROR", "没有事件，无法估计 Cox 系数", "events 至少一个 1")
+    order = np.argsort(-times, kind="stable")
+    sorted_times = times[order]
+    sorted_events = events[order]
+    sorted_covariates = covariates[order]
+    # 同一时间点为一组，风险集是「时间 >= t」的全部个体（Breslow 处理并列）
+    group_bounds = []
+    cursor = 0
+    while cursor < sample_count:
+        nxt = cursor
+        while nxt < sample_count and sorted_times[nxt] == sorted_times[cursor]:
+            nxt += 1
+        group_bounds.append((cursor, nxt))
+        cursor = nxt
+
+    def evaluate(beta):
+        risk = np.exp(sorted_covariates @ beta)
+        s0 = np.zeros(1)
+        s1 = np.zeros(feature_count)
+        s2 = np.zeros((feature_count, feature_count))
+        score = np.zeros(feature_count)
+        info = np.zeros((feature_count, feature_count))
+        loglik = 0.0
+        for start, end in group_bounds:
+            for idx in range(start, end):
+                weight = risk[idx]
+                s0[0] += weight
+                s1 += weight * sorted_covariates[idx]
+                s2 += weight * np.outer(sorted_covariates[idx], sorted_covariates[idx])
+            deaths = int(sorted_events[start:end].sum())
+            if deaths == 0:
+                continue
+            mean = s1 / s0[0]
+            event_rows = sorted_covariates[start:end][sorted_events[start:end] == 1]
+            loglik += float(np.sum(event_rows @ beta)) - deaths * float(np.log(s0[0]))
+            score += np.sum(event_rows, axis=0) - deaths * mean
+            info += deaths * (s2 / s0[0] - np.outer(mean, mean))
+        return loglik, score, info
+
+    beta = np.zeros(feature_count)
+    iterations = 0
+    for iterations in range(1, 51):
+        loglik, score, info = evaluate(beta)
+        if float(np.max(np.abs(score))) < 1e-12:
+            break
+        try:
+            step = np.linalg.solve(info, score)
+        except np.linalg.LinAlgError:
+            raise RpcError("DOMAIN_ERROR", "Cox 信息矩阵奇异", "协变量可能完全共线")
+        updated = beta + step
+        if float(np.max(np.abs(updated - beta))) < 1e-12:
+            beta = updated
+            break
+        beta = updated
+    loglik, score, info = evaluate(beta)
+    try:
+        covariance = np.linalg.inv(info)
+        standard_error = np.sqrt(np.abs(np.diag(covariance)))
+    except np.linalg.LinAlgError:
+        covariance = None
+        standard_error = np.zeros(feature_count)
+    hazard = np.exp(beta)
+    return {"value": "Cox 比例风险：{} 个样本 / {} 个协变量，β={}，HR={}，logL={:.6g}，迭代 {}".format(
+                sample_count, feature_count,
+                "[" + ", ".join("{:.6g}".format(v) for v in beta) + "]",
+                "[" + ", ".join("{:.6g}".format(v) for v in hazard) + "]",
+                float(loglik), iterations),
+            "numeric": float(beta[0]), "precision": "numeric", "engine": "numpy",
+            "coefficients": [float(v) for v in beta],
+            "hazardRatios": [float(v) for v in hazard],
+            "standardErrors": [float(v) for v in standard_error],
+            "logLikelihood": float(loglik),
+            "scoreNorm": float(np.linalg.norm(score)),
+            "iterations": iterations}
+
+
+def cap_fem2d(args):
+    import numpy as np
+    from scipy.sparse import coo_matrix
+    from scipy.sparse.linalg import spsolve
+
+    grid = int(args.get("gridN") or 8)
+    if grid < 1:
+        raise RpcError("ARITY_MISMATCH", "gridN 至少 1", "")
+    if grid > 200:
+        raise RpcError("DOMAIN_ERROR", "gridN 过大", "上限 200（约 4 万节点）")
+    source = float(args.get("source") if args.get("source") is not None else 1.0)
+    side = (grid + 1)
+    total = side * side
+    h = 1.0 / grid
+    element_stiffness = np.array([[4.0, -1.0, -2.0, -1.0],
+                                  [-1.0, 4.0, -1.0, -2.0],
+                                  [-2.0, -1.0, 4.0, -1.0],
+                                  [-1.0, -2.0, -1.0, 4.0]]) / 6.0
+    element_mass = np.array([[4.0, 2.0, 1.0, 2.0],
+                             [2.0, 4.0, 2.0, 1.0],
+                             [1.0, 2.0, 4.0, 2.0],
+                             [2.0, 1.0, 2.0, 4.0]]) / 36.0
+    rows, cols, values = [], [], []
+    right = np.zeros(total)
+    for ex in range(grid):
+        for ey in range(grid):
+            base = ey * side + ex
+            nodes = [base, base + 1, base + side + 1, base + side]
+            for i in range(4):
+                right[nodes[i]] += source * h * h / 4.0
+                for j in range(4):
+                    rows.append(nodes[i])
+                    cols.append(nodes[j])
+                    values.append(element_stiffness[i, j])
+    stiffness = coo_matrix((values, (rows, cols)), shape=(total, total)).tocsr()
+    # 零 Dirichlet：把边界节点置为已知 0，内部自由度求解
+    boundary = set()
+    for k in range(side):
+        boundary.add(k)
+        boundary.add(side * (side - 1) + k)
+        boundary.add(k * side)
+        boundary.add(k * side + side - 1)
+    interior = [i for i in range(total) if i not in boundary]
+    index_of = {node: k for k, node in enumerate(interior)}
+    free_rows, free_cols, free_values = [], [], []
+    for i in interior:
+        start, stop = stiffness.indptr[i], stiffness.indptr[i + 1]
+        for pos in range(start, stop):
+            j = int(stiffness.indices[pos])
+            target = index_of.get(j)
+            if target is not None:
+                free_rows.append(index_of[i])
+                free_cols.append(target)
+                free_values.append(float(stiffness.data[pos]))
+    reduced = coo_matrix((free_values, (free_rows, free_cols)), shape=(len(interior), len(interior))).tocsr()
+    solution = np.zeros(total)
+    solution[interior] = spsolve(reduced, right[interior])
+    centre = grid // 2
+    centre_index = centre * side + centre
+    return {"value": "二维泊松 FEM（{}×{} 网格 / {} 节点，源 {:.4g}）：u(0.5,0.5)={:.6g}，u_max={:.6g}".format(
+                grid, grid, total, source, float(solution[centre_index]), float(np.max(solution))),
+            "numeric": float(solution[centre_index]), "precision": "numeric", "engine": "scipy",
+            "centre": float(solution[centre_index]), "maximum": float(np.max(solution)),
+            "nodes": total, "gridN": grid}
 
 HANDLERS = {
     "integrate": cap_integrate,
@@ -2549,6 +2890,12 @@ HANDLERS = {
     "proofcheck": cap_proofcheck,
     "grouprep": cap_grouprep,
     "numberfield": cap_numberfield,
+    "graph_alg": cap_graph_alg,
+    "qp": cap_qp,
+    "sobol": cap_sobol,
+    "wavelet": cap_wavelet,
+    "cox": cap_cox,
+    "fem2d": cap_fem2d,
 }
 
 

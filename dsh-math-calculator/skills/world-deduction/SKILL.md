@@ -47,24 +47,24 @@ whenToUse: 用户提到世界观、架空设定、推演、星球参数、重力
 | 单位换算 / 量纲体检 | `units` / `units_audit` | `unitFrom`/`unitTo`/`unitValue`；`claims` |
 | 账本闭合 / 收支 / 口径冲突 / 区间 / 方案对比 | `ledger` / `balance` / `consistency` / `interval` / `compare` | 分项；冲突判据 ≥10% 或 ≥2 倍 |
 
-### kernel：本地内核（符号 + 科学计算，55 个能力）
+### kernel：本地内核（符号 + 科学计算，62 个能力）
 
-TS 侧没有 sympy/scipy，重型数学走本地 Python 内核（常驻进程，JSON-RPC over stdio）。
+TS 侧无 sympy/scipy，重型数学走本地 Python 内核（常驻进程，JSON-RPC over stdio）。
 
-**55 个能力**，参数名一律用 `{capability:"capabilities"}` 查（不要猜）：
+**62 个能力**，参数名一律用 `{capability:"capabilities"}` 查：
 
 | 类别 | 能力 |
 |---|---|
 | 符号与代数 | integrate differentiate simplify solve dsolve series limit number_theory special combinatorics lie complex diffgeom |
-| 数值与统计 | linalg stats optimize root_find fft ode_num markov fractal nonparam sysid survival kriging kalman mcmc sensitivity doe info signalproc |
-| 模型与结构 | tensor omp integral_eq fuzzy control order lqr causal ml fem actuarial crypto finance game dynamics econometrics proof groebner category homology operator proofcheck grouprep numberfield |
+| 数值与统计 | linalg stats optimize root_find fft ode_num markov fractal nonparam sysid survival kriging kalman mcmc sensitivity doe info signalproc sobol wavelet |
+| 模型与结构 | tensor omp integral_eq fuzzy control order lqr causal ml fem fem2d actuarial crypto finance game dynamics econometrics proof groebner category homology operator proofcheck grouprep numberfield graph_alg qp cox |
 
 例：`{capability:"integrate", expression:"sin(x)", from:0, to:1}` → `1 - cos(1)`；
 `{capability:"fem", nodes:11, source:1}` → 1D 泊松解；`{capability:"proof", clauses1:[[1]], clauses2:[[1,2],[1,-2]]}` → 等价性判定。
 
 - **不装内核也能用**：内置 872 条公式照常工作。integrate/differentiate/simplify/solve 自动回退内置（notice 说明）；dsolve/series/limit/linalg 无等价物，直接报 `unavailable`，不硬猜。
-- 常驻进程：首次调用约 1 s（冷启动），之后 4~7 ms。
-- 表达式过 AST 白名单（不是 `eval`）：`__import__`、属性访问会被拒。
+- 常驻进程：首调约 1 s，之后 4~7 ms。
+- 表达式过 AST 白名单（非 `eval`）：`__import__`、属性访问会被拒。
 - **参数名别猜**：数值类用 `data`/`matrix`/`vars`/`bracket`/`system`，不是 `expression`。不确定先 `{capability:"capabilities"}`。
 
 ### derive：推演与对账
