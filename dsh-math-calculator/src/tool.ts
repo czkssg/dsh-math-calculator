@@ -269,6 +269,8 @@ const PARAMETER_SPEC = {
   premises: { type: 'json', description: 'proofcheck 的前提 CNF' },
   proofSteps: { type: 'json', description: 'proofcheck 的证明步骤 [{clauses},..]' },
   generators: { type: 'json', description: 'grouprep 的置换生成元数组' },
+  poly: { type: 'string', description: 'numberfield 的多项式，如 "x^2-5"' },
+  primeP: { type: 'integer', description: 'numberfield factor_prime 的素数' },
   treated: { type: 'array', items: { type: 'number' }, description: 'causal 的处理组' },
   control: { type: 'array', items: { type: 'number' }, description: 'causal 的对照组' },
   post: { type: 'json', description: 'causal did 的后测 [处理组,对照组]' },

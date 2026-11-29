@@ -217,6 +217,7 @@ const FALLBACK_CAPABILITIES = new Set([
   'crypto', 'finance', 'game', 'dynamics', 'info', 'signalproc',
   'lie', 'diffgeom', 'complex', 'econometrics', 'proof',
   'groebner', 'category', 'homology', 'operator', 'proofcheck', 'grouprep',
+  'numberfield',
 ])
 
 /**
@@ -638,6 +639,7 @@ export function dispatchNew(operation: string, rawArgs: Record<string, unknown>)
         'design', 'qMatrix', 'rMatrix', 'probabilities', 'atPoint', 'samplePoints', 'labels',
         'polynomials', 'monomialOrder', 'target', 'objects', 'morphisms', 'composition', 'facets',
         'premises', 'proofSteps', 'generators',
+        'poly', 'primeP',
       ])
       const aliases: Record<string, string> = { expression: 'expr', variable: 'var', degree: 'order' }
       const rawArgs = args as Record<string, unknown>

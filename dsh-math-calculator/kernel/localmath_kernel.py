@@ -181,6 +181,9 @@ CAPABILITIES = {
     "grouprep": {"domain": "representation_theory", "engine": "sympy",
                  "params": ["generators"],
                  "desc": "置换群的阶/轨道/共轭类数（表示论基础量）"},
+    "numberfield": {"domain": "algebraic_number_theory", "engine": "sympy",
+                    "params": ["op", "poly", "primeP?"],
+                    "desc": "代数数域：op=invariants/factor_prime/pell/class_number/units"},
 }
 
 
@@ -2250,6 +2253,215 @@ def cap_proofcheck(args):
             "valid": True}
 
 
+def _pell_min(d, target):
+    """解 x^2 - d*y^2 = target 的最小正整数解（连分数收敛项）。"""
+    import math
+
+    if d <= 0:
+        raise RpcError("DOMAIN_ERROR", "Pell 方程要求 d > 0", "")
+    a0 = math.isqrt(d)
+    if a0 * a0 == d:
+        raise RpcError("DOMAIN_ERROR", "d 是完全平方数，x^2-d*y^2 无 Pell 解", "")
+    m, den, a = 0, 1, a0
+    num1, num2 = 1, a0   # p_{-1}, p_0
+    den1, den2 = 0, 1    # q_{-1}, q_0
+    for _ in range(100000):
+        m = den * a - m
+        den = (d - m * m) // den
+        a = (a0 + m) // den
+        num1, num2 = num2, a * num2 + num1
+        den1, den2 = den2, a * den2 + den1
+        if num2 * num2 - d * den2 * den2 == target:
+            return num2, den2
+    return None
+
+
+def _basic_unit(d):
+    """实二次域的基本单位，返回 (x, y, 是否半整数形式)。"""
+    import math
+
+    if d % 4 == 1:
+        # 整数环 Z[(1+sqrt d)/2]，基本单位是 x^2-d*y^2=4 的最小同奇偶解
+        for y in range(1, 200001):
+            v = d * y * y + 4
+            x = math.isqrt(v)
+            if x * x == v and (x - y) % 2 == 0:
+                return x, y, True
+    else:
+        hit = _pell_min(d, 1)
+        if hit:
+            return hit[0], hit[1], False
+    return None
+
+
+def _class_number_imaginary(D):
+    """虚二次域类数：枚举简化正定二次形式（|b|<=a<=c, b^2-4ac=D）。"""
+    import math
+
+    count = 0
+    bound = math.isqrt(abs(D) // 3) + 1
+    for a in range(1, bound + 1):
+        for b in range(-a, a + 1):
+            if (b * b - D) % (4 * a) != 0:
+                continue
+            c = (b * b - D) // (4 * a)
+            if c < a:
+                continue
+            if math.gcd(math.gcd(abs(a), abs(b)), abs(c)) != 1:
+                continue
+            if (abs(b) == a or a == c) and b < 0:
+                continue
+            count += 1
+    return count
+
+
+def cap_numberfield(args):
+    """代数数域：判别式、整数环基、素理想分解、Pell 最小解、类数、基本单位。
+
+    poly 是 x 的整系数多项式（例如 "x^2-5"）；二次域部分用连分数与简化类枚举，
+    整数环基与素理想分解交给 sympy.polys.numberfields。
+    """
+    import math
+
+    import sympy as sp
+    from sympy.polys.numberfields import prime_decomp, round_two
+
+    op = str(args.get("op") or "invariants").strip()
+    poly_text = args.get("poly")
+    if not poly_text:
+        raise RpcError("ARITY_MISMATCH", "numberfield 需要 poly（多项式，例如 \"x^2-5\"）", "")
+    x = sp.Symbol("x")
+    expr = symbolize(str(poly_text), extra={"x": x})
+    try:
+        poly = sp.Poly(expr, x)
+    except Exception:  # noqa: BLE001
+        raise RpcError("PARSE_ERROR", "poly 必须是 x 的多项式：" + str(poly_text), "")
+    if poly.degree() < 1:
+        raise RpcError("DOMAIN_ERROR", "poly 的次数至少为 1", "")
+
+    def squarefree_part(n):
+        """取 n 的无平方因子部分（保留符号），二次域 Q(sqrt(n)) 由它决定。"""
+        sign = -1 if n < 0 else 1
+        rest = abs(n)
+        result = 1
+        p = 2
+        while p * p <= rest:
+            if rest % p == 0:
+                e = 0
+                while rest % p == 0:
+                    rest //= p
+                    e += 1
+                if e % 2 == 1:
+                    result *= p
+            p += 1 if p == 2 else 2
+        result *= rest
+        return sign * result
+
+    def quad_d():
+        """x^2+bx+c 给出 d（无平方因子）与域判别式 D。"""
+        if poly.degree() != 2:
+            raise RpcError("DOMAIN_ERROR", "该 op 只支持二次域（次数 2）", "")
+        a_coef, b_coef, c_coef = [sp.Rational(v) for v in poly.all_coeffs()]
+        if a_coef != 1:
+            raise RpcError("DOMAIN_ERROR", "二次多项式需首一（x^2+bx+c）", "")
+        delta = b_coef ** 2 - 4 * c_coef
+        if delta == 0 or delta != int(delta):
+            raise RpcError("DOMAIN_ERROR", "判别式必须是非零整数", "")
+        d_int = squarefree_part(int(delta))
+        if d_int in (0, 1):
+            raise RpcError("DOMAIN_ERROR", "判别式的无平方因子部分退化为 1，不是二次域", "")
+        disc = d_int if d_int % 4 == 1 else 4 * d_int
+        return d_int, disc
+
+    if op == "invariants":
+        basis, disc = round_two(poly)
+        try:
+            matrix = [[str(v) for v in row] for row in basis.basis_matrix.tolist()]
+        except Exception:  # noqa: BLE001
+            matrix = None
+        is_quad = poly.degree() == 2
+        detail = {"degree": int(poly.degree()), "discriminant": int(disc),
+                  "ring_basis": str(basis), "ring_basis_matrix": matrix}
+        if is_quad:
+            d_int, _ = quad_d()
+            detail["d"] = d_int
+            detail["kind"] = "实二次域" if d_int > 0 else "虚二次域"
+        return {"value": "次数 {} 的数域，域判别式 {}，整数环基 {}；{}".format(
+                    int(poly.degree()), int(disc), str(basis),
+                    detail.get("kind", "")),
+                "numeric": float(disc), "precision": "exact", "engine": "sympy", **detail}
+
+    if op == "factor_prime":
+        prime_p = args.get("primeP")
+        if prime_p is None:
+            raise RpcError("ARITY_MISMATCH", "factor_prime 需要 primeP（素数）", "")
+        p_int = int(prime_p)
+        if p_int < 2 or not sp.isprime(p_int):
+            raise RpcError("DOMAIN_ERROR", "primeP 必须是素数：" + str(prime_p), "")
+        decomp = prime_decomp(p_int, poly)
+        items = []
+        for ideal in decomp:
+            items.append({"ideal": str(ideal), "e": int(ideal.e),
+                          "f": int(ideal.f), "inert": bool(ideal.is_inert)})
+        inert = len(items) == 1 and items[0]["e"] == 1 and items[0]["f"] == int(poly.degree())
+        ramified = any(it["e"] > 1 for it in items)
+        split = (not ramified) and len(items) == int(poly.degree())
+        state = "惰性" if inert else ("分歧" if ramified else ("完全分裂" if split else "部分分裂"))
+        return {"value": "({}) 在数域中{}：{}".format(
+                    p_int, state,
+                    " × ".join("e={} f={} {}".format(it["e"], it["f"], it["ideal"]) for it in items)),
+                "numeric": float(len(items)), "precision": "exact", "engine": "sympy",
+                "prime": p_int, "decomposition": items, "state": state,
+                "inert": inert, "ramified": ramified, "split": split, "count": len(items)}
+
+    if op == "pell":
+        d_int, _ = quad_d()
+        if d_int < 0:
+            raise RpcError("DOMAIN_ERROR", "Pell 方程 x^2-d*y^2=1 要求 d > 0", "")
+        hit = _pell_min(d_int, 1)
+        if not hit:
+            raise RpcError("NO_CONVERGENCE", "未在迭代上限内找到 Pell 解", "")
+        px, py = hit
+        verify = px * px - d_int * py * py
+        return {"value": "x^2-{}y^2=1 的最小正整数解：x={}, y={}".format(d_int, px, py),
+                "numeric": float(px), "precision": "exact", "engine": "continued_fraction",
+                "d": d_int, "x": px, "y": py,
+                "lhs": int(verify), "residual": int(verify - 1)}
+
+    if op == "class_number":
+        d_int, disc = quad_d()
+        if disc >= 0:
+            raise RpcError("DOMAIN_ERROR",
+                           "实二次域的类数需要不定形式约化（尚未实现）；虚二次域请用 d<0", "")
+        h = _class_number_imaginary(disc)
+        return {"value": "虚二次域 Q(sqrt({})) 的类数 h={}（判别式 {}）".format(d_int, h, disc),
+                "numeric": float(h), "precision": "exact", "engine": "reduced_forms",
+                "d": d_int, "discriminant": int(disc), "class_number": h}
+
+    if op == "units":
+        d_int, disc = quad_d()
+        if disc < 0:
+            count = 6 if disc == -3 else (4 if disc == -4 else 2)
+            return {"value": "虚二次域 Q(sqrt({})) 的单位群阶数 {}（有限）".format(d_int, count),
+                    "numeric": float(count), "precision": "exact", "engine": "sympy",
+                    "d": d_int, "discriminant": int(disc), "unit_count": count, "rank": 0}
+        hit = _basic_unit(d_int)
+        if not hit:
+            raise RpcError("NO_CONVERGENCE", "未在搜索上限内找到基本单位", "")
+        ux, uy, half = hit
+        if half:
+            text = "({} + {}*sqrt({}))/2".format(ux, uy, d_int)
+        else:
+            text = "{} + {}*sqrt({})".format(ux, uy, d_int)
+        return {"value": "实二次域 Q(sqrt({})) 的基本单位 {}".format(d_int, text),
+                "numeric": float(ux), "precision": "exact", "engine": "continued_fraction",
+                "d": d_int, "discriminant": int(disc), "unit": text,
+                "x": ux, "y": uy, "half_integer": half, "rank": 1}
+
+    raise RpcError("UNKNOWN_SUBCOMMAND", "未知 op：" + op,
+                   "可用：invariants / factor_prime / pell / class_number / units")
+
+
 def cap_grouprep(args):
     from sympy.combinatorics import Permutation, PermutationGroup
 
@@ -2329,6 +2541,7 @@ HANDLERS = {
     "operator": cap_operator,
     "proofcheck": cap_proofcheck,
     "grouprep": cap_grouprep,
+    "numberfield": cap_numberfield,
 }
 
 

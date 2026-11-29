@@ -59,7 +59,7 @@ TS 侧没有 sympy/scipy，重型数学走本地 Python 内核（常驻进程，
 |---|---|
 | 符号与代数 | integrate differentiate simplify solve dsolve series limit number_theory special combinatorics lie complex diffgeom |
 | 数值与统计 | linalg stats optimize root_find fft ode_num markov fractal nonparam sysid survival kriging kalman mcmc sensitivity doe info signalproc |
-| 模型与结构 | tensor omp integral_eq fuzzy control order lqr causal ml fem actuarial crypto finance game dynamics econometrics proof groebner category homology operator proofcheck grouprep |
+| 模型与结构 | tensor omp integral_eq fuzzy control order lqr causal ml fem actuarial crypto finance game dynamics econometrics proof groebner category homology operator proofcheck grouprep numberfield |
 
 例：`{capability:"integrate", expression:"sin(x)", from:0, to:1}` → `1 - cos(1)`；
 `{capability:"fem", nodes:11, source:1}` → 1D 泊松解；`{capability:"proof", clauses1:[[1]], clauses2:[[1,2],[1,-2]]}` → 等价性判定。
