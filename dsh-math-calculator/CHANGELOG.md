@@ -4,6 +4,16 @@
 
 ## [未发布]
 
+### W5：统计与计量补全（stats 扩 8 op + timeseries 新，15 项子能力）
+
+- `stats` 扩 8 个 op：anova（单因素方差分析）、ci（t 均值区间 / Wilson 比例区间）、power（t 检验与比例功效，可反解所需样本量）、p_adjust（bonferroni / holm / bh）、bootstrap（percentile + basic 区间）、bayes（Beta 与正态共轭更新）、mest（Huber IRLS）、loess（三次权局部线性）。
+- 新增内核能力 `timeseries`：arima（Yule-Walker AR(p)：phi、sigma2、AIC、ACF、向前预测、平稳性）与 diffeq（sympy rsolve 解常系数差分方程，初值读 `y0`）。
+- `econometrics` 扩 4 个 op：random_effects（Swamy-Arora）、gmm（两步有效 GMM，返回 J 统计量）、discrete（logit / probit 极大似然与边际效应）、dynamic_panel（一阶差分 IV）；未知 op 不再静默走固定效应。
+- 实测锚点：三组 1..9 → F(2,6)=27、p=0.001；[1,2,3,4,5] 的 t 区间 [1.0368, 4.9632]；0.5/100 的 Wilson 区间 [0.4038, 0.5962]；d=0.5 需每组 34 人达 0.8 功效；y(n+1)=2y(n)+1、y0=0 → `2**n - 1`；恰好识别 GMM 斜率 1.9945（≈ 2SLS）。
+- 子能力清单进度：✓ 176 → 191，◐ 36 → 34，✗ 199 → 186；进入批次 204 → 189。
+- 守护：test-v3/r131-kernel-w5.mjs（48 项）。
+- 另修接线漏洞：`y0` 不在 kernel 参数白名单，差分方程初值被静默丢弃；已补入 kernelKeys。
+
 ### W4：图论补全（graph_alg 扩 8 项子能力）
 
 - `graph_alg` 新增 8 个 op：shortest（Dijkstra 最短路 + 路径回溯）、components（弱连通分量）、mst（最小生成树，不连通时给生成森林）、coloring（DSatur 贪心着色）、centrality（度/接近/中介，Brandes 未加权无向）、toposort（Kahn；自环报 DOMAIN_ERROR、有环报 NO_SOLUTION）、articulation（Tarjan 割点与桥）、isomorphic（度序列剪枝 + 回溯，≤10 阶）。

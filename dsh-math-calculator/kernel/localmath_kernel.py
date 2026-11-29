@@ -50,6 +50,9 @@ CAPABILITIES = {
               "desc": "极限，to 可为 0 / oo / -oo"},
     "linalg": {"domain": "linear_algebra", "engine": "numpy",
                "params": ["op", "matrix"], "desc": "op=inv/det/eig/svd/norm/rank"},
+    "timeseries": {"domain": "statistics", "engine": "numpy",
+                   "params": ["op", "data", "orderP", "horizon", "expr", "y0", "initial"],
+                   "desc": "时间序列 AR(p)（Yule-Walker + 预测 + ACF + 平稳性）与差分方程闭式解（sympy rsolve）"},
     "stats": {"domain": "statistics", "engine": "scipy",
               "params": ["op", "data?", "dataY?", "x?"],
               "desc": "op=describe/ttest_1samp/ttest_ind/pearsonr/spearmanr/norm_cdf/norm_ppf"},
@@ -480,6 +483,141 @@ def cap_stats(args):
             raise RpcError("DOMAIN_ERROR", "norm_ppf 的 x 必须在 (0,1)", "例如 0.975")
         value = float(st.norm.ppf(x))
         return {"value": str(value), "numeric": value, "precision": "numeric", "engine": "scipy"}
+    if op == "p_adjust":
+        raw = need_number_list(need(args, "pvals"), "pvals")
+        ps = np.array(raw, dtype=float)
+        if ps.size == 0:
+            raise RpcError("ARITY_MISMATCH", "p_adjust 需要非空的 pvals", "")
+        if np.any((ps < 0) | (ps > 1)):
+            raise RpcError("DOMAIN_ERROR", "p 值必须落在 [0,1]", "")
+        how = str(args.get("method") or "bh").lower()
+        m = ps.size
+        adjusted = np.empty(m)
+        if how == "bonferroni":
+            adjusted = np.minimum(ps * m, 1.0)
+        elif how == "holm":
+            order = np.argsort(ps)
+            running = 0.0
+            for rank, idx in enumerate(order):
+                running = max(running, (m - rank) * float(ps[idx]))
+                adjusted[idx] = min(running, 1.0)
+        elif how in ("bh", "fdr"):
+            order = np.argsort(ps)
+            running = 1.0
+            for rank in range(m - 1, -1, -1):
+                idx = order[rank]
+                running = min(running, float(ps[idx]) * m / (rank + 1))
+                adjusted[idx] = min(running, 1.0)
+        else:
+            raise RpcError("METHOD_NOT_FOUND", "未知多重检验校正方法：" + how, "bonferroni/holm/bh（fdr 同 bh）")
+        alpha_level = float(args.get("alpha") if args.get("alpha") is not None else 0.05)
+        rejected = [bool(v <= alpha_level) for v in adjusted]
+        return {"value": "{} 校正：原始 {} → 校正 {}，{}/{} 项显著（α={}）".format(
+                    how, np.array2string(ps, precision=6, threshold=np.inf),
+                    np.array2string(adjusted, precision=6, threshold=np.inf),
+                    sum(1 for r in rejected if r), m, alpha_level),
+                "numeric": float(np.min(adjusted)) if m else 0.0,
+                "precision": "numeric", "engine": "numpy",
+                "method": how, "adjusted": [float(v) for v in adjusted],
+                "rejected": rejected, "alpha": alpha_level}
+
+    if op == "power":
+        from scipy.stats import nct, norm as normal_dist, t as t_dist
+
+        how = str(args.get("method") or "ttest").lower()
+        alpha_level = float(args.get("alpha") if args.get("alpha") is not None else 0.05)
+
+        def _power_t(n, effect):
+            crit = float(t_dist.ppf(1 - alpha_level / 2, n - 1))
+            shift = effect * np.sqrt(n)
+            return float(1 - nct.cdf(crit, n - 1, shift) + nct.cdf(-crit, n - 1, shift))
+
+        if how == "ttest":
+            effect = float(need(args, "effect"))
+            if effect <= 0:
+                raise RpcError("DOMAIN_ERROR", "effect（Cohen's d）必须大于 0", "小/中/大效应约 0.2/0.5/0.8")
+            given_n = args.get("n")
+            if given_n is not None:
+                n = int(given_n)
+                if n < 2:
+                    raise RpcError("DOMAIN_ERROR", "n 至少为 2", "")
+                value = _power_t(n, effect)
+                return {"value": "双样本 t 检验功效：d={}、n={}、α={} → 功效 {:.4g}".format(
+                            effect, n, alpha_level, value),
+                        "numeric": value, "precision": "numeric", "engine": "scipy",
+                        "power": value, "n": n, "effect": effect, "alpha": alpha_level}
+            target = float(args.get("power") if args.get("power") is not None else 0.8)
+            if not 0 < target < 1:
+                raise RpcError("DOMAIN_ERROR", "power 必须在 (0,1)", "")
+            n = 2
+            while n <= 1000000 and _power_t(n, effect) < target:
+                n += 1
+            if n > 1000000:
+                raise RpcError("NO_CONVERGENCE", "在 1e6 样本内达不到目标功效", "效应量太小")
+            return {"value": "达到功效 {:.2g} 需要每组 n={}（d={}、α={}）".format(target, n, effect, alpha_level),
+                    "numeric": float(n), "precision": "numeric", "engine": "scipy",
+                    "requiredN": n, "power": _power_t(n, effect), "effect": effect, "alpha": alpha_level}
+
+        if how == "proportion":
+            observed = float(need(args, "p"))
+            if not 0 < observed < 1:
+                raise RpcError("DOMAIN_ERROR", "p 必须在 (0,1)", "")
+            z_alpha = float(normal_dist.ppf(1 - alpha_level / 2))
+            target = float(args.get("power") if args.get("power") is not None else 0.8)
+            z_beta = float(normal_dist.ppf(target))
+            delta = abs(observed - 0.5)
+            n = int(np.ceil((z_alpha + z_beta) ** 2 * 0.25 / (delta ** 2)))
+            power_at_n = float(1 - normal_dist.cdf(z_alpha - np.sqrt(n) * delta / 0.5))
+            return {"value": "单样本比例检验（对 0.5）：p={}、α={}、功效 {:.2g} → 需要 n={}".format(
+                        observed, alpha_level, target, n),
+                    "numeric": float(n), "precision": "numeric", "engine": "scipy",
+                    "requiredN": n, "power": power_at_n, "p": observed, "alpha": alpha_level}
+
+        raise RpcError("METHOD_NOT_FOUND", "未知 power 方法：" + how, "ttest（effect/n/power）/ proportion（p/n）")
+
+    if op == "ci":
+        alpha_level = float(args.get("alpha") if args.get("alpha") is not None else 0.05)
+        if not 0 < alpha_level < 1:
+            raise RpcError("DOMAIN_ERROR", "alpha 必须在 (0,1)", "常用 0.05")
+        ratio = args.get("proportion")
+        count = args.get("p")
+        if (ratio is not None or count is not None) and args.get("n") is not None:
+            trials = float(args.get("n"))
+            if trials <= 0:
+                raise RpcError("DOMAIN_ERROR", "n 必须为正整数", "")
+            if ratio is not None:
+                prob = float(ratio)
+                if not 0.0 <= prob <= 1.0:
+                    raise RpcError("DOMAIN_ERROR", "proportion 必须落在 [0,1]", "")
+                successes = prob * trials
+            else:
+                successes = float(count)
+                if not 0.0 <= successes <= trials:
+                    raise RpcError("DOMAIN_ERROR", "p（成功次数）必须落在 [0,n]", "")
+                prob = successes / trials
+            z_crit = float(st.norm.ppf(1 - alpha_level / 2))
+            denom = 1 + z_crit ** 2 / trials
+            centre = (prob + z_crit ** 2 / (2 * trials)) / denom
+            half = z_crit * np.sqrt(prob * (1 - prob) / trials + z_crit ** 2 / (4 * trials ** 2)) / denom
+            lower = max(0.0, float(centre - half))
+            upper = min(1.0, float(centre + half))
+            return {"value": "Wilson 比例区间：{}/{} = {:.4g}，{}% 置信区间 [{:.4g}, {:.4g}]".format(
+                        successes, trials, prob, 100 * (1 - alpha_level), lower, upper),
+                    "numeric": prob, "precision": "numeric", "engine": "scipy",
+                    "method": "wilson", "estimate": prob, "lower": lower, "upper": upper, "alpha": alpha_level}
+        values = np.array(need_number_list(need(args, "data"), "data"), dtype=float)
+        if values.size < 2:
+            raise RpcError("ARITY_MISMATCH", "均值区间至少需要 2 个样本", "")
+        mean = float(values.mean())
+        stderr = float(values.std(ddof=1) / np.sqrt(values.size))
+        t_crit = float(st.t.ppf(1 - alpha_level / 2, values.size - 1))
+        margin = t_crit * stderr
+        return {"value": "均值 {}，{}% t 区间 [{:.6g}, {:.6g}]（±{:.6g}）".format(
+                    mean, 100 * (1 - alpha_level), mean - margin, mean + margin, margin),
+                "numeric": margin, "precision": "numeric", "engine": "scipy",
+                "method": "t", "estimate": mean, "lower": mean - margin, "upper": mean + margin,
+                "margin": margin, "alpha": alpha_level, "df": int(values.size - 1)}
+
     data = need_number_list(need(args, "data"), "data")
     arr = np.array(data, dtype=float)
     if op == "describe":
@@ -502,6 +640,161 @@ def cap_stats(args):
         res = st.ttest_ind(arr, other, equal_var=False)
         return {"value": "t={:.6g} p={:.6g}".format(float(res.statistic), float(res.pvalue)),
                 "numeric": float(res.pvalue), "precision": "numeric", "engine": "scipy"}
+    if op == "anova":
+        groups_raw = args.get("groups")
+        if not isinstance(groups_raw, list) or len(groups_raw) != arr.size:
+            raise RpcError("ARITY_MISMATCH", "anova 需要 groups（与 data 等长的组标签）", '例如 groups: ["a","a","b","b"]')
+        labels = [str(g) for g in groups_raw]
+        keys = sorted(set(labels))
+        if len(keys) < 2:
+            raise RpcError("DOMAIN_ERROR", "至少需要 2 组才能做方差分析", "")
+        buckets = [arr[np.array([l == k for l in labels])] for k in keys]
+        if any(b.size == 0 for b in buckets):
+            raise RpcError("DOMAIN_ERROR", "存在空组", "")
+        grand = float(arr.mean())
+        ss_between = float(sum(b.size * (b.mean() - grand) ** 2 for b in buckets))
+        ss_within = float(sum(((b - b.mean()) ** 2).sum() for b in buckets))
+        df_between = len(keys) - 1
+        df_within = int(arr.size - len(keys))
+        if df_within <= 0:
+            raise RpcError("ARITY_MISMATCH", "每组的样本数不足以估计组内方差", "")
+        f_value = (ss_between / df_between) / (ss_within / df_within) if ss_within > 0 else float("inf")
+        p_value = float(st.f.sf(f_value, df_between, df_within))
+        means = {k: float(b.mean()) for k, b in zip(keys, buckets)}
+        return {"value": "单因素 ANOVA：F({},{})={:.6g}，p={:.6g}，组均值 {}".format(
+                    df_between, df_within, f_value, p_value, means),
+                "numeric": p_value, "precision": "numeric", "engine": "scipy",
+                "F": float(f_value), "pValue": p_value, "df": [df_between, df_within],
+                "ssBetween": ss_between, "ssWithin": ss_within,
+                "msBetween": ss_between / df_between, "msWithin": ss_within / df_within,
+                "means": means}
+
+    if op == "bayes":
+        how = str(args.get("method") or "beta").lower()
+        alpha_level = float(args.get("alpha") if args.get("alpha") is not None else 0.05)
+        if how == "beta":
+            if np.any((arr != 0) & (arr != 1)):
+                raise RpcError("DOMAIN_ERROR", "beta 共轭要求 data 全是 0/1", "连续数据用 method=normal")
+            prior_a = float(args.get("priorA") if args.get("priorA") is not None else 1.0)
+            prior_b = float(args.get("priorB") if args.get("priorB") is not None else 1.0)
+            if prior_a <= 0 or prior_b <= 0:
+                raise RpcError("DOMAIN_ERROR", "priorA/priorB 必须为正", "")
+            successes = float(arr.sum())
+            failures = float(arr.size - successes)
+            post_a, post_b = prior_a + successes, prior_b + failures
+            mean = post_a / (post_a + post_b)
+            lower, upper = (float(v) for v in st.beta.ppf([alpha_level / 2, 1 - alpha_level / 2], post_a, post_b))
+            return {"value": "Beta-Binomial 后验：Beta({:.4g}, {:.4g})，均值 {:.4g}，{}% 可信区间 [{:.4g}, {:.4g}]".format(
+                        post_a, post_b, mean, 100 * (1 - alpha_level), lower, upper),
+                    "numeric": mean, "precision": "numeric", "engine": "scipy",
+                    "method": "beta", "prior": [prior_a, prior_b], "posterior": [post_a, post_b],
+                    "successes": successes, "failures": failures,
+                    "posteriorMean": mean, "lower": lower, "upper": upper}
+        if how == "normal":
+            mu0 = float(args.get("priorMean") if args.get("priorMean") is not None else 0.0)
+            sd0 = float(args.get("priorSd") if args.get("priorSd") is not None else 1.0)
+            if sd0 <= 0:
+                raise RpcError("DOMAIN_ERROR", "priorSd 必须为正", "")
+            sigma = args.get("sigma")
+            sigma = float(sigma) if sigma is not None else (float(arr.std(ddof=1)) if arr.size > 1 else 1.0)
+            if sigma <= 0:
+                sigma = 1.0
+            n = arr.size
+            precision = 1.0 / sd0 ** 2 + n / sigma ** 2
+            post_mean = (mu0 / sd0 ** 2 + float(arr.sum()) / sigma ** 2) / precision
+            post_sd = float(np.sqrt(1.0 / precision))
+            z_crit = float(st.norm.ppf(1 - alpha_level / 2))
+            lower, upper = post_mean - z_crit * post_sd, post_mean + z_crit * post_sd
+            return {"value": "Normal-Normal 后验：均值 {:.6g}，sd {:.6g}，{}% 可信区间 [{:.6g}, {:.6g}]".format(
+                        post_mean, post_sd, 100 * (1 - alpha_level), lower, upper),
+                    "numeric": post_mean, "precision": "numeric", "engine": "scipy",
+                    "method": "normal", "prior": [mu0, sd0], "posterior": [post_mean, post_sd],
+                    "posteriorMean": post_mean, "lower": lower, "upper": upper}
+        raise RpcError("METHOD_NOT_FOUND", "未知 bayes 方法：" + how, "beta / normal")
+
+    if op == "bootstrap":
+        draws = int(args.get("draws") if args.get("draws") is not None else 2000)
+        if draws < 100:
+            raise RpcError("DOMAIN_ERROR", "draws 至少 100（否则区间噪声过大）", "常用 2000")
+        seed = int(args.get("seed") if args.get("seed") is not None else 20261130)
+        stat_kind = str(args.get("method") or "mean").lower()
+        if stat_kind not in ("mean", "median"):
+            raise RpcError("METHOD_NOT_FOUND", "bootstrap 只支持 mean / median", "")
+        alpha_level = float(args.get("alpha") if args.get("alpha") is not None else 0.05)
+        rng = np.random.default_rng(seed)
+        estimate = float(arr.mean() if stat_kind == "mean" else np.median(arr))
+        boot = np.empty(draws)
+        for i in range(draws):
+            sample = rng.choice(arr, size=arr.size, replace=True)
+            boot[i] = float(sample.mean() if stat_kind == "mean" else np.median(sample))
+        pct_lower, pct_upper = (float(v) for v in np.percentile(boot, [100 * alpha_level / 2, 100 * (1 - alpha_level / 2)]))
+        basic_lower = 2 * estimate - pct_upper
+        basic_upper = 2 * estimate - pct_lower
+        return {"value": "bootstrap {}（{} 次）：估计 {:.6g}，百分位区间 [{:.6g}, {:.6g}]，basic 区间 [{:.6g}, {:.6g}]".format(
+                    stat_kind, draws, estimate, pct_lower, pct_upper, basic_lower, basic_upper),
+                "numeric": estimate, "precision": "numeric", "engine": "numpy",
+                "statistic": stat_kind, "draws": draws, "seed": seed,
+                "estimate": estimate, "percentile": [pct_lower, pct_upper],
+                "basic": [basic_lower, basic_upper], "stdError": float(boot.std(ddof=1))}
+
+    if op == "mest":
+        cutoff = float(args.get("c") if args.get("c") is not None else 1.345)
+        if cutoff <= 0:
+            raise RpcError("DOMAIN_ERROR", "Huber 常数 c 必须为正", "95% 效率约 1.345")
+        location = float(np.median(arr))
+        scale = 1.4826 * float(np.median(np.abs(arr - location)))
+        if scale == 0:
+            scale = float(arr.std(ddof=1)) or 1.0
+        iterations = 0
+        for iterations in range(1, 501):
+            residual = (arr - location) / scale
+            weight = np.where(np.abs(residual) <= cutoff, 1.0, cutoff / np.abs(residual))
+            updated = float((weight * arr).sum() / weight.sum())
+            if abs(updated - location) < 1e-12:
+                location = updated
+                break
+            location = updated
+        return {"value": "Huber M 估计：位置 {:.6g}（c={}，{} 次迭代），稳健尺度 {:.6g}".format(
+                    location, cutoff, iterations, scale),
+                "numeric": location, "precision": "numeric", "engine": "numpy",
+                "location": location, "scale": scale, "c": cutoff, "iterations": iterations}
+
+    if op == "loess":
+        other = np.array(need_number_list(need(args, "dataY"), "dataY"), dtype=float)
+        if other.size != arr.size:
+            raise RpcError("ARITY_MISMATCH", "loess 的 data 与 dataY 长度必须一致", "")
+        if arr.size < 3:
+            raise RpcError("ARITY_MISMATCH", "loess 至少需要 3 个点", "")
+        fraction = float(args.get("bandwidth") if args.get("bandwidth") is not None else 0.5)
+        if not 0 < fraction <= 1:
+            raise RpcError("DOMAIN_ERROR", "bandwidth 是带宽比例，必须落在 (0,1]", "")
+        span = max(2, int(round(fraction * arr.size)))
+        raw_eval = args.get("evalAt")
+        if raw_eval is None:
+            points = arr.copy()
+        elif isinstance(raw_eval, list):
+            points = np.array([float(v) for v in raw_eval], dtype=float)
+        else:
+            points = np.array([float(raw_eval)], dtype=float)
+        fitted = []
+        for x0 in points:
+            distance = np.abs(arr - x0)
+            width = float(np.partition(distance, min(span, arr.size) - 1)[min(span, arr.size) - 1])
+            if width <= 0:
+                width = 1e-12
+            weight = (1 - np.clip(distance / width, 0, 1) ** 3) ** 3
+            design_local = np.column_stack([np.ones(arr.size), arr])
+            gram = design_local.T @ (weight[:, None] * design_local)
+            rhs = design_local.T @ (weight * other)
+            try:
+                beta = np.linalg.solve(gram, rhs)
+            except np.linalg.LinAlgError:
+                beta = np.linalg.lstsq(gram, rhs, rcond=None)[0]
+            fitted.append(float(beta[0] + beta[1] * x0))
+        return {"value": "LOESS（span={}%）：在 {} 个点给出拟合值".format(int(round(fraction * 100)), len(fitted)),
+                "numeric": fitted[0] if fitted else 0.0, "precision": "numeric", "engine": "numpy",
+                "points": [float(v) for v in points], "fitted": fitted, "span": span, "fraction": fraction}
+
     if op in ("pearsonr", "spearmanr"):
         other = np.array(need_number_list(need(args, "dataY"), "dataY"), dtype=float)
         if arr.size != other.size:
@@ -510,7 +803,110 @@ def cap_stats(args):
         return {"value": "r={:.6g} p={:.6g}".format(float(res.statistic), float(res.pvalue)),
                 "numeric": float(res.statistic), "precision": "numeric", "engine": "scipy"}
     raise RpcError("NO_CAPABILITY", "未知 stats op：" + op,
-                   "可用：describe/ttest_1samp/ttest_ind/pearsonr/spearmanr/norm_cdf/norm_ppf")
+                   "可用：describe/ttest_1samp/ttest_ind/pearsonr/spearmanr/norm_cdf/norm_ppf/"
+                   "ci/anova/bayes/p_adjust/power/bootstrap/mest/loess")
+
+
+def cap_timeseries(args):
+    """时间序列与差分方程：AR(p) 拟合（Yule-Walker）、预测、ACF，以及 sympy 解一阶差分方程。"""
+    import numpy as np
+
+    op = (args.get("op") or "arima").lower()
+    if op not in ("arima", "diffeq"):
+        raise RpcError("METHOD_NOT_FOUND", "未知 timeseries op：" + op, "arima / diffeq")
+
+    if op == "diffeq":
+        import sympy as sp
+
+        text = str(need(args, "expr"))
+        if "=" not in text:
+            raise RpcError("ARITY_MISMATCH", "diffeq 需要 expr，形如 y(n+1) = 2*y(n) + 1", "")
+        left, right = text.split("=", 1)
+        n = sp.Symbol("n", integer=True)
+        y = sp.Function("y")
+        local = {"n": n, "y": y}
+        try:
+            lhs = sp.sympify(left, locals=local)
+            rhs = sp.sympify(right, locals=local)
+        except Exception as error:
+            raise RpcError("PARSE_ERROR", "差分方程解析失败：" + str(error), "写成 y(n+1) = a*y(n) + b")
+        raw_initial = args.get("y0")
+        if raw_initial is None:
+            raw_initial = args.get("initial")
+        if isinstance(raw_initial, dict):
+            raise RpcError("ARITY_MISMATCH", "diffeq 的初值请用 y0（数字）", "initial 是 ODE 参数，类型为 json，数字会被包成对象")
+        if raw_initial is None:
+            raise RpcError("ARITY_MISMATCH", "diffeq 需要 y0（y(0) 的值）", "例如 y0: 1")
+        if isinstance(raw_initial, list):
+            if not raw_initial:
+                raise RpcError("ARITY_MISMATCH", "initial 数组不能为空", "")
+            seed = float(raw_initial[0])
+        else:
+            seed = float(raw_initial)
+        try:
+            solution = sp.rsolve(sp.Eq(lhs, rhs), y(n), {y(0): sp.Float(seed)})
+        except Exception as error:
+            raise RpcError("NO_SOLUTION", "rsolve 未解出闭式：" + str(error), "试一阶线性或等比递推")
+        simplified = sp.simplify(solution)
+        terms = []
+        for k in range(1, 6):
+            terms.append(float(sp.N(simplified.subs(n, k))))
+        return {"value": "y(n) = " + sp.sstr(simplified) + "；前五项 " + str(terms),
+                "numeric": terms[0], "precision": "exact", "engine": "sympy",
+                "expression": sp.sstr(simplified), "firstTerms": terms, "initial": seed}
+
+    data = need_number_list(need(args, "data"), "data")
+    series = np.array(data, dtype=float)
+    if series.size < 6:
+        raise RpcError("ARITY_MISMATCH", "时间序列至少 6 个观测", "")
+    if not np.all(np.isfinite(series)):
+        raise RpcError("DOMAIN_ERROR", "序列含非有限值", "先清洗缺失值")
+    order = int(args.get("orderP") if args.get("orderP") is not None else 1)
+    if not 1 <= order <= min(10, series.size - 2):
+        raise RpcError("DOMAIN_ERROR", "AR 阶数必须在 1..min(10, n-2)", "常用 1..3")
+
+    centered = series - series.mean()
+    variance = float(np.dot(centered, centered))
+    if variance <= 0:
+        raise RpcError("DOMAIN_ERROR", "序列方差为 0，无法拟合", "")
+    max_lag = min(series.size - 1, order + 2)
+    acf = [float(np.dot(centered[:-k], centered[k:]) / variance) for k in range(1, max_lag + 1)]
+    toeplitz = np.empty((order, order))
+    rhs = np.empty(order)
+    for i in range(order):
+        rhs[i] = acf[i]
+        for j in range(order):
+            lag = abs(i - j)
+            toeplitz[i, j] = 1.0 if lag == 0 else acf[lag - 1]
+    try:
+        phi = np.linalg.solve(toeplitz, rhs)
+    except np.linalg.LinAlgError:
+        raise RpcError("NO_CONVERGENCE", "Yule-Walker 方程奇异", "降低阶数")
+    residual_variance = float(np.var(centered) * max(1e-12, 1.0 - float(np.dot(phi, rhs))))
+    aic = float(series.size * np.log(residual_variance) + 2 * order)
+
+    horizon = int(args.get("horizon") if args.get("horizon") is not None else 3)
+    if not 1 <= horizon <= 100:
+        raise RpcError("DOMAIN_ERROR", "horizon 必须在 1..100", "")
+    history = [float(v) for v in centered[-order:]]
+    forecast = []
+    for _ in range(horizon):
+        take = history[-order:][::-1] if order > 1 else [history[-1]]
+        step = float(np.dot(phi, np.array(take[:order], dtype=float)))
+        forecast.append(float(series.mean() + step))
+        history.append(step)
+
+    roots = np.roots(np.concatenate([[1.0], -phi])) if order > 0 else np.array([1.0])
+    stationary = bool(np.all(np.abs(roots) > 1.0))
+    return {"value": "AR({})：phi={}，sigma²={:.6g}，AIC={:.6g}；{} 步预测 {}".format(
+                order, np.array2string(phi, precision=5, threshold=np.inf),
+                residual_variance, aic, horizon,
+                np.array2string(np.array(forecast), precision=5, threshold=np.inf)),
+            "numeric": float(forecast[0]) if forecast else 0.0,
+            "precision": "numeric", "engine": "numpy",
+            "phi": [float(v) for v in phi], "sigma2": residual_variance, "aic": aic,
+            "acf": acf, "forecast": forecast, "stationary": stationary,
+            "mean": float(series.mean()), "order": order}
 
 
 def cap_optimize(args):
@@ -2138,6 +2534,13 @@ def cap_complex(args):
 def cap_econometrics(args):
     import numpy as np
 
+    op = (args.get("op") or "fixed_effects").lower()
+    if op == "gmm":
+        return _econ_gmm(args)
+    if op == "discrete":
+        return _econ_discrete(args)
+    if op == "dynamic_panel":
+        return _econ_dynamic_panel(args)
     y = np.array(need_number_list(need(args, "labels"), "labels"), dtype=float)
     groups_raw = args.get("groups")
     if not isinstance(groups_raw, list) or len(groups_raw) != y.size:
@@ -2169,10 +2572,161 @@ def cap_econometrics(args):
     total_ss = float((y_within ** 2).sum())
     residual_ss = float(((y_within - predicted) ** 2).sum())
     r2 = 1.0 - residual_ss / total_ss if total_ss > 0 else 1.0
+    if op == "random_effects":
+        per_group = [np.array([g == key for g in labels]) for key in unique]
+        if any(int(mask.sum()) < 2 for mask in per_group):
+            raise RpcError("ARITY_MISMATCH", "随机效应要求每个个体至少 2 期", "")
+        n_obs, n_groups, k = y.size, len(unique), design.shape[1]
+        within_fit = np.linalg.lstsq(x_within, y_within, rcond=None)[0]
+        resid_within = y_within - x_within @ within_fit
+        df_within = n_obs - n_groups - k
+        if df_within <= 0:
+            raise RpcError("ARITY_MISMATCH", "自由度不足（样本数 ≤ 个体数 + 变量数）", "")
+        sigma2_e = float((resid_within ** 2).sum() / df_within)
+        group_x = np.array([design[mask].mean(axis=0) for mask in per_group])
+        group_y = np.array([y[mask].mean() for mask in per_group])
+        between_fit = np.linalg.lstsq(group_x, group_y, rcond=None)[0]
+        resid_between = group_y - group_x @ between_fit
+        df_between = n_groups - k
+        sigma2_b = float(max(0.0, (resid_between ** 2).sum() / df_between)) if df_between > 0 else 0.0
+        periods = n_obs / n_groups
+        pooled = sigma2_e + periods * sigma2_b
+        theta = float(1 - np.sqrt(sigma2_e / pooled)) if pooled > 0 else 0.0
+        y_tilde, x_tilde = y.copy(), design.copy()
+        for mask in per_group:
+            y_tilde[mask] = y[mask] - theta * y[mask].mean()
+            x_tilde[mask] = design[mask] - theta * design[mask].mean(axis=0)
+        re_coef = np.linalg.lstsq(x_tilde, y_tilde, rcond=None)[0]
+        return {"value": "随机效应（Swamy-Arora）：theta={:.4g}，系数 {}，sigma²_u={:.4g}，sigma²_e={:.4g}".format(
+                    theta, np.array2string(re_coef, precision=5, threshold=np.inf), sigma2_b, sigma2_e),
+                "numeric": float(re_coef[0]), "precision": "numeric", "engine": "numpy",
+                "coefficients": [float(c) for c in re_coef], "theta": theta,
+                "sigma2U": sigma2_b, "sigma2E": sigma2_e, "groups": n_groups}
+
+    if op != "fixed_effects":
+        raise RpcError("METHOD_NOT_FOUND", "未知 econometrics op：" + op,
+                       "fixed_effects/random_effects/gmm/discrete/dynamic_panel")
+
     return {"value": "固定效应（组内）系数 = {}，组内 R²={:.4g}，{} 个个体".format(
                 np.array2string(coefficient, precision=5, threshold=np.inf), r2, len(unique)),
             "numeric": r2, "precision": "numeric", "engine": "numpy",
             "coefficients": [float(c) for c in coefficient]}
+
+
+def _econ_dynamic_panel(args):
+    """动态面板：一阶差分 + y(t-2) 作工具变量的 IV 估计（Arellano-Bond 的最小版本）。"""
+    import numpy as np
+
+    y = np.array(need_number_list(need(args, "labels"), "labels"), dtype=float)
+    raw_groups = args.get("groups")
+    if raw_groups is None:
+        raise RpcError("ARITY_MISMATCH", "dynamic_panel 需要 groups（个体标签）", "")
+    labels = [str(v) for v in raw_groups]
+    if len(labels) != y.size:
+        raise RpcError("ARITY_MISMATCH", "groups 长度必须等于 labels（y）", "")
+    lag = int(args.get("nLags") if args.get("nLags") is not None else 1)
+    if lag != 1:
+        raise RpcError("METHOD_NOT_FOUND", "dynamic_panel 目前只实现一阶滞后（nLags=1）", "")
+    delta_y, delta_x, instruments = [], [], []
+    for key in dict.fromkeys(labels):
+        seq = y[np.array([g == key for g in labels])]
+        if seq.size < 3:
+            continue
+        for t in range(2, seq.size):
+            delta_y.append(float(seq[t] - seq[t - 1]))
+            delta_x.append(float(seq[t - 1] - seq[t - 2]))
+            instruments.append(float(seq[t - 2]))
+    if len(delta_y) < 3:
+        raise RpcError("ARITY_MISMATCH", "差分后样本太少（每个个体至少 3 期）", "")
+    dy = np.array(delta_y)
+    dx = np.array(delta_x)
+    iv = np.array(instruments)
+    cross = float(np.dot(dx, iv))
+    if abs(cross) < 1e-12 or float(np.dot(iv, iv)) < 1e-24:
+        raise RpcError("NO_CONVERGENCE", "工具变量与差分滞后项不相关", "检查序列是否近似随机游走")
+    rho = float(np.dot(dy, iv) / cross)
+    residual = dy - rho * dx
+    sigma2 = float(np.dot(residual, residual) / max(1, dy.size - 1))
+    return {"value": "动态面板（一阶差分 IV）：rho={:.6g}，n={}，工具变量 y(t-2)".format(rho, dy.size),
+            "numeric": rho, "precision": "numeric", "engine": "numpy",
+            "rho": rho, "observations": int(dy.size), "sigma2": sigma2}
+
+
+def _econ_gmm(args):
+    """两步有效 GMM（线性模型，工具变量 Z）。"""
+    import numpy as np
+    from scipy import stats as st
+
+    y = np.array(need_number_list(need(args, "data"), "data"), dtype=float)
+    x_raw = args.get("design")
+    z_raw = args.get("instruments")
+    if x_raw is None or z_raw is None:
+        raise RpcError("ARITY_MISMATCH", "gmm 需要 design（X）与 instruments（Z）", "")
+    X = np.array(need_matrix(x_raw), dtype=float)
+    Z = np.array(need_matrix(z_raw), dtype=float)
+    if X.shape[0] != y.size or Z.shape[0] != y.size:
+        raise RpcError("ARITY_MISMATCH", "X/Z 的行数必须等于 y 长度", "")
+    if Z.shape[1] < X.shape[1]:
+        raise RpcError("DOMAIN_ERROR", "工具变量数必须不少于参数个数（否则不可识别）", "")
+    ztz_inv = np.linalg.pinv(Z.T @ Z)
+    first = np.linalg.pinv(X.T @ Z @ ztz_inv @ Z.T @ X) @ (X.T @ Z @ ztz_inv @ Z.T @ y)
+    moment = Z * (y - X @ first)[:, None]
+    weight = np.linalg.pinv(moment.T @ moment / y.size)
+    beta = np.linalg.pinv(X.T @ Z @ weight @ Z.T @ X) @ (X.T @ Z @ weight @ Z.T @ y)
+    residual = y - X @ beta
+    j_stat = float(y.size * (Z.T @ residual) @ weight @ (Z.T @ residual))
+    df = int(Z.shape[1] - X.shape[1])
+    p_value = float(st.chi2.sf(j_stat, df)) if df > 0 else None
+    return {"value": "GMM 系数 {}，J={:.6g}（df={}），过度识别检验 p={}".format(
+                np.array2string(beta, precision=5, threshold=np.inf), j_stat, df,
+                "n/a" if p_value is None else "{:.4g}".format(p_value)),
+            "numeric": float(beta[0]), "precision": "numeric", "engine": "numpy",
+            "coefficients": [float(c) for c in beta], "jStat": j_stat, "df": df,
+            "pValue": p_value, "instruments": int(Z.shape[1])}
+
+
+def _econ_discrete(args):
+    """二元离散选择模型（logit / probit 的极大似然）。"""
+    import numpy as np
+    from scipy import optimize as opt
+    from scipy import stats as st
+
+    y = np.array(need_number_list(need(args, "data"), "data"), dtype=float)
+    x_raw = args.get("design")
+    if x_raw is None:
+        raise RpcError("ARITY_MISMATCH", "discrete 需要 design（X）", "")
+    X = np.array(need_matrix(x_raw), dtype=float)
+    if X.shape[0] != y.size:
+        raise RpcError("ARITY_MISMATCH", "X 的行数必须等于 y 长度", "")
+    if not set(float(v) for v in np.unique(y)).issubset({0.0, 1.0}):
+        raise RpcError("DOMAIN_ERROR", "discrete 的 data 必须是 0/1", "")
+    link = str(args.get("link") or "logit").lower()
+    if link not in ("logit", "probit"):
+        raise RpcError("METHOD_NOT_FOUND", "未知 link：" + link, "logit / probit")
+    design = np.column_stack([np.ones(X.shape[0]), X])
+
+    def negative_log_likelihood(beta):
+        eta = design @ beta
+        prob = st.norm.cdf(eta) if link == "probit" else 1.0 / (1.0 + np.exp(-eta))
+        prob = np.clip(prob, 1e-12, 1 - 1e-12)
+        return -float(np.sum(y * np.log(prob) + (1 - y) * np.log(1 - prob)))
+
+    fit = opt.minimize(negative_log_likelihood, np.zeros(design.shape[1]), method="BFGS")
+    if not fit.success:
+        raise RpcError("NO_CONVERGENCE", "离散选择模型未收敛：" + str(fit.message), "检查共线性")
+    beta = np.array(fit.x, dtype=float)
+    eta_bar = float(np.mean(design @ beta))
+    if link == "probit":
+        marginal = beta * float(st.norm.pdf(eta_bar))
+    else:
+        prob_bar = 1.0 / (1.0 + np.exp(-eta_bar))
+        marginal = beta * prob_bar * (1 - prob_bar)
+    return {"value": "{}：系数 {}，对数似然 {:.6g}（{} 个观测）".format(
+                link, np.array2string(beta, precision=5, threshold=np.inf), -float(fit.fun), y.size),
+            "numeric": float(beta[0]), "precision": "numeric", "engine": "scipy",
+            "link": link, "coefficients": [float(c) for c in beta],
+            "logLikelihood": -float(fit.fun), "marginalEffects": [float(c) for c in marginal],
+            "converged": bool(fit.success), "separation": bool(np.max(np.abs(beta)) > 20)}
 
 
 def cap_proof(args):
@@ -3693,6 +4247,7 @@ HANDLERS = {
     "limit": cap_limit,
     "linalg": cap_linalg,
     "stats": cap_stats,
+    "timeseries": cap_timeseries,
     "optimize": cap_optimize,
     "root_find": cap_root_find,
     "number_theory": cap_number_theory,

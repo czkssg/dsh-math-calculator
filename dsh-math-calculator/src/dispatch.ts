@@ -227,7 +227,7 @@ const FALLBACK_CAPABILITIES = new Set([
   'lie', 'diffgeom', 'complex', 'econometrics', 'proof',
   'groebner', 'category', 'homology', 'operator', 'proofcheck', 'grouprep',
   'numberfield',
-  'graph_alg', 'qp', 'sobol', 'wavelet', 'cox', 'fem2d', 'algebra', 'specfun', 'numethods',
+  'graph_alg', 'qp', 'sobol', 'wavelet', 'cox', 'fem2d', 'algebra', 'specfun', 'numethods', 'timeseries',
 ])
 
 /**
@@ -809,7 +809,7 @@ export function dispatchNew(operation: string, rawArgs: Record<string, unknown>)
         'transition', 'points', 'sizes', 'output', 'input',
         'tensor', 'rank', 'signal', 'dictionary', 'sparsity', 'kernel', 'rhs', 'nodes',
         'a', 'b', 'c', 'alpha', 'elements', 'relations',
-        'observations', 'x0', 'p0', 'q', 'r', 'h', 'step_size', 'burn', 'queryPoint', 'model',
+        'observations', 'y0', 'x0', 'p0', 'q', 'r', 'h', 'step_size', 'burn', 'queryPoint', 'model',
         'sill', 'range', 'nugget', 'times', 'events', 'times2', 'events2', 'point',
         'factors', 'fraction', 'levels', 'steps', 'iterations', 'bandwidth', 'logpdf', 'clauses', 'varCount', 'treated',
         'polyA', 'polyB', 'moduli', 'residues', 'modulus', 'phi',
@@ -825,6 +825,8 @@ export function dispatchNew(operation: string, rawArgs: Record<string, unknown>)
         'dimension', 'scramble', 'level', 'covariates', 'gridN',
         'matA', 'vecB', 'nodesX', 'nodesY', 'evalAt', 'method', 'nIter', 'hSeq', 'errSeq', 'valSeq', 'orderP', 'tol', 'maxIter',
         'matrixB', 'colorCount', 'directed',
+        'draws', 'effect', 'power', 'pvals', 'weights', 'nLags', 'link', 'evalAt',
+        'priorA', 'priorB', 'priorMean', 'priorSd', 'sigma', 'instruments', 'horizon', 'proportion',
 ])
       const aliases: Record<string, string> = { expression: 'expr', variable: 'var', degree: 'order' }
       const rawArgs = args as Record<string, unknown>
