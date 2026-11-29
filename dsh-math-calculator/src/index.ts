@@ -7,6 +7,7 @@
  * @module dsh-math-calculator/index
  */
 
+import { randomUUID } from 'node:crypto'
 import { mathExecuteTool, bindLegacy, setToolContext } from './tool.js'
 import { createMathEngineService, MATH_ENGINE_SERVICE } from './service.js'
 import { buildSystemPromptSection } from './awareness.js'
@@ -129,10 +130,16 @@ export function apply(ctx: any): void {
           const detection = shouldPromptNow(sessionKey, text, step, toolUsedInSession, detectorConfig)
           if (!detection.shouldPrompt) return decision
 
-          // 插入提醒：作为一条 system 角色的提示消息追加在用户消息之后
+          // 插入提醒：作为一条 system 角色的提示消息追加在用户消息之后。
+          //
+          // 必须自带 id / source / 块数组 content —— 宿主下游会按普通消息处理它：
+          // session-reference 读 message.source.kind、mailbox 对 content 做 flatMap。
+          // 裸 { role, content: 字符串 } 会让它们抛 TypeError（2026-11-29 实测崩溃）。
           const reminder = {
+            id: randomUUID(),
             role: 'system',
-            content: buildReminderMessage(detection),
+            content: [{ type: 'text', text: buildReminderMessage(detection) }],
+            source: { kind: 'system' },
           }
           recordPrompt(sessionKey, step)
 

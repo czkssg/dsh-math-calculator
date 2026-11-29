@@ -49,9 +49,9 @@ whenToUse: 用户提到世界观、架空设定、推演、星球参数、重力
 
 ### kernel：本地内核（符号 + 科学计算，68 个能力）
 
-TS 侧无 sympy/scipy，重型数学走本地 Python 内核（常驻进程，JSON-RPC over stdio）。
+重型数学走本地 Python 内核（常驻进程，JSON-RPC over stdio）。
 
-**68 个能力**，参数名一律用 `{capability:"capabilities"}` 查：
+参数名一律用 `{capability:"capabilities"}` 查：
 
 | 类别 | 能力 |
 |---|---|
@@ -64,7 +64,7 @@ TS 侧无 sympy/scipy，重型数学走本地 Python 内核（常驻进程，JSO
 - **不装内核也能用**：内置 872 条公式照常工作。integrate/differentiate/simplify/solve 自动回退内置（notice 说明）；dsolve/series/limit/linalg 无等价物，直接报 `unavailable`，不硬猜。
 - 常驻进程：首调约 1 s，之后 4~7 ms。
 - 表达式过 AST 白名单（非 `eval`）：`__import__`、属性访问会被拒。
-- **参数名别猜**：数值类用 `data`/`matrix`/`vars`/`bracket`/`system`，不是 `expression`。不确定先 `{capability:"capabilities"}`。
+- **参数名别猜**：数值类用 `data`/`matrix`/`vars`/`bracket`/`system`，不是 `expression`。不确定先 `{capability:"capabilities"}`（各能力 op 也在这里）。
 
 ### derive：推演与对账
 

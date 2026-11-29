@@ -4,6 +4,25 @@
 
 ## [未发布]
 
+### W8：敏感性与实验设计（sensitivity / doe / sobol 各扩 op，15 项子能力）
+
+- `sensitivity` 改为按 `op` 分派：gradient（默认，原局部弹性 ∂y/∂x·x/y）、sobol（Saltelli 三联方差分解，返回一阶 / 总效应 / 二阶指数）、pce（多项式混沌，Legendre 基 + LHS 采样，返回 R² 与残差标准差）、gp（高斯过程代理，RBF 核，可选长度尺度与噪声）、mc（蒙特卡洛传播，给出 sd 与 95% 区间）；未知 op 报 NO_CAPABILITY 并列出可用值。
+- `doe` 改为按 `op` 分派：full（默认，原全因子）、fraction（Hadamard 部分因子，报分辨度 III/IV/V 与混杂对）、rsm（中心复合设计，轴点 α=(2^f)^(1/4)）、doptimal（Fedorov 交换，最大化 log|X'X|）、blocking（区组划分）、analysis（主效应 / 交互 / 平方和分解）。
+- `sobol` 扩 4 个 op：halton、lhs（拉丁超立方，每维恰好分层）、variance_reduction（控制变量法）、quality（卡方 + 游程检验）；不带 op 仍给原 Sobol 序列。
+- PCE 实现要点：基函数按指数重数逐变量乘 √(2p+1)·P_p(2u−1)；样本量取 max(200, 10×项数) 且不低于 4·(degree+1)^dim；归一用样本方差；R² < 0.9 时明确提示「多项式基对强非线性只到投影近似，别当精确方差分解」。
+- 实测锚点：Ishigami（三变量）Sobol 一阶 S1(x)=0.3135、S1(y)=0.4424、S1(z)≈0，总效应 ST(x)=0.5575、ST(z)=0.2436，二阶 S2(x,z)=0.2441（理论 0.3139 / 0.4424 / 0 / 0.2437）；PCE degree=6 对 Ishigami 给出 S1(x)=0.3140、R²=0.9844；多项式 1+2x+3y+4xy 的 PCE R²=1；GP 对 x²+y 在 (0.5,0.5) 预测 0.7500；LHS 32 点每维 32 层全填满；控制变量法估计 E[e^x] 方差 0.2436 → 0.00395（降 98.4%）；2^4 部分因子 8 次运行分辨度 III；2 因子 RSM 轴点 α=√2、9 次运行、|X'X|=32768；D-最优从 8 候选选 5 点 log|X'X|=4.5643；2 因子 2 区组每块 2 次；2×2 析因响应 [1,5,3,9] 的主效应 ±5 与 ±3、交互 ±1。
+- 记录一处实现陷阱：`degree` 曾在 dispatch 的别名表里被改写成 `order`，导致 PCE 永远收不到阶数（degree=6 与 3 结果相同）；别名表现在只保留 expression→expr、variable→var。
+- 子能力清单进度：✓ 212 → 227，◐ 30 → 28，✗ 169 → 156；进入批次 168 → 153。
+- 守护：test-v3/r134-kernel-w8.mjs（38 项，含三个能力未知 op 必须报 unknown_subcommand、PCE 对超越函数必须自报低 R²）。
+- `capabilities` 里 sensitivity / doe / sobol 的 params 与 desc 补齐 op 取值（此前只写旧参数，AI 查不到新 op）。
+
+### 另修：agent/pre-step 提醒消息缺 id/source 导致宿主崩溃
+
+- 现象：某些轮次宿主抛 `Cannot read properties of undefined (reading 'kind')` 而崩溃。
+- 根因：`src/index.ts` 的 pre-step 钩子往 `decision.messages` 追加裸 `{ role: 'system', content: 字符串 }`，没有 `id`、没有 `source`；宿主下游按普通消息处理它 —— session-reference 读 `message.source.kind`、mailbox 对 `content` 做 flatMap，两者都抛 TypeError。
+- 修法：提醒消息改为 `{ id: randomUUID(), role: 'system', content: [{ type: 'text', text }], source: { kind: 'system' } }`。
+- 守护：test-v3/r135-reminder-message.mjs（17 项：该注入时注入且结构完整；简单算术、本会话已用过插件、kind 非 enter、空消息四种情况都不注入；每会话上限 3 次；冷却期内不重复）。
+
 ### W7：计算几何与地统计（geometry 新 6 op + kriging 扩 4 op，10 项子能力）
 
 - 新增内核能力 `geometry`：hull（凸包，2D 用鞋带公式给面积、按顶点序给周长）、delaunay（三角剖分，三角形数与总面积）、voronoi（有限单元数与面积，同时报无界单元数）、intersect（凸多边形裁剪，Sutherland–Hodgman）、locate（点定位，边界算内，支持多边形集合）、segments（线段求交，返回交点与两侧参数，平行单独标记）；未知 op 报 NO_CAPABILITY。

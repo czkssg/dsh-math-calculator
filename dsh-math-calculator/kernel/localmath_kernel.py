@@ -117,12 +117,12 @@ CAPABILITIES = {
     "kalman": {"domain": "state_estimation", "engine": "numpy",
                "params": ["observations", "x0?", "p0?", "a?", "q?", "r?", "h?"],
                "desc": "标量卡尔曼滤波，返回滤波序列与终态"},
-    "sensitivity": {"domain": "uncertainty", "engine": "numpy",
-                    "params": ["expr", "vars", "point"],
-                    "desc": "局部灵敏度 ∂y/∂x·(x/y)，数值中心差分"},
+    "sensitivity": {"domain": "uncertainty", "engine": "numpy+sympy",
+                    "params": ["op?", "expr", "vars", "point?", "ranges?", "samples?", "degree?", "lengthScale?", "noise?", "seed?"],
+                    "desc": "op 缺省 gradient（局部弹性 ∂y/∂x·x/y）；sobol（Saltelli 方差分解，首/总/二阶指数）；pce（多项式混沌，含 R²）；gp（高斯过程代理）；mc（蒙特卡洛传播）"},
     "doe": {"domain": "experimental_design", "engine": "numpy",
-            "params": ["factors", "levels?", "fraction?"],
-            "desc": "全因子设计；factors 为因子个数 1..7（整数，不是因子名列表），levels 为水平数 2..5；fraction 为部分因子次数（Hadamard）"},
+            "params": ["op?", "factors?", "levels?", "fraction?", "runs?", "centerPoints?", "blocks?", "points?", "values?"],
+            "desc": "op 缺省 full（全因子，factors 1..7、levels 2..5）；fraction（部分因子 Hadamard，报分辨度与混杂）；rsm（中心复合，轴点 α）；doptimal（Fedorov 交换）；blocking（区组）；analysis（主效应与交互）"},
     "mcmc": {"domain": "mcmc", "engine": "numpy",
              "params": ["logpdf", "x0?", "steps?", "burn?", "step_size?"],
              "desc": "Metropolis-Hastings 采样，返回均值/方差/接受率"},
@@ -208,8 +208,8 @@ CAPABILITIES = {
            "params": ["hessian", "linear?", "ineq?", "ineqB?", "lower?"],
            "desc": "二次规划 min 0.5 x^T Q x + c^T x，约束 A x <= b 与下界"},
     "sobol": {"domain": "numerical_analysis", "engine": "scipy",
-              "params": ["dimension?", "samples?", "scramble?"],
-              "desc": "Sobol 低差异序列，返回点集与星差"},
+              "params": ["op?", "dimension?", "samples?", "scramble?", "seed?", "dim?"],
+              "desc": "op 缺省给 Sobol 序列（返回点集与星差）；halton（Halton 序列）；lhs（拉丁超立方，每维分层）；variance_reduction（控制变量法）；quality（卡方与游程检验）"},
     "wavelet": {"domain": "signal_processing", "engine": "numpy",
                 "params": ["signal", "level?"],
                 "desc": "Haar 小波多级分解与重构误差（能量守恒校验）"},
@@ -2249,7 +2249,309 @@ def cap_kalman(args):
             "estimates": estimates}
 
 
-def cap_sensitivity(args):
+# ── W8：敏感性与实验设计（sensitivity / doe / sobol 扩 op，零新依赖） ──
+
+def _w8_names(args):
+    import sympy as sp
+
+    names = args.get("vars")
+    if not isinstance(names, list) or not names:
+        raise RpcError("ARITY_MISMATCH", "需要 vars（变量名数组）", '例如 ["x","y"]')
+    symbols = [sp.Symbol(str(n)) for n in names]
+    func = sp.lambdify(symbols, symbolize(need(args, "expr")), "numpy")
+    return [str(n) for n in names], func
+
+
+def _w8_ranges(args, dim):
+    raw = args.get("ranges")
+    if raw is None:
+        return [(0.0, 1.0)] * dim
+    if not isinstance(raw, list) or len(raw) != dim:
+        raise RpcError("ARITY_MISMATCH", "ranges 必须与 vars 等长", "形如 [[-pi,pi],[-pi,pi]]")
+    out = []
+    for item in raw:
+        if not isinstance(item, (list, tuple)) or len(item) != 2:
+            raise RpcError("ARITY_MISMATCH", "ranges 的每一项必须是 [下界, 上界]", "")
+        low, high = float(item[0]), float(item[1])
+        if not high > low:
+            raise RpcError("DOMAIN_ERROR", "ranges 的上界必须大于下界", "")
+        out.append((low, high))
+    return out
+
+
+def _w8_eval(func, matrix, ranges):
+    import numpy as np
+
+    low = np.array([item[0] for item in ranges])
+    high = np.array([item[1] for item in ranges])
+    physical = low + np.asarray(matrix, dtype=float) * (high - low)
+    values = func(*[physical[:, i] for i in range(physical.shape[1])])
+    array = np.asarray(values, dtype=float).reshape(-1)
+    if not np.all(np.isfinite(array)):
+        raise RpcError("DOMAIN_ERROR", "表达式在采样点出现非有限值", "检查定义域或用 ranges 收窄")
+    return physical, array
+
+
+def _w8_points(args):
+    import numpy as np
+
+    raw = args.get("points")
+    if not isinstance(raw, list) or len(raw) < 2:
+        raise RpcError("ARITY_MISMATCH", "points 至少需要 2 行", "形如 [[0,0],[1,1]]")
+    rows = []
+    for item in raw:
+        if isinstance(item, (int, float)):
+            rows.append([float(item)])
+        elif isinstance(item, (list, tuple)):
+            rows.append([float(v) for v in item])
+        else:
+            raise RpcError("ARITY_MISMATCH", "points 的每一项必须是数字或数组", "")
+    width = len(rows[0])
+    if any(len(row) != width for row in rows):
+        raise RpcError("ARITY_MISMATCH", "points 每行长度必须一致", "")
+    return np.asarray(rows, dtype=float)
+
+
+def _w8_values(args, expected):
+    import numpy as np
+
+    raw = args.get("values")
+    if not isinstance(raw, list):
+        raise RpcError("ARITY_MISMATCH", "需要 values（与 points 行数等长的响应数组）", "")
+    array = np.asarray([float(v) for v in raw], dtype=float)
+    if array.size != expected:
+        raise RpcError("ARITY_MISMATCH", "values 长度必须等于 points 行数", "got {} / {}".format(array.size, expected))
+    return array
+
+
+def _w8_discrepancy(points):
+    import numpy as np
+
+    samples, dimension = points.shape
+    grid = np.linspace(0.0, 1.0, 201)
+    worst = 0.0
+    for dim in range(dimension):
+        column = np.sort(points[:, dim])
+        empirical = np.searchsorted(column, grid, side="right") / float(samples)
+        worst = max(worst, float(np.max(np.abs(empirical - grid))))
+    return worst
+
+
+def _sensitivity_sobol(args):
+    import numpy as np
+    from scipy.stats import qmc
+
+    names, func = _w8_names(args)
+    dim = len(names)
+    samples = int(args.get("samples") or 2048)
+    if samples < 16:
+        raise RpcError("ARITY_MISMATCH", "samples 至少 16", "Sobol 估计需要足够样本")
+    ranges = _w8_ranges(args, dim)
+    seed = int(args.get("seed") or 0)
+    engine = qmc.Sobol(d=2 * dim, scramble=True, seed=seed)
+    base = engine.random(samples)
+    first_half = base[:, :dim]
+    second_half = base[:, dim:]
+    _, values_a = _w8_eval(func, first_half, ranges)
+    _, values_b = _w8_eval(func, second_half, ranges)
+    pooled = np.concatenate([values_a, values_b])
+    variance = float(np.var(pooled, ddof=1))
+    if not np.isfinite(variance) or variance <= 0:
+        raise RpcError("DOMAIN_ERROR", "输出方差为 0，无法分解", "检查表达式是否与变量无关")
+    first = []
+    total = []
+    mean = float(np.mean(np.concatenate([values_a, values_b])))
+    for index in range(dim):
+        mixed = first_half.copy()
+        mixed[:, index] = second_half[:, index]
+        _, values_ab = _w8_eval(func, mixed, ranges)
+        first.append(float(np.mean(values_b * (values_ab - values_a)) / variance))
+        total.append(float(0.5 * np.mean((values_a - values_ab) ** 2) / variance))
+    second = []
+    for i in range(dim):
+        for j in range(i + 1, dim):
+            mixed = first_half.copy()
+            mixed[:, i] = second_half[:, i]
+            mixed[:, j] = second_half[:, j]
+            _, values_ab = _w8_eval(func, mixed, ranges)
+            pair = float(np.mean(values_b * (values_ab - values_a)) / variance - first[i] - first[j])
+            second.append({"pair": [names[i], names[j]], "index": pair})
+    text = "；".join("{}: S1={:.4g}, ST={:.4g}".format(names[i], first[i], total[i]) for i in range(dim))
+    return {"value": "Sobol 指数（{} 样本）：{}".format(samples, text),
+            "numeric": float(np.sum(first)), "precision": "numeric", "engine": "scipy",
+            "firstOrder": {names[i]: first[i] for i in range(dim)},
+            "totalEffect": {names[i]: total[i] for i in range(dim)},
+            "secondOrder": second, "variance": variance, "mean": mean}
+
+
+
+def _w8_legendre(degree, x):
+    import numpy as np
+
+    if degree == 0:
+        return np.ones_like(x, dtype=float)
+    previous = np.ones_like(x, dtype=float)
+    current = np.asarray(x, dtype=float)
+    for order in range(1, degree):
+        previous, current = current, ((2 * order + 1) * x * current - order * previous) / (order + 1)
+    return current
+
+
+def _sensitivity_gp(args):
+    import numpy as np
+    from scipy.linalg import cho_factor, cho_solve
+
+    auto_center = None
+
+    if isinstance(args.get("points"), list):
+        points = _w8_points(args)
+        values = _w8_values(args, points.shape[0])
+    else:
+        # 没给训练点：按 vars/ranges 用拉丁超立方自动采样，再评估表达式
+        from scipy.stats import qmc
+
+        names, func = _w8_names(args)
+        dim = len(names)
+        count = int(args.get("samples") or 40)
+        if count < 3 or count > 4096:
+            raise RpcError("ARITY_MISMATCH", "samples 取 3..4096", "")
+        ranges = _w8_ranges(args, dim)
+        seed = int(args.get("seed") or 0)
+        points, values = _w8_eval(func, qmc.LatinHypercube(d=dim, scramble=True, seed=seed).random(count), ranges)
+        values = np.asarray(values, dtype=float)
+        auto_center = [float(0.5 * (low + high)) for low, high in ranges]
+    length = float(args.get("lengthScale") or 1.0)
+    noise = float(args.get("noise") if args.get("noise") is not None else 1e-6)
+    if length <= 0:
+        raise RpcError("DOMAIN_ERROR", "lengthScale 必须为正", "")
+    if noise < 0:
+        raise RpcError("DOMAIN_ERROR", "noise 不能为负", "")
+    diff = points[:, None, :] - points[None, :, :]
+    kernel = np.exp(-0.5 * np.sum(diff ** 2, axis=2) / (length ** 2))
+    matrix = kernel + noise * np.eye(points.shape[0])
+    factor = cho_factor(matrix)
+    weights = cho_solve(factor, values)
+    spread = float(values @ weights) / points.shape[0]
+    predictions = []
+    query = args.get("queryPoint")
+    if not isinstance(query, list) and auto_center is not None and len(auto_center) == points.shape[1]:
+        # 没指定探测点：默认返回定义域中心，避免「只给方差、不给预测」的半截结果
+        query = auto_center
+    if isinstance(query, list):
+        probe = np.asarray([float(v) for v in query], dtype=float)
+        if probe.size != points.shape[1]:
+            raise RpcError("ARITY_MISMATCH", "queryPoint 的维数必须与 points 一致", "")
+        cross = np.exp(-0.5 * np.sum((probe - points) ** 2, axis=1) / (length ** 2))
+        mean = float(cross @ weights)
+        predictive = float(1.0 - cross @ cho_solve(factor, cross))
+        predictions = [{"point": [float(v) for v in probe], "mean": mean, "variance": max(predictive, 0.0)}]
+    text = "GP 代理（{} 点，lengthScale={}）：样本边际方差 {:.4g}".format(points.shape[0], length, spread)
+    if predictions:
+        text += "；预测均值 {:.6g}，方差 {:.4g}".format(predictions[0]["mean"], predictions[0]["variance"])
+    return {"value": text, "numeric": spread, "precision": "numeric", "engine": "numpy",
+            "lengthScale": length, "noise": noise, "predictions": predictions}
+
+
+def _pce_term_count(degree, dim):
+    # degree 内多指数个数 = C(degree+dim, dim)
+    import math
+
+    return math.comb(degree + dim, dim)
+
+
+def _sensitivity_pce(args):
+    import itertools
+    import numpy as np
+    from scipy.stats import qmc
+
+    names, func = _w8_names(args)
+    dim = len(names)
+    degree = int(args.get("degree") or 3)
+    if degree < 1 or degree > 6:
+        raise RpcError("ARITY_MISMATCH", "degree 取 1..6", "")
+    ranges = _w8_ranges(args, dim)
+    seed = int(args.get("seed") or 0)
+    size = max(200, 10 * _pce_term_count(degree, dim))
+    size = min(size, 20000)
+    design = qmc.LatinHypercube(d=dim, scramble=True, seed=seed).random(size)
+    _, responses = _w8_eval(func, design, ranges)
+    multi = []
+    for total in range(degree + 1):
+        for combo in itertools.combinations_with_replacement(range(dim), total):
+            multi.append(tuple(combo))
+    basis = np.ones((size, len(multi)))
+    for column, exponents in enumerate(multi):
+        counts = [0] * dim
+        for variable in exponents:
+            counts[variable] += 1
+        for variable, power in enumerate(counts):
+            if power > 0:
+                basis[:, column] *= np.sqrt(2.0 * power + 1.0) * _w8_legendre(power, 2.0 * design[:, variable] - 1.0)
+    coeffs, *_ = np.linalg.lstsq(basis, responses, rcond=None)
+    fitted = basis @ coeffs
+    residual = responses - fitted
+    total_ss = float(np.sum((responses - responses.mean()) ** 2))
+    residual_ss = float(np.sum(residual ** 2))
+    r2 = 1.0 - residual_ss / total_ss if total_ss > 0 else 0.0
+    variance = float(np.var(responses, ddof=1))
+    if variance <= 0:
+        raise RpcError("DOMAIN_ERROR", "输出方差为 0，无法分解", "检查表达式是否与变量无关")
+    first = {names[i]: 0.0 for i in range(dim)}
+    total_effect = {names[i]: 0.0 for i in range(dim)}
+    interaction = {}
+    for column, exponents in enumerate(multi):
+        counts = [0] * dim
+        for variable in exponents:
+            counts[variable] += 1
+        involved = [i for i in range(dim) if counts[i] > 0]
+        share = float(coeffs[column] ** 2) / variance
+        if len(involved) == 1:
+            first[names[involved[0]]] += share
+        elif len(involved) > 1:
+            key = "+".join(names[i] for i in involved)
+            interaction[key] = interaction.get(key, 0.0) + share
+        for i in involved:
+            total_effect[names[i]] += share
+    text = "；".join("{}: S1={:.4g}, ST={:.4g}".format(names[i], first[names[i]], total_effect[names[i]]) for i in range(dim))
+    text = "PCE（degree={}，{} 项，R²={:.3f}）：{}".format(degree, len(multi), r2, text)
+    notice = None
+    if r2 < 0.9:
+        notice = "多项式基拟合度只有 R²={:.2f}：主效应是 Legendre 投影，强非线性（如 sin²、绝对值）需要更高 degree 或改用 sobol；不要把这些指数当精确方差分解。".format(r2)
+    out = {"value": text, "numeric": float(sum(first.values())), "precision": "numeric", "engine": "numpy+LHS",
+           "firstOrder": first, "totalEffect": total_effect, "interaction": interaction,
+           "termCount": len(multi), "samples": size, "variance": variance,
+           "r2": r2, "residualStd": float(np.std(residual))}
+    if notice:
+        out["notice"] = notice
+    return out
+
+def _sensitivity_mc(args):
+    import numpy as np
+
+    names, func = _w8_names(args)
+    dim = len(names)
+    samples = int(args.get("samples") or 2048)
+    if samples < 16:
+        raise RpcError("ARITY_MISMATCH", "samples 至少 16", "")
+    ranges = _w8_ranges(args, dim)
+    generator = np.random.default_rng(int(args.get("seed") or 0))
+    design = generator.random((samples, dim))
+    _, responses = _w8_eval(func, design, ranges)
+    mean = float(np.mean(responses))
+    spread = float(np.std(responses, ddof=1))
+    standard_error = spread / float(np.sqrt(samples))
+    ordered = np.sort(responses)
+    low = float(np.quantile(ordered, 0.025))
+    high = float(np.quantile(ordered, 0.975))
+    half = standard_error * 1.959963985
+    return {"value": "Monte Carlo 传播（{} 样本）：均值 {:.6g}，标准差 {:.4g}，95% 分位 [{:.6g}, {:.6g}]".format(
+                samples, mean, spread, low, high),
+            "numeric": mean, "precision": "numeric", "engine": "numpy",
+            "sd": spread, "ci": [low, high],
+            "meanInterval": [mean - half, mean + half], "standardError": standard_error}
+
+
+def _sensitivity_gradient(args):
     import sympy as sp
 
     expression = need(args, "expr")
@@ -2283,7 +2585,8 @@ def cap_sensitivity(args):
             "sensitivities": {n: (None if e is None else float(e)) for n, _g, e in rows}}
 
 
-def cap_doe(args):
+def _doe_full(args):
+    import itertools
     import numpy as np
 
     factors = int(args.get("factors") or 2)
@@ -2292,28 +2595,11 @@ def cap_doe(args):
         raise RpcError("ARITY_MISMATCH", "factors 取 1..7", "超过 7 个因子请分批")
     if levels < 2 or levels > 5:
         raise RpcError("ARITY_MISMATCH", "levels 取 2..5", "")
-    fraction = args.get("fraction")
-    if fraction is not None:
-        runs = max(4, int(fraction))
-        if runs & (runs - 1) != 0 or runs > 64:
-            raise RpcError("ARITY_MISMATCH", "fraction 必须是 4/8/16/32/64", "")
-        # Hadamard（Sylvester）构造：±1 正交表，取前 factors 列
-        h = np.array([[1]])
-        while h.shape[0] < runs:
-            h = np.block([[h, h], [h, -h]])
-        design = h[:, 1:factors + 1]
-        text = "；".join(" ".join("{:+.0f}".format(v) for v in row) for row in design[:8])
-        return {"value": "部分因子设计 {} 次 × {} 因子（±1）：{}".format(runs, factors, text),
-                "numeric": float(runs), "precision": "exact", "engine": "numpy",
-                "design": [[int(v) for v in row] for row in design]}
-    import itertools
-
     design = list(itertools.product(range(levels), repeat=factors))
     text = "；".join("(" + ",".join(str(v) for v in row) + ")" for row in design[:8])
     return {"value": "全因子设计 {}×{} = {} 次：{}".format(levels, factors, len(design), text),
             "numeric": float(len(design)), "precision": "exact", "engine": "numpy",
             "design": [list(row) for row in design]}
-
 
 def cap_mcmc(args):
     import numpy as np
@@ -4285,7 +4571,152 @@ def cap_qp(args):
             "solution": solution, "gradientNorm": grad_norm, "iterations": int(result.nit)}
 
 
-def cap_sobol(args):
+
+def _doe_fraction(args):
+    import numpy as np
+
+    factors = int(args.get("factors") or 3)
+    runs = int(args.get("fraction") or 8)
+    if runs & (runs - 1) != 0:
+        raise RpcError("ARITY_MISMATCH", "fraction 必须是 8/16/32/64（2 的幂）", "")
+    if runs < 4 or runs > 64:
+        raise RpcError("ARITY_MISMATCH", "fraction 取 4..64", "")
+    if factors < 2 or factors > runs - 1:
+        raise RpcError("ARITY_MISMATCH", "factors 必须落在 2..fraction-1",
+                       "部分因子设计至少留 1 个自由度给误差")
+    h = np.array([[1]])
+    while h.shape[0] < runs:
+        h = np.block([[h, h], [h, -h]])
+    design = h[:, 1:factors + 1]
+    resolution = 3
+    if factors <= runs // 4:
+        resolution = 4
+    if factors <= runs // 8:
+        resolution = 5
+    text = "；".join(" ".join("{:+.0f}".format(v) for v in row) for row in design[:8])
+    return {"value": "部分因子设计 2^{}(-{})={}：{} 因子（±1），分辨度 {}；{}".format(
+                factors, factors - int(round(np.log2(runs))), runs, factors,
+                {3: "III", 4: "IV", 5: "V"}[resolution], text),
+            "numeric": float(runs), "precision": "exact", "engine": "numpy",
+            "design": [[int(v) for v in row] for row in design],
+            "resolution": resolution, "confounded": _doe_confounded(design, factors) if factors > 2 else []}
+
+
+def _doe_confounded(design, factors):
+    import itertools
+    import numpy as np
+
+    products = {}
+    for index in range(factors):
+        column = design[:, index]
+        products.setdefault(tuple(int(v) for v in column), []).append((index,))
+    for size in range(2, factors // 2 + 1):
+        for combo in itertools.combinations(range(factors), size):
+            column = np.prod(design[:, list(combo)], axis=1)
+            products.setdefault(tuple(int(v) for v in column), []).append(combo)
+    out = []
+    for key, members in products.items():
+        if len(members) > 1:
+            out.append(["+".join("X{}".format(i + 1) for i in member) for member in members])
+    return out[:12]
+
+
+def _doe_rsm(args):
+    import numpy as np
+
+    factors = int(args.get("factors") or 2)
+    if factors < 1 or factors > 6:
+        raise RpcError("ARITY_MISMATCH", "RSM 的 factors 取 1..6", "中心复合设计适合低维")
+    levels = 2 ** factors
+    center = int(args.get("centerPoints") if args.get("centerPoints") is not None else 1)
+    if center < 0 or center > 10:
+        raise RpcError("ARITY_MISMATCH", "centerPoints 取 0..10", "")
+    alpha = float(levels) ** 0.25
+    rows = []
+    for mask in range(levels):
+        rows.append([1.0 if (mask >> bit) & 1 else -1.0 for bit in range(factors)])
+    for bit in range(factors):
+        plus = [0.0] * factors
+        plus[bit] = alpha
+        rows.append(list(plus))
+        minus = [0.0] * factors
+        minus[bit] = -alpha
+        rows.append(list(minus))
+    for _ in range(center):
+        rows.append([0.0] * factors)
+    matrix = np.asarray(rows, dtype=float)
+    columns = [np.ones(matrix.shape[0])]
+    for i in range(factors):
+        columns.append(matrix[:, i])
+    for i in range(factors):
+        for j in range(i + 1, factors):
+            columns.append(matrix[:, i] * matrix[:, j])
+    for i in range(factors):
+        columns.append(matrix[:, i] ** 2)
+    model = np.column_stack(columns)
+    info = float(np.linalg.det(model.T @ model))
+    if info <= 0 or not np.isfinite(info):
+        info = 0.0
+    return {"value": "中心复合设计 {} 因子：轴点 α={:.4g}，{} 次运行（含 {} 个中心点），|X^T X|={:.4g}".format(
+                factors, alpha, matrix.shape[0], center, info),
+            "numeric": info, "precision": "numeric", "engine": "numpy",
+            "design": [[float(v) for v in row] for row in matrix],
+            "alpha": alpha, "centerPoints": center, "modelColumns": model.shape[1]}
+
+
+def _doe_doptimal(args):
+    import itertools
+    import numpy as np
+
+    candidates = _w8_points(args)
+    rows, width = candidates.shape
+    wanted = int(args.get("runs") or width + 1)
+    if wanted < width + 1:
+        raise RpcError("ARITY_MISMATCH", "runs 至少为 列数+1（主效应模型需秩）",
+                       "got {} / {}".format(wanted, width))
+    if wanted > rows:
+        raise RpcError("ARITY_MISMATCH", "runs 不能超过候选点数", "got {} / {}".format(wanted, rows))
+    model = np.column_stack([np.ones(rows), candidates])
+    # Fedorov 交换：从最大体积子集起步，逐点换入提高 |X^T X|
+    best, _ = np.linalg.qr(model)
+    order = list(range(rows))
+    chosen = order[:wanted]
+    current = _doe_logdet(np.column_stack([np.ones(wanted), candidates[chosen]]))
+    improved = True
+    guard = 0
+    while improved and guard < 64:
+        improved = False
+        guard += 1
+        for inside in list(chosen):
+            for outside in range(rows):
+                if outside in chosen:
+                    continue
+                trial = list(chosen)
+                trial[trial.index(inside)] = outside
+                score = _doe_logdet(np.column_stack([np.ones(wanted), candidates[trial]]))
+                if score > current + 1e-12:
+                    chosen, current, improved = trial, score, True
+                    break
+            if improved:
+                break
+    points = candidates[chosen]
+    return {"value": "D-最优设计：从 {} 个候选点选出 {} 次运行，log|X^T X|={:.6g}".format(rows, wanted, current),
+            "numeric": current, "precision": "numeric", "engine": "numpy",
+            "selected": [[float(v) for v in row] for row in points],
+            "logDet": current, "runs": wanted}
+
+
+def _doe_logdet(design):
+    import numpy as np
+
+    info = design.T @ design
+    sign, value = np.linalg.slogdet(info)
+    if sign <= 0:
+        return -1e18
+    return float(value)
+
+
+def _w8_sobol_sequence(args):
     import numpy as np
     from scipy.stats import qmc
 
@@ -4994,6 +5425,232 @@ def cap_numethods(args):
 
     raise RpcError("METHOD_NOT_FOUND", "未知 numethods op：" + op,
                    "可用：qr/lu/cholesky/cond/sparse/interp/spline/integrate/diff/convorder/iterative/richardson")
+
+
+def _doe_blocking(args):
+    factors = int(args.get("factors") or 2)
+    blocks = int(args.get("blocks") or 2)
+    if factors < 1 or factors > 8:
+        raise RpcError("ARITY_MISMATCH", "区组设计 factors 取 1..8", "")
+    if blocks < 2 or blocks > 16:
+        raise RpcError("ARITY_MISMATCH", "blocks 取 2..16", "")
+    runs_total = 2 ** factors
+    per_block = max(runs_total // blocks, 1)
+    rows = []
+    for mask in range(runs_total):
+        rows.append([1 if (mask >> bit) & 1 else -1 for bit in range(factors)])
+    assignment = [min(index // per_block, blocks - 1) for index in range(runs_total)]
+    counts = [assignment.count(b) for b in range(blocks)]
+    return {"value": "随机完全区组设计：{} 次运行分进 {} 个区组（每块约 {} 次），因子 {} 个".format(
+                runs_total, blocks, per_block, factors),
+            "numeric": float(blocks), "precision": "exact", "engine": "numpy",
+            "design": rows, "blocks": assignment, "blockSizes": counts,
+            "note": "区组按顺序切块、未随机化；区组作固定效应时因子效应不受影响。"}
+
+
+def _doe_analysis(args):
+    import itertools
+    import numpy as np
+
+    design = _w8_points(args)
+    values = _w8_values(args, design.shape[0])
+    runs, factors = design.shape
+    effects = []
+    for index in range(factors):
+        plus = values[design[:, index] > 0]
+        minus = values[design[:, index] < 0]
+        if plus.size == 0 or minus.size == 0:
+            raise RpcError("DOMAIN_ERROR", "因子 {} 的 ±1 水平缺一类，无法估计效应".format(index + 1),
+                           "析因分析需要完整两水平因子")
+        effects.append(float(plus.mean() - minus.mean()))
+    interactions = []
+    for size in range(2, factors + 1):
+        for combo in itertools.combinations(range(factors), size):
+            sign = np.prod(np.sign(design[:, list(combo)]), axis=1)
+            plus = values[sign > 0]
+            minus = values[sign < 0]
+            if plus.size == 0 or minus.size == 0:
+                continue
+            interactions.append({"terms": ["X{}".format(i + 1) for i in combo],
+                                 "effect": float(plus.mean() - minus.mean())})
+    grand = float(values.mean())
+    total_ss = float(np.sum((values - grand) ** 2))
+    ss_terms = [runs * (effects[i] / 2.0) ** 2 for i in range(factors)]
+    ss_terms += [runs * (item["effect"] / 2.0) ** 2 for item in interactions]
+    explained = float(np.sum(ss_terms)) if ss_terms else 0.0
+    residual = max(total_ss - explained, 0.0)
+    share = [ss / total_ss if total_ss > 0 else 0.0 for ss in ss_terms]
+    text = "；".join("X{}={:+.4g}".format(i + 1, effects[i]) for i in range(factors))
+    return {"value": "析因分析（{} 次运行，均值 {:.4g}）：{}；平方和解释 {:.4g}/{:.4g}".format(
+                runs, grand, text, explained, total_ss),
+            "numeric": grand, "precision": "numeric", "engine": "numpy",
+            "mainEffects": effects, "interactions": interactions,
+            "sumOfSquares": {"main": ss_terms[:factors],
+                              "interaction": ss_terms[factors:],
+                              "residual": residual, "total": total_ss},
+            "varianceShare": share[:factors + len(interactions)]}
+
+
+def _sobol_halton(args):
+    from scipy.stats import qmc
+
+    dim = int(args.get("dim") or 2)
+    count = int(args.get("samples") or 16)
+    if dim < 1 or dim > 16:
+        raise RpcError("ARITY_MISMATCH", "dim 取 1..16", "")
+    if count < 2 or count > 65536:
+        raise RpcError("ARITY_MISMATCH", "samples 取 2..65536", "")
+    seed = int(args.get("seed") or 0)
+    points = qmc.Halton(d=dim, scramble=True, seed=seed).random(count)
+    disc = _w8_discrepancy(points)
+    return {"value": "Halton 序列：{} 个点 × {} 维，星差 D*={:.4g}".format(count, dim, disc),
+            "numeric": disc, "precision": "numeric", "engine": "scipy",
+            "points": [[float(v) for v in row] for row in points[:64]],
+            "discrepancy": disc, "count": count, "dimension": dim}
+
+
+def _sobol_lhs(args):
+    import numpy as np
+    from scipy.stats import qmc
+
+    dim = int(args.get("dim") or 2)
+    count = int(args.get("samples") or 16)
+    if dim < 1 or dim > 16:
+        raise RpcError("ARITY_MISMATCH", "dim 取 1..16", "")
+    if count < 2 or count > 65536:
+        raise RpcError("ARITY_MISMATCH", "samples 取 2..65536", "")
+    seed = int(args.get("seed") or 0)
+    points = qmc.LatinHypercube(d=dim, scramble=True, seed=seed).random(count)
+    layers = []
+    for index in range(dim):
+        bucket = np.minimum((points[:, index] * count).astype(int), count - 1)
+        layers.append(int(len(set(bucket.tolist()))))
+    disc = _w8_discrepancy(points)
+    return {"value": "Latin 超立方：{} 个点 × {} 维，每维不同层数最少 {}，星差 D*={:.4g}".format(
+                count, dim, min(layers), disc),
+            "numeric": float(min(layers)), "precision": "exact", "engine": "scipy",
+            "points": [[float(v) for v in row] for row in points[:64]],
+            "filledLayers": layers, "discrepancy": disc, "count": count, "dimension": dim}
+
+
+def _sobol_variance_reduction(args):
+    import numpy as np
+
+    count = int(args.get("samples") or 4000)
+    seed = int(args.get("seed") or 0)
+    if count < 100 or count > 400000:
+        raise RpcError("ARITY_MISMATCH", "samples 取 100..400000", "")
+    names, func = _w8_names(args)
+    if len(names) != 1:
+        raise RpcError("ARITY_MISMATCH", "方差缩减当前只支持单变量表达式",
+                       "多变量请用 sensitivity/sobol 算指数")
+    ranges = _w8_ranges(args, 1)
+    rng = np.random.default_rng(seed)
+    raw = rng.random((count, 1))
+    _, values = _w8_eval(func, raw, ranges)
+    plain = float(np.var(values, ddof=1))
+    covariate = raw[:, 0]
+    beta = float(np.cov(values, covariate, ddof=1)[0, 1] / np.var(covariate, ddof=1))
+    adjusted = values - beta * (covariate - 0.5)
+    controlled = float(np.var(adjusted, ddof=1))
+    drop = 1.0 - controlled / plain if plain > 0 else 0.0
+    return {"value": "控制变量法（x 作协变量）：方差 {:.6g} → {:.6g}，降幅 {:.2%}".format(
+                plain, controlled, drop),
+            "numeric": controlled, "precision": "numeric", "engine": "numpy",
+            "plainVariance": plain, "controlledVariance": controlled,
+            "beta": beta, "samples": count}
+
+
+def _sobol_quality(args):
+    import numpy as np
+    from scipy.stats import chi2 as chi2_dist
+
+    count = int(args.get("samples") or 1000)
+    bins = int(args.get("bins") or 10)
+    seed = int(args.get("seed") or 0)
+    if count < 20 or count > 200000:
+        raise RpcError("ARITY_MISMATCH", "samples 取 20..200000", "")
+    if bins < 3 or bins > 100:
+        raise RpcError("ARITY_MISMATCH", "bins 取 3..100", "")
+    rng = np.random.default_rng(seed)
+    draws = rng.random(count)
+    observed, _ = np.histogram(draws, bins=bins, range=(0.0, 1.0))
+    expected = count / bins
+    chi2 = float(np.sum((observed - expected) ** 2 / expected))
+    p_value = float(1.0 - chi2_dist.cdf(chi2, bins - 1))
+    above = draws > 0.5
+    runs = int(1 + np.sum(above[1:] != above[:-1])) if count > 1 else 0
+    n1 = int(above.sum())
+    n2 = count - n1
+    if n1 > 0 and n2 > 0:
+        mean_runs = 2.0 * n1 * n2 / count + 1
+        var_runs = (2.0 * n1 * n2 * (2.0 * n1 * n2 - count)) / (count * count * (count - 1.0))
+        z_runs = (runs - mean_runs) / float(np.sqrt(var_runs)) if var_runs > 0 else 0.0
+    else:
+        mean_runs, z_runs = float(runs), 0.0
+    verdict = "通过" if p_value > 0.05 and abs(z_runs) < 1.96 else "可疑"
+    return {"value": "随机数质量（{} 个样本）：卡方 {:.4g}（p={:.3g}），游程 z={:.3g} → {}".format(
+                count, chi2, p_value, z_runs, verdict),
+            "numeric": p_value, "precision": "numeric", "engine": "scipy",
+            "chiSquare": chi2, "pValue": p_value, "runs": runs,
+            "runsExpected": mean_runs, "runsZ": z_runs, "verdict": verdict}
+
+
+def cap_sobol(args):
+    args = args or {}
+    op = (args.get("op") or "sequence").strip()
+    if op in ("sequence", "sobol"):
+        return _w8_sobol_sequence(args)
+    if op == "halton":
+        return _sobol_halton(args)
+    if op in ("lhs", "latin"):
+        return _sobol_lhs(args)
+    if op in ("variance_reduction", "control_variate"):
+        return _sobol_variance_reduction(args)
+    if op in ("quality", "randomness"):
+        return _sobol_quality(args)
+    raise RpcError("NO_CAPABILITY",
+                   "sobol 不认 op={}".format(op),
+                   "可用：sequence / halton / lhs / variance_reduction / quality")
+
+
+def cap_sensitivity(args):
+    args = args or {}
+    op = (args.get("op") or "gradient").strip()
+    if op == "gradient":
+        return _sensitivity_gradient(args)
+    if op in ("sobol", "indices"):
+        return _sensitivity_sobol(args)
+    if op == "pce":
+        return _sensitivity_pce(args)
+    if op in ("gp", "surrogate", "emulator"):
+        return _sensitivity_gp(args)
+    if op == "mc":
+        return _sensitivity_mc(args)
+    raise RpcError("NO_CAPABILITY",
+                   "sensitivity 不认 op={}".format(op),
+                   "可用：gradient / sobol / pce / gp / mc")
+
+
+def cap_doe(args):
+    args = args or {}
+    op = (args.get("op") or "full").strip()
+    if op == "full":
+        return _doe_full(args)
+    if op in ("fraction", "frac", "orthogonal"):
+        return _doe_fraction(args)
+    if op in ("rsm", "response_surface"):
+        return _doe_rsm(args)
+    if op in ("doptimal", "d_optimal"):
+        return _doe_doptimal(args)
+    if op in ("blocking", "block"):
+        return _doe_blocking(args)
+    if op == "analysis":
+        return _doe_analysis(args)
+    raise RpcError("NO_CAPABILITY",
+                   "doe 不认 op={}".format(op),
+                   "可用：full / fraction / rsm / doptimal / blocking / analysis")
+
 
 HANDLERS = {
     "integrate": cap_integrate,

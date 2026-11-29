@@ -828,9 +828,13 @@ export function dispatchNew(operation: string, rawArgs: Record<string, unknown>)
         'draws', 'effect', 'power', 'pvals', 'weights', 'nLags', 'link', 'evalAt',
         'priorA', 'priorB', 'priorMean', 'priorSd', 'sigma', 'instruments', 'horizon', 'proportion',
         'mobius', 'mapPoint', 'path', 'term', 'sets', 'targetVar',
+        // W8 敏感性与实验设计：Sobol/PCE/GP/MC、分数因子/RSM/D-最优/区组/析因
+        'ranges', 'seed', 'degree', 'lengthScale', 'noise', 'runs', 'centerPoints', 'blocks',
+        'values', 'dim', 'bins',
         'polygonA', 'polygonB', 'polygonSet', 'segmentA', 'segmentB', 'binCount', 'weightMode', 'lags',
 ])
-      const aliases: Record<string, string> = { expression: 'expr', variable: 'var', degree: 'order' }
+      // degree 不再改写成 order：PCE/doe 需要真.degree（内置 regression 走 non-kernel 分支不受影响）
+      const aliases: Record<string, string> = { expression: 'expr', variable: 'var' }
       const rawArgs = args as Record<string, unknown>
       const callArgs: Record<string, unknown> = {}
       for (const key of Object.keys(rawArgs)) {
