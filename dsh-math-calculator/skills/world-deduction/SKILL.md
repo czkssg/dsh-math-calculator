@@ -47,20 +47,19 @@ whenToUse: 用户提到世界观、架空设定、推演、星球参数、重力
 | 单位换算 / 量纲体检 | `units` / `units_audit` | `unitFrom`/`unitTo`/`unitValue`；`claims` |
 | 账本闭合 / 收支 / 口径冲突 / 区间 / 方案对比 | `ledger` / `balance` / `consistency` / `interval` / `compare` | 分项；冲突判据 ≥10% 或 ≥2 倍 |
 
-### kernel：本地内核（符号 + 科学计算，62 个能力）
+### kernel：本地内核（符号 + 科学计算，64 个能力）
 
 TS 侧无 sympy/scipy，重型数学走本地 Python 内核（常驻进程，JSON-RPC over stdio）。
 
-**62 个能力**，参数名一律用 `{capability:"capabilities"}` 查：
+**64 个能力**，参数名一律用 `{capability:"capabilities"}` 查：
 
 | 类别 | 能力 |
 |---|---|
-| 符号与代数 | integrate differentiate simplify solve dsolve series limit number_theory special combinatorics lie complex diffgeom |
+| 符号与代数 | integrate differentiate simplify solve dsolve series limit number_theory special combinatorics lie complex diffgeom algebra specfun |
 | 数值与统计 | linalg stats optimize root_find fft ode_num markov fractal nonparam sysid survival kriging kalman mcmc sensitivity doe info signalproc sobol wavelet |
 | 模型与结构 | tensor omp integral_eq fuzzy control order lqr causal ml fem fem2d actuarial crypto finance game dynamics econometrics proof groebner category homology operator proofcheck grouprep numberfield graph_alg qp cox |
 
-例：`{capability:"integrate", expression:"sin(x)", from:0, to:1}` → `1 - cos(1)`；
-`{capability:"fem", nodes:11, source:1}` → 1D 泊松解；`{capability:"proof", clauses1:[[1]], clauses2:[[1,2],[1,-2]]}` → 等价性判定。
+例：`{capability:"integrate", expression:"sin(x)", from:0, to:1}` → `1 - cos(1)`；`{capability:"algebra", op:"factor", expr:"x^2-1"}` → `(x-1)(x+1)`。
 
 - **不装内核也能用**：内置 872 条公式照常工作。integrate/differentiate/simplify/solve 自动回退内置（notice 说明）；dsolve/series/limit/linalg 无等价物，直接报 `unavailable`，不硬猜。
 - 常驻进程：首调约 1 s，之后 4~7 ms。
@@ -125,16 +124,16 @@ TS 侧无 sympy/scipy，重型数学走本地 Python 内核（常驻进程，JSO
 | 工作区变量 / 切换世界 / 导出 | `workspace` | `action2:"set"（或 "list" / "export" / "import"）` |
 | **自动入库** | 任意 op | 加 `saveAs:"记录名"` → 成功结果自动写进统一数据层（失败不入库） |
 | **数据检索（全文）** | `data` | `dataAction:"search", query:"关键词"`（minisearch + 中文分词）；`dataAction:"migrate"` 把旧 workspace/归档导入统一库（幂等） |
-| **全球地图（地形/地质/国家）** | `world-map` | ★`worldTopology:"sphere"`（球体，经度环绕——**跨 180° 经线不绕远路**）或 `"plane"`（天圆地方）；`mapDistance:{from,to}` 查两点实际距离（球体用大圆） | `{mapWidth,mapHeight,seed,seaLevel(陆地目标占比),mountainScale,riverCount,nationCount,mineralDensity,edits,ascii}` → 高度场/地形分类/河流/矿产/国家边界（Voronoi）+ **精细 ASCII 地图（ascii，默认 120×60，字符=高度带+河/矿/国界，带比例尺与图例）与国界图（asciiBorders）**；`edits:[{x,y,height,seaLevel,nation,mineral}]` 改地形/国界/矿产（1–3，0 清除）。★ **随机大陆只作相对位置与距离校验，不作真实底图**；**多尺度**：首都/经济中心/国界段各附 1 字符=1 格子图（value.focusMaps）；**格子可调**：asciiWidth/asciiHeight + focusRegions:[{name,x,y,radius,detail}]；**真实地球历史节点** earthNode:"medieval/pre-ww1/pre-ww2/cold-war"（默认文本地图；layers:[powers/water/terrain/elevation/all] 多层成图，海拔 10 带）；**预存真实地球**：earthEra:"1500/1800/1900/1945/2000"（简化轮廓，非精确测绘）；**地图模型** mapModel:save/load/list + modelName；**导出** export:"txt/md/json/**svg（推荐）**"；SVG 支持 viewBox 放大 |
-| **简化环流（简单流体）** | `world-map` + `climate:true` | 热成风 `u∝−(1/f)·∂T/∂y` + 三圈环流（Hadley/Ferrel/Polar）+ 水汽平流；地球校核：0–30° 东风 −14 m/s、30–60° 西风 +9 m/s、60–90° 东风 −8 m/s。**定常解，不是 CFD** |
-| **极宏观三机制** | `world-map` + `climate:true` | 季风（海陆热力差 → 降水 ±14%）、洋流（沿岸温度 ±1.5 K）、云（云量=f(降水) → 温度 ∓1–2 K）；粗到只剩几个常数，不是环流模型 |
-| **通用气候拟合** | `world-map` + `climate:true` | 地球标定的解析模型：`T(φ)=T_eq−ΔT·(1−cos^p φ)`（p 由地球 7 点最小二乘定标，残差 0.2 K）；换行星参数（`stellarFlux`/`greenhouseK`/`pressureAtm`/`rotationHours`/`obliquityDeg`/`landRatio`）自动缩放 |
+| **全球地图（地形/地质/国家）** | `world-map` | ★`worldTopology:"sphere"`（球体，经度环绕——**跨 180° 经线不绕远路**）或 `"plane"`（天圆地方）；`mapDistance:{from,to}` 查两点实际距离（球体用大圆） | `{mapWidth,mapHeight,seed,seaLevel(陆地目标占比),mountainScale,riverCount,nationCount,mineralDensity,edits,ascii}` → 高度场/地形分类/河流/矿产/国家边界（Voronoi）+ **精细 ASCII 地图（ascii，默认 120×60，含高度带/河矿/国界与图例）**；`edits:[{x,y,height,seaLevel,nation,mineral}]` 改地形/国界/矿产（1–3，0 清除）。★ **随机大陆只作相对位置与距离校验，不作真实底图**；**多尺度**：首都/经济中心/国界段各附局部放大图（value.focusMaps）；**真实地球历史节点** earthNode:"medieval/pre-ww1/pre-ww2/cold-war"（默认文本地图；layers 多层成图，海拔 10 带）；**预存真实地球** earthEra:"1500/…/2000"（简化轮廓）；**地图模型** mapModel:save/load/list + modelName；**导出** export:"txt/md/json/**svg（推荐）**"；SVG 支持 viewBox 放大 |
+| **简化环流** | `world-map` + `climate:true` | 热成风 `u∝−(1/f)·∂T/∂y` + 三圈环流（Hadley/Ferrel/Polar）+ 水汽平流；地球校核：三带风向与量级一致。**定常解，不是 CFD** |
+| **极宏观三机制** | `world-map` + `climate:true` | 季风（降水 ±14%）、洋流（沿岸 ±1.5 K）、云（温度 ∓1–2 K）；粗到只剩常数，不是环流模型 |
+| **通用气候拟合** | `world-map` + `climate:true` | 地球标定的解析模型：`T(φ)=T_eq−ΔT·(1−cos^p φ)`（p 由地球 7 点最小二乘定标）；换行星参数（光照/温室/气压/自转/倾角/陆地率）自动缩放 |
 | **气候层** | `world-map` + `climate:true` | 温度（纬度+海拔递减）、降水（ITCZ/副高/极锋 + 距海 + 迎风坡−雨影）、分区（K 类）、可耕率；`world-build` 加 `useMap:true` 用气候可耕率反算承载力（10% → 46–53%，承载力 14.8 亿 → 68–78 亿） |
 | **完整世界编排** | `world-build` | `{planetMass, planetRadius, orbitAU, starMass, initialPopulation, muPerPerson}` → 一次跑完：世界骨架→可耕土地→承载力→百年人口→粮食上限→疆域半径→舱室需求，并给出**瓶颈**（哪一步先撞上限） |
-| **跨模块对账** | `crosscheck` | 5 项比对（逃逸/年长/排水量/耗氧/人口），两侧各算一遍看是否一致；`checkId` 只跑某项 |
+| **跨模块对账** | `crosscheck` | 5 项比对（逃逸/年长/排水量/耗氧/人口）；`checkId` 只跑某项 |
 | **系统动力学（存量/流量）** | `simulate` | `{stocks:{name:{initial}}, flows:{name:{to,rate}}（rate 可用存量名与 t）, dt, simSteps}` → 各存量时间序列/峰值/拐点判定（长期动态：人口-资源-污染） |
 | **线性/整数规划（最优配比）** | `optimize` | `{objective, opType:"max"（或 "min"）, constraints:{资源:{max,min}}, lpVariables:{x:{资源:消耗, 目标:贡献}}, integers:[...]}` → 最优值/变量取值/无解或无界 |
-| **统一数据层（记录/血缘）** | `data` | `dataAction:"put"（或 "get" / "query" / "lineage" / "stats" / "export" / "import" / "compact"）`；`dataVersion:N` 取历史版本；`compactThreshold` 压缩日志；记录 `{kind,name,tags,refs,payload}`，同名再写即新版本；血缘查「依赖谁/被谁用」 |
+| **统一数据层（记录/血缘）** | `data` | `dataAction:"put"（或 "get"/"query"/"lineage"/"export"/"import"）`；`dataVersion:N` 取历史版本；`compactThreshold` 压缩日志；记录 `{kind,name,tags,refs,payload}`，同名再写即新版本；血缘查「依赖谁/被谁用」 |
 | 自定义量（带量纲新常数） | `custom` | 名称+单位+量纲 |
 | 天体数据 / 依赖传导 | `bodies` / `dependency` | 行星恒星半径质量温度；`node` 查上下游 |
 | 量纲声明体检 | `quantities` | 给定量的量纲声明 |

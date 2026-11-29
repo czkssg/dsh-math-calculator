@@ -190,7 +190,7 @@ console.log('-- 3. ★ 新增 operation 必须进 skill（同步的核心）--')
     'crypto', 'finance', 'game', 'dynamics', 'info', 'signalproc',
     'lie', 'diffgeom', 'complex', 'econometrics', 'proof',
     'groebner', 'category', 'homology', 'operator', 'proofcheck', 'grouprep',
-    'health', 'capabilities',
+    'health', 'capabilities', 'algebra', 'specfun',
   ])
   const NOT_OPEARTIONS = new Set(['math_execute', ...KERNEL_CAPABILITIES])
   const suspicious = [...candidates].filter(

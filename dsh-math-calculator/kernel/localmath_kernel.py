@@ -208,6 +208,12 @@ CAPABILITIES = {
     "fem2d": {"domain": "numerical_pde", "engine": "scipy",
               "params": ["gridN?", "source?"],
               "desc": "单位正方形二维泊松有限元（Q1 四边形，零 Dirichlet）"},
+    "algebra": {"domain": "algebra", "engine": "sympy",
+                "params": ["op", "expr?", "var?", "polyA?", "polyB?"],
+                "desc": "多项式代数：factor/gcd/lcm/apart/resultant/discriminant/ratroots/ineq/poly_add/poly_mul/poly_div/poly_mod/param_solve"},
+    "specfun": {"domain": "special_functions", "engine": "sympy",
+                "params": ["op", "expr?", "polyA?", "polyB?", "at?", "m?", "k?"],
+                "desc": "特殊函数：zeta/hyper(超几何)/elliptic_k/elliptic_f/lambertw"},
 }
 
 
@@ -554,9 +560,137 @@ def cap_root_find(args):
 
 
 def cap_number_theory(args):
+    import math
+
     import sympy as sp
 
     op = (args.get("op") or "").lower()
+
+    def _int(key):
+        raw = args.get(key)
+        if isinstance(raw, bool) or not isinstance(raw, int):
+            raise RpcError("ARITY_MISMATCH", key + " 必须是整数", "例如 " + key + ": 360")
+        return raw
+
+    def _int_list(key):
+        raw = args.get(key)
+        if isinstance(raw, str):
+            raw = [part.strip() for part in raw.split(",") if part.strip()]
+        if not isinstance(raw, list) or not raw:
+            raise RpcError("ARITY_MISMATCH", key + " 必须是整数数组", "例如 " + key + ": [3, 5]")
+        try:
+            return [int(v) for v in raw]
+        except (TypeError, ValueError):
+            raise RpcError("PARSE_ERROR", key + " 含非整数项", "例如 [3, 5]")
+
+    if op == "crt":
+        moduli = _int_list("moduli")
+        residues = _int_list("residues")
+        if len(moduli) != len(residues):
+            raise RpcError("ARITY_MISMATCH", "moduli 与 residues 长度必须相同", "两条同余式：moduli [3,5]、residues [2,3]")
+        from sympy.ntheory.modular import crt as _crt
+        try:
+            solution, modulus = _crt(moduli, residues)
+        except Exception as exc:  # noqa: BLE001
+            raise RpcError("DOMAIN_ERROR", "同余组无解：" + str(exc), "模数不互素时可能无解")
+        return {"value": "x ≡ {} (mod {})".format(solution, modulus), "numeric": float(solution),
+                "precision": "exact", "engine": "sympy", "modulus": int(modulus)}
+
+    if op == "contfrac":
+        raw = args.get("expr") if args.get("expr") is not None else args.get("value")
+        if raw is None or str(raw).strip() == "":
+            raise RpcError("ARITY_MISMATCH", "contfrac 需要 expr", "例如 expr: \"sqrt(2)\" 或 value: 3.14159")
+        limit = int(args.get("k") or 8)
+        limit = max(1, min(limit, 30))
+        value = symbolize(str(raw))
+        terms = []
+        if value.is_rational:
+            numerator, denominator = int(value.p), int(value.q)
+            while denominator and len(terms) < limit:
+                whole = numerator // denominator
+                terms.append(whole)
+                numerator, denominator = denominator, numerator - whole * denominator
+        else:
+            current = float(sp.N(value, 60))
+            for _ in range(limit):
+                whole = int(math.floor(current))
+                terms.append(whole)
+                frac = current - whole
+                if frac < 1e-15:
+                    break
+                current = 1.0 / frac
+        text = "[" + str(terms[0]) + "; " + ", ".join(str(t) for t in terms[1:]) + "]" if len(terms) > 1 else "[" + str(terms[0]) + "]"
+        return {"value": text, "numeric": None, "precision": "exact" if value.is_rational else "approx",
+                "engine": "sympy", "terms": terms}
+
+    if op in ("legendre", "jacobi"):
+        a = _int("m")
+        n = _int("n")
+        symbol = sp.legendre_symbol(a, n) if op == "legendre" else sp.jacobi_symbol(a, n)
+        return {"value": str(symbol), "numeric": float(symbol), "precision": "exact", "engine": "sympy"}
+
+    if op == "primroot":
+        n = _int("n")
+
+        def _odd_prime_power(m):
+            if m <= 1 or m % 2 == 0:
+                return False
+            factors = sp.factorint(m)
+            return len(factors) == 1
+
+        exists = n in (1, 2, 4) or _odd_prime_power(n) or (n % 2 == 0 and _odd_prime_power(n // 2))
+        if not exists:
+            raise RpcError("DOMAIN_ERROR", "n=" + str(n) + " 没有原根",
+                           "只有 1、2、4、p^k、2p^k（p 为奇素数）有原根；8、12、15 都没有")
+        if n == 1:
+            return {"value": "1", "numeric": 1.0, "precision": "exact", "engine": "sympy"}
+        root = int(sp.primitive_root(n))
+        if int(sp.n_order(root, n)) != int(sp.totient(n)):
+            raise RpcError("DOMAIN_ERROR", "未能找到阶为 φ(n) 的原根",
+                           "sympy 给出的候选 " + str(root) + " 阶不是 φ(" + str(n) + ")")
+        return {"value": str(root), "numeric": float(root), "precision": "exact", "engine": "sympy"}
+
+    if op == "dlog":
+        base = _int("a")
+        target = _int("b")
+        modulus = _int("n")
+        try:
+            answer = int(sp.discrete_log(modulus, target, base))
+        except Exception:  # noqa: BLE001
+            raise RpcError("NO_SOLUTION", "在模 " + str(modulus) + " 下 " + str(base) + "^x ≡ " + str(target) + " 无解",
+                           "确认 base 与 modulus 互素且 target 在生成子群内")
+        return {"value": str(answer), "numeric": float(answer), "precision": "exact", "engine": "sympy"}
+
+    if op == "diophantine":
+        raw = str(args.get("expr") or "").strip()
+        if not raw:
+            raise RpcError("ARITY_MISMATCH", "diophantine 需要 expr", "例如 expr: \"x^2+y^2=25\"、vars: \"x,y\"")
+        raw_names = args.get("vars")
+        if isinstance(raw_names, list):
+            names = [str(t).strip() for t in raw_names if str(t).strip()]
+        else:
+            names = [t.strip() for t in str(raw_names or "x,y").split(",") if t.strip()]
+        if not names:
+            raise RpcError("ARITY_MISMATCH", "vars 不能为空", "例如 vars: \"x,y\"")
+        syms = sp.symbols(" ".join(names))
+        if "=" in raw:
+            lhs, _, rhs = raw.partition("=")
+            equation = sp.Eq(symbolize(lhs), symbolize(rhs) if rhs.strip() else sp.Integer(0))
+        else:
+            equation = sp.Eq(symbolize(raw), sp.Integer(0))
+        try:
+            solutions = sp.diophantine(equation, syms)
+        except Exception as exc:  # noqa: BLE001
+            raise RpcError("NO_SOLUTION", "丢番图求解失败：" + str(exc), "换一种变元顺序或先做化简")
+        if not solutions:
+            raise RpcError("NO_SOLUTION", "没有整数解", "方程可能只在实数域有解")
+        ordered = sorted(solutions, key=lambda sol: tuple(str(v) for v in sol))
+        text = "；".join("(" + ", ".join(str(v) for v in sol) + ")" for sol in ordered[:10])
+        if len(ordered) > 10:
+            text += " …（共 " + str(len(ordered)) + " 组）"
+        return {"value": text, "numeric": float(len(solutions)), "precision": "exact", "engine": "sympy",
+                "count": len(solutions)}
+
     n = args.get("n")
     if isinstance(n, bool) or not isinstance(n, int):
         raise RpcError("ARITY_MISMATCH", "n 必须是整数", "例如 n: 360")
@@ -578,8 +712,7 @@ def cap_number_theory(args):
         value = int(sp.nextprime(n))
         return {"value": str(value), "numeric": float(value), "precision": "exact", "engine": "sympy"}
     raise RpcError("NO_CAPABILITY", "未知 number_theory op：" + op,
-                   "可用：factor/isprime/divisors/totient/nextprime")
-
+                   "可用：factor/isprime/divisors/totient/nextprime/crt/contfrac/legendre/jacobi/primroot/dlog/diophantine")
 
 def cap_fft(args):
     import numpy as np
@@ -2833,6 +2966,169 @@ def cap_fem2d(args):
             "centre": float(solution[centre_index]), "maximum": float(np.max(solution)),
             "nodes": total, "gridN": grid}
 
+
+# ── 多项式代数（W1）：因式分解 / GCD / 部分分式 / 结式 / 有理根 / 不等式 / 四则 ──
+
+def cap_algebra(args):
+    import re
+
+    import sympy as sp
+
+    op = str(args.get("op") or "factor").strip().lower()
+    var = sp.Symbol(args.get("var") or "x")
+
+    def _need(key, hint):
+        raw = args.get(key)
+        if raw is None or str(raw).strip() == "":
+            raise RpcError("ARITY_MISMATCH", "algebra(" + op + ") 需要 " + key, hint)
+        return symbolize(str(raw))
+
+    def _pair():
+        return _need("polyA", "例如 \"x^2-1\""), _need("polyB", "例如 \"x-1\"")
+
+    if op in ("factor", "factorize"):
+        expr = _need("expr", "例如 \"x^2-1\"")
+        factored = sp.factor(expr)
+        return result_value(factored, precision="exact", engine="sympy",
+                            extra={"op": "factor", "changed": str(factored) != str(expr)})
+
+    if op == "gcd":
+        a, b = _pair()
+        return result_value(sp.gcd(a, b), precision="exact", engine="sympy", extra={"op": "gcd"})
+
+    if op == "lcm":
+        a, b = _pair()
+        return result_value(sp.lcm(a, b), precision="exact", engine="sympy", extra={"op": "lcm"})
+
+    if op == "apart":
+        expr = _need("expr", "例如 \"1/(x^2-1)\"")
+        return result_value(sp.apart(expr, var), precision="exact", engine="sympy",
+                            extra={"op": "apart"})
+
+    if op == "resultant":
+        a, b = _pair()
+        return result_value(sp.resultant(a, b, var), precision="exact", engine="sympy",
+                            extra={"op": "resultant"})
+
+    if op == "discriminant":
+        expr = _need("expr", "例如 \"x^2-4\"")
+        return result_value(sp.discriminant(expr, var), precision="exact", engine="sympy",
+                            extra={"op": "discriminant"})
+
+    if op in ("ratroots", "rational_roots"):
+        expr = _need("expr", "例如 \"2*x^2-3*x+1\"")
+        poly = sp.Poly(expr, var)
+        found = poly.ground_roots()  # 只返回有理根，{根: 重数}
+        items = sorted(((str(r), int(m)) for r, m in found.items()), key=lambda kv: sp.Rational(kv[0]))
+        text = "、".join("x=" + str(r) + ("(重数 " + str(m) + ")" if m > 1 else "") for r, m in items) or "无有理根"
+        return {"value": text, "numeric": float(len(items)), "precision": "exact", "engine": "sympy",
+                "roots": items, "count": len(items)}
+
+    if op in ("ineq", "inequality"):
+        text = str(args.get("expr") or "").strip()
+        match = re.match(r"^(.*?)(<=|>=|<|>)(.*)$", text)
+        if not match:
+            raise RpcError("PARSE_ERROR", "不等式需含 <=、>=、< 或 >", "例如 \"x^2-1>=0\"")
+        lhs = symbolize(match.group(1))
+        rhs_text = match.group(3).strip()
+        rhs = symbolize(rhs_text) if rhs_text else sp.Integer(0)
+        builder = {"<=": sp.Le, ">=": sp.Ge, "<": sp.Lt, ">": sp.Gt}[match.group(2)]
+        solution = sp.solve_univariate_inequality(builder(lhs, rhs), var, relational=False)
+        return {"value": str(solution), "numeric": None, "precision": "exact", "engine": "sympy",
+                "relation": match.group(2)}
+
+    if op in ("poly_add", "poly_mul", "poly_div", "poly_mod"):
+        a, b = _pair()
+        if op == "poly_add":
+            value = sp.expand(a + b)
+            return result_value(value, precision="exact", engine="sympy", extra={"op": op})
+        if op == "poly_mul":
+            value = sp.expand(a * b)
+            return result_value(value, precision="exact", engine="sympy", extra={"op": op})
+        quotient, remainder = sp.div(a, b, var)
+        if op == "poly_div":
+            return {"value": "商 " + str(quotient) + "，余 " + str(remainder), "numeric": None,
+                    "precision": "exact", "engine": "sympy", "quotient": str(quotient),
+                    "remainder": str(remainder)}
+        return result_value(remainder, precision="exact", engine="sympy", extra={"op": op})
+
+    if op in ("param_solve", "solve_param"):
+        raw = str(args.get("expr") or "").strip()
+        if "=" in raw:
+            lhs, _, rhs = raw.partition("=")
+            equation = sp.Eq(symbolize(lhs), symbolize(rhs) if rhs.strip() else sp.Integer(0))
+        else:
+            equation = sp.Eq(symbolize(raw), sp.Integer(0))
+        solutions = sp.solve(equation, var)
+        if not solutions:
+            raise RpcError("DOMAIN_ERROR", "无解", "检查方程或是否把参数当成了自变量")
+        return {"value": " ∨ ".join(str(s) for s in solutions), "numeric": None,
+                "precision": "exact", "engine": "sympy", "count": len(solutions)}
+
+    raise RpcError("METHOD_NOT_FOUND", "algebra 不支持 op=" + op,
+                   "可用 factor/gcd/lcm/apart/resultant/discriminant/ratroots/ineq/poly_add/poly_mul/poly_div/poly_mod/param_solve")
+
+# ── 特殊函数补全（W2）：Zeta / 超几何 / 椭圆积分 / Lambert W ──
+
+def cap_specfun(args):
+    import sympy as sp
+
+    op = (args.get("op") or "").lower()
+
+    def _sym(key, default=None):
+        raw = args.get(key)
+        if raw is None or str(raw).strip() == "":
+            if default is None:
+                raise RpcError("ARITY_MISMATCH", "specfun(" + op + ") 需要 " + key, "例如 " + key + ": 2")
+            return symbolize(str(default))
+        return symbolize(str(raw))
+
+    if op in ("zeta", "riemann"):
+        order = _sym("expr")
+        if order == 1:
+            raise RpcError("DOMAIN_ERROR", "ζ(1) 发散", "s 必须 ≠ 1")
+        return result_value(sp.zeta(order), precision="exact", engine="sympy", extra={"op": "zeta"})
+
+    if op in ("hyper", "hypergeometric"):
+        numerator = [t.strip() for t in str(args.get("polyA") or "1").split(",") if t.strip()]
+        denominator = [t.strip() for t in str(args.get("polyB") or "1").split(",") if t.strip()]
+        if not numerator or not denominator:
+            raise RpcError("ARITY_MISMATCH", "超几何需要分子与分母参数", "polyA: \"1\"、polyB: \"1\"、at: 1")
+        point = args.get("point")
+        if point is None:
+            point = args.get("at")
+        point = symbolize(str(point if point is not None else 1))
+        value = sp.hyper([symbolize(t) for t in numerator], [symbolize(t) for t in denominator], point)
+        try:
+            value = sp.hyperexpand(value)
+        except Exception:  # noqa: BLE001
+            pass
+        return result_value(value, precision="exact", engine="sympy",
+                            extra={"op": "hyper", "numerator": numerator, "denominator": denominator})
+
+    if op in ("elliptic", "elliptic_k", "elliptic_f"):
+        raw_modulus = args.get("modulus")
+        if raw_modulus is None:
+            raw_modulus = args.get("m")
+        modulus = symbolize(str(raw_modulus if raw_modulus is not None else "0.5"))
+        phi = args.get("phi")
+        if phi is None:
+            phi = args.get("at")
+        if op == "elliptic_k" or (phi is None and op != "elliptic_f"):
+            return result_value(sp.elliptic_k(modulus), precision="exact", engine="sympy", extra={"op": "elliptic_k"})
+        amplitude = symbolize(str(phi))
+        return result_value(sp.elliptic_f(amplitude, modulus), precision="exact", engine="sympy",
+                            extra={"op": "elliptic_f"})
+
+    if op in ("lambertw", "lambert"):
+        point = _sym("expr")
+        branch = int(args.get("k") or 0)
+        return result_value(sp.LambertW(point, branch), precision="exact", engine="sympy",
+                            extra={"op": "lambertw", "branch": branch})
+
+    raise RpcError("METHOD_NOT_FOUND", "specfun 不支持 op=" + op,
+                   "可用 zeta/hyper/elliptic/elliptic_k/elliptic_f/lambertw")
+
 HANDLERS = {
     "integrate": cap_integrate,
     "differentiate": cap_differentiate,
@@ -2860,6 +3156,8 @@ HANDLERS = {
     "fuzzy": cap_fuzzy,
     "control": cap_control,
     "order": cap_order,
+    "algebra": cap_algebra,
+    "specfun": cap_specfun,
     "survival": cap_survival,
     "kriging": cap_kriging,
     "kalman": cap_kalman,

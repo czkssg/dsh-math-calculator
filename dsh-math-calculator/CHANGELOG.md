@@ -4,6 +4,17 @@
 
 ## [未发布]
 
+### W1–W2：代数核心与数论/特殊函数（21 项子能力已落地）
+
+**做了什么**
+
+- 新内核能力 `algebra`：factor / gcd / lcm / apart / resultant / discriminant / ratroots / ineq / poly_add / poly_mul / poly_div / poly_mod / param_solve——覆盖 W1 十项，`test-v3/r127-kernel-w1.mjs` 20 项守护。
+- `number_theory` 扩 7 个 op：crt / contfrac / legendre / jacobi / primroot / dlog / diophantine；新增能力 `specfun`：zeta / hyper / elliptic_k / elliptic_f / lambertw——覆盖 W2 十一项，`test-v3/r128-kernel-w2.mjs` 29 项守护。
+- 修既有缺陷：内核返回的 `NO_SOLUTION` 没进 `CODE_TO_TYPE`，被归成 `internal`；现映射为 `no_solution`（dlog、diophantine 会用到）。
+- 子能力清单进度：✓ 136 → 157，◐ 41 → 38，✗ 234 → 216；进入批次 244 → 223。
+
+**验证锚点**：factor(x^2-1)=(x-1)(x+1)；gcd(x^2-1,x-1)=x-1；apart(1/(x^2-1)) 拆两项；CRT([3,5],[2,3])=8；zeta(2)=π²/6=1.644934；elliptic_k(1/2)=1.854075；lambertw(1)=0.567143；primroot(6)=5（6=2·3 有原根）。
+
 **子能力穷举与 19 批工作流：56 个领域拆到 411 个二级子能力。**
 
 ### 为什么

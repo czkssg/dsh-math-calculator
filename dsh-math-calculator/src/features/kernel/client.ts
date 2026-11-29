@@ -95,6 +95,8 @@ const CODE_TO_TYPE: Record<string, ErrorType> = {
   METHOD_NOT_FOUND: 'unknown_subcommand',
   DOMAIN_ERROR: 'no_solution',
   NO_CONVERGENCE: 'no_solution',
+  /** 定义域内无解（丢番图无整数解、离散对数无解、ζ(1) 发散等）—— 不是内部错误。 */
+  NO_SOLUTION: 'no_solution',
   RESOURCE_EXHAUSTED: 'invalid_argument',
   TIMEOUT: 'timeout',
   ENGINE_UNAVAILABLE: 'unavailable',
