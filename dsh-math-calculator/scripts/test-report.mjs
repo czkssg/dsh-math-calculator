@@ -20,7 +20,7 @@
  */
 
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
-import { spawnSync } from 'node:child_process'
+import { spawn } from 'node:child_process'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -77,36 +77,73 @@ function parseCounts(output) {
 }
 
 const PROJECT = 'dsh-math-calculator'
-const suites = []
-for (const file of files) {
-  const filePath = join(suiteDir, file)
-  const startedAt = Date.now()
-  const run = spawnSync(process.execPath, [filePath], {
-    cwd: root,
-    encoding: 'utf8',
-    /** 不强制关日志：run-log 这类套件本身要验证日志写入，套件应自己声明环境。 */
-    env: process.env,
-    timeout: 600000,
-  })
-  const output = String(run.stdout ?? '') + String(run.stderr ?? '')
-  const counts = parseCounts(output)
-  const ok = counts !== null && counts.failed === 0 && run.status === 0
-  const info = describe(filePath)
-  suites.push({
-    name: file.replace(/\.mjs$/, ''),
-    file: 'test-v3/' + file,
-    command: 'node test-v3/' + file,
-    ...info,
-    passed: counts === null ? 0 : counts.passed,
-    failed: counts === null ? 1 : counts.failed,
-    ok,
-    ms: Date.now() - startedAt,
-    ...(counts === null
-      ? { note: '未解析到统计行（测试可能崩溃，或超时 600s）', tail: output.trim().split('\n').slice(-3).join('\n') }
-      : {}),
-  })
-  process.stdout.write((ok ? "  ok   " : "  FAIL ") + file + "\n")
+
+/**
+ * 解析命令行里的 --parallel N；默认 1，即保持旧的串行行为。
+ *
+ * @returns 并发套数（1–16，非法值退回 1）
+ */
+function parallelCount() {
+  const index = process.argv.indexOf('--parallel')
+  const raw = index >= 0 ? process.argv[index + 1] : undefined
+  const value = Number(raw ?? 1)
+  if (!Number.isInteger(value) || value < 1 || value > 16) return 1
+  return value
 }
+
+const CONCURRENCY = parallelCount()
+
+/**
+ * 跑一套测试并汇总成报告条目。
+ *
+ * @param file - test-v3 下的文件名
+ * @returns 报告里 suites[] 的一项
+ */
+function runSuite(file) {
+  return new Promise((resolve) => {
+    const filePath = join(suiteDir, file)
+    const startedAt = Date.now()
+    const child = spawn(process.execPath, [filePath], { cwd: root, env: process.env })
+    let output = ''
+    const timer = setTimeout(() => { child.kill('SIGKILL') }, 600000)
+    child.stdout.on('data', (chunk) => { output += chunk })
+    child.stderr.on('data', (chunk) => { output += chunk })
+    child.on('close', (status) => {
+      clearTimeout(timer)
+      const counts = parseCounts(output)
+      const ok = counts !== null && counts.failed === 0 && status === 0
+      const info = describe(filePath)
+      resolve({
+        name: file.replace(/\.mjs$/, ''),
+        file: 'test-v3/' + file,
+        command: 'node test-v3/' + file,
+        ...info,
+        passed: counts === null ? 0 : counts.passed,
+        failed: counts === null ? 1 : counts.failed,
+        ok,
+        ms: Date.now() - startedAt,
+        ...(counts === null
+          ? { note: '未解析到统计行（测试可能崩溃，或超时 600s）', tail: output.trim().split('\n').slice(-3).join('\n') }
+          : {}),
+      })
+      process.stdout.write((ok ? '  ok   ' : '  FAIL ') + file + '\n')
+    })
+  })
+}
+
+const slots = new Array(files.length)
+let cursor = 0
+
+/** 反复取下一套来跑，直到取完；并发度由外层起多少个 worker 决定。 */
+async function worker() {
+  while (cursor < files.length) {
+    const index = cursor++
+    slots[index] = await runSuite(files[index])
+  }
+}
+
+await Promise.all(Array.from({ length: Math.min(CONCURRENCY, files.length) }, worker))
+const suites = slots
 
 const passed = suites.reduce((sum, item) => sum + item.passed, 0)
 const failed = suites.reduce((sum, item) => sum + item.failed, 0)
@@ -132,6 +169,7 @@ const report = {
     build: 'npm run build',
     single: 'node test-v3/<name>.mjs',
     all: 'node scripts/test-report.mjs',
+    parallel: 'node scripts/test-report.mjs --parallel 6（并发跑，约 5 分钟）',
     note: '测试 import lib/ 产物，改过 src/ 必须先 build；每套自设独立临时 DSH_MATH_CALC_HOME。',
   },
   conventions: [
