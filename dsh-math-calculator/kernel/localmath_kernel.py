@@ -147,9 +147,16 @@ CAPABILITIES = {
     "causal": {"domain": "causal_inference", "engine": "numpy",
                "params": ["op", "treated", "control", "post?", "instrument?"],
                "desc": "op=did（双重差分）/iv（工具变量 2SLS）"},
-    "ml": {"domain": "machine_learning", "engine": "numpy",
-           "params": ["op", "design", "labels?", "k?", "iterations?", "rate?"],
-           "desc": "op=linreg/logreg/kmeans；design 为设计矩阵（x/y 与工具参数撞类型，已改名）"},
+    "ml": {"domain": "machine_learning", "engine": "numpy+sympy",
+           "params": ["op", "design", "labels?", "k?", "iterations?", "rate?", "folds?",
+                      "model?", "ridgeLambda?", "seed?", "expr?", "vars?", "startPoint?"],
+           "desc": "op=linreg/logreg/kmeans/pca/cv/ridge/lasso/gradient/autodiff/symbolic；design 为设计矩阵（x/y 与工具参数撞类型，已改名）"},
+    "decomp": {"domain": "tensor_decomposition", "engine": "numpy",
+               "params": ["op", "tensor?", "tensorA?", "tensorB?", "modes?", "ranks?", "rank?",
+                          "maxRank?", "tolerance?", "iterations?", "rate?", "seed?",
+                          "design?", "dictionary?", "signal?", "atoms?", "sparsity?",
+                          "trials?", "delta?"],
+               "desc": "op=tucker/hosvd、rank（数值 CP 秩）、completion（含 null 的补全）、contract（einsum 收缩）、dictionary（K-SVD）、rip（常数估计）、recovery（恢复保证）"},
     "fem": {"domain": "finite_element", "engine": "numpy",
             "params": ["nodes", "source?", "left?", "right?"],
             "desc": "1D 泊松 −u''=f 的线性有限元解，Dirichlet 边界"},
@@ -3299,63 +3306,479 @@ def cap_causal(args):
     raise RpcError("NO_CAPABILITY", "未知 causal op：" + op, "可用：did/iv")
 
 
-def cap_ml(args):
+def _ml_xy(args):
+    """取 ml 的 design 矩阵与 labels 向量，顺带校验形状。"""
     import numpy as np
 
-    op = (args.get("op") or "linreg").lower()
-    # 用 design 而不是 x：x 在工具参数里是 number（dist 的求值点），会撞类型。
-    x = np.array(need_matrix(need(args, "design")), dtype=float)
-    if op == "kmeans":
-        k = int(args.get("k") or 2)
-        iterations = int(args.get("iterations") or 100)
-        if k < 1 or k > x.shape[0]:
-            raise RpcError("ARITY_MISMATCH", "k 必须在 1..样本数", "")
-        centers = x[np.linspace(0, x.shape[0] - 1, k).astype(int)].copy()
-        labels = np.zeros(x.shape[0], dtype=int)
-        for _ in range(iterations):
-            distances = ((x[:, None, :] - centers[None, :, :]) ** 2).sum(-1)
-            labels = distances.argmin(axis=1)
-            new_centers = np.array([x[labels == i].mean(axis=0) if np.any(labels == i) else centers[i]
-                                    for i in range(k)])
-            if np.allclose(new_centers, centers):
-                centers = new_centers
-                break
-            centers = new_centers
-        inertia = float(((x - centers[labels]) ** 2).sum())
-        return {"value": "KMeans k={}，惯性 {:.6g}；中心 = {}".format(
-                    k, inertia, np.array2string(centers, precision=4, threshold=np.inf)),
-                "numeric": inertia, "precision": "numeric", "engine": "numpy",
-                "centers": centers.tolist(), "labels": [int(v) for v in labels]}
-    # labels：y 在工具参数里是 number（special:beta），会撞类型。
+    raw = args.get("design")
+    if not isinstance(raw, list) or len(raw) == 0:
+        raise RpcError("ARITY_MISMATCH", "design 需要二维数组", "每个样本一行")
+    x = np.array(need_matrix(raw), dtype=float)
+    if x.ndim != 2:
+        raise RpcError("ARITY_MISMATCH", "design 必须是二维", "当前维度 " + str(x.ndim))
     y = np.array(need_number_list(need(args, "labels"), "labels"), dtype=float)
     if x.shape[0] != y.size:
-        raise RpcError("ARITY_MISMATCH", "x 行数必须等于 y 长度", "")
+        raise RpcError("ARITY_MISMATCH", "design 行数必须等于 labels 长度",
+                       "当前 {} vs {}".format(x.shape[0], y.size))
+    return x, y
+
+
+def _ml_r2(y, predicted):
+    import numpy as np
+
+    total = float(((y - y.mean()) ** 2).sum())
+    if total <= 0.0:
+        return 1.0
+    return float(1.0 - ((y - predicted) ** 2).sum() / total)
+
+
+def _ml_sigmoid(z):
+    import numpy as np
+
+    return 1.0 / (1.0 + np.exp(-np.clip(z, -500.0, 500.0)))
+
+
+def _ml_fit(model, x, y, lam, rate, iterations):
+    """按模型名拟合一个带截距的线性/逻辑模型，返回 (coef, intercept)。"""
+    import numpy as np
+
     design = np.hstack([np.ones((x.shape[0], 1)), x])
-    if op == "linreg":
-        coef, *_ = np.linalg.lstsq(design, y, rcond=None)
-        predicted = design @ coef
-        r2 = float(1 - ((y - predicted) ** 2).sum() / ((y - y.mean()) ** 2).sum()) if y.var() > 0 else 1.0
-        return {"value": "线性回归 系数（含截距）= {}，R²={:.6g}".format(
-                    np.array2string(coef, precision=5, threshold=np.inf), r2),
-                "numeric": r2, "precision": "numeric", "engine": "numpy",
-                "coefficients": [float(c) for c in coef]}
-    if op == "logreg":
+    if model == "ridge":
+        penalty = lam * np.eye(design.shape[1])
+        penalty[0, 0] = 0.0
+        coef = np.linalg.solve(design.T @ design + penalty, design.T @ y)
+        return coef[1:], float(coef[0])
+    if model == "logreg":
         weights = np.zeros(design.shape[1])
-        lr = float(args.get("rate") or 0.1)
-        iterations = int(args.get("iterations") or 5000)
-        for _ in range(iterations):
-            z = design @ weights
-            prob = 1.0 / (1.0 + np.exp(-np.clip(z, -500, 500)))
-            gradient = design.T @ (prob - y) / y.size
-            weights -= lr * gradient
-        z = design @ weights
-        prob = 1.0 / (1.0 + np.exp(-np.clip(z, -500, 500)))
-        accuracy = float(np.mean((prob >= 0.5) == (y >= 0.5)))
-        return {"value": "逻辑回归 系数 = {}，准确率 {:.4g}".format(
-                    np.array2string(weights, precision=5, threshold=np.inf), accuracy),
-                "numeric": accuracy, "precision": "numeric", "engine": "numpy",
-                "coefficients": [float(w) for w in weights]}
-    raise RpcError("NO_CAPABILITY", "未知 ml op：" + op, "可用：linreg/logreg/kmeans")
+        for _ in range(max(1, iterations)):
+            gradient = design.T @ (_ml_sigmoid(design @ weights) - y) / y.size
+            weights -= rate * gradient
+        return weights[1:], float(weights[0])
+    coef, *_ = np.linalg.lstsq(design, y, rcond=None)
+    return coef[1:], float(coef[0])
+
+
+def _ml_pca(args):
+    """主成分分析：返回方差解释比、载荷与累计贡献。"""
+    import numpy as np
+
+    raw = args.get("design")
+    if not isinstance(raw, list) or len(raw) == 0:
+        raise RpcError("ARITY_MISMATCH", "design 需要二维数组", "每个样本一行")
+    x = np.array(need_matrix(raw), dtype=float)
+    if x.ndim != 2:
+        raise RpcError("ARITY_MISMATCH", "design 必须是二维", "当前维度 " + str(x.ndim))
+    center = x - x.mean(axis=0)
+    _, singular, vt = np.linalg.svd(center, full_matrices=False)
+    variance = (singular ** 2) / max(1, x.shape[0] - 1)
+    total = float(variance.sum())
+    if total <= 0.0:
+        raise RpcError("DOMAIN_ERROR", "design 各列方差全为 0，无法做主成分", "检查输入")
+    ratio = variance / total
+    cumulative = np.cumsum(ratio)
+    components = vt.copy()
+    # 符号归一：每个主成分绝对值最大的载荷取正，避免 ±U 造成同一数据两种答案
+    for index in range(components.shape[0]):
+        pivot = int(np.argmax(np.abs(components[index])))
+        if components[index, pivot] < 0:
+            components[index] = -components[index]
+    keep = 0
+    for value in cumulative:
+        keep += 1
+        if value >= 0.95:
+            break
+    return {"value": "PCA {} 样本 {} 变量：第一主成分方差比 {:.4g}，前 {} 个累计 {:.4g}".format(
+                x.shape[0], x.shape[1], float(ratio[0]), keep, float(cumulative[keep - 1])),
+            "numeric": float(ratio[0]), "precision": "numeric", "engine": "numpy+SVD",
+            "explainedVarianceRatio": [float(v) for v in ratio],
+            "cumulative": [float(v) for v in cumulative],
+            "components": components.tolist(),
+            "mean": [float(v) for v in x.mean(axis=0)],
+            "componentsFor95": keep}
+
+
+def _ml_ridge(args):
+    """岭回归闭式解：截距不惩罚。"""
+    import numpy as np
+
+    x, y = _ml_xy(args)
+    lam = float(args.get("ridgeLambda") if args.get("ridgeLambda") is not None else 1.0)
+    if lam < 0:
+        raise RpcError("DOMAIN_ERROR", "ridgeLambda 必须非负", "")
+    coef, intercept = _ml_fit("ridge", x, y, lam, 0.0, 0)
+    predicted = intercept + x @ coef
+    r2 = _ml_r2(y, predicted)
+    return {"value": "Ridge(λ={:.4g}) 系数 = {}，截距 {:.6g}，R²={:.6g}".format(
+                lam, np.array2string(coef, precision=5, threshold=np.inf), intercept, r2),
+            "numeric": r2, "precision": "numeric", "engine": "numpy+normal-equation",
+            "coefficients": [float(c) for c in coef], "intercept": intercept,
+            "penalty": lam, "conditionNumber": float(np.linalg.cond(x))}
+
+
+def _ml_lasso(args):
+    """Lasso：坐标下降解 L1 正则最小二乘。"""
+    import numpy as np
+
+    x, y = _ml_xy(args)
+    lam = float(args.get("ridgeLambda") if args.get("ridgeLambda") is not None else 0.1)
+    if lam < 0:
+        raise RpcError("DOMAIN_ERROR", "ridgeLambda 必须非负", "")
+    iterations = max(1, int(args.get("iterations") or 500))
+    x_mean = x.mean(axis=0)
+    y_mean = float(y.mean())
+    xc = x - x_mean
+    yc = y - y_mean
+    weights = np.zeros(x.shape[1])
+    denominator = (xc ** 2).sum(axis=0)
+    for _ in range(iterations):
+        largest = 0.0
+        for j in range(x.shape[1]):
+            if denominator[j] <= 0.0:
+                continue
+            partial = yc - xc @ weights + xc[:, j] * weights[j]
+            rho = float(xc[:, j] @ partial)
+            updated = np.sign(rho) * max(abs(rho) - lam, 0.0) / denominator[j]
+            largest = max(largest, abs(updated - weights[j]))
+            weights[j] = updated
+        if largest < 1e-10:
+            break
+    intercept = y_mean - float(x_mean @ weights)
+    predicted = intercept + x @ weights
+    r2 = _ml_r2(y, predicted)
+    nonzero = [int(i) for i, w in enumerate(weights) if abs(w) > 1e-9]
+    return {"value": "Lasso(λ={:.4g}) 非零 {} 个，系数 = {}，截距 {:.6g}，R²={:.6g}".format(
+                lam, len(nonzero), np.array2string(weights, precision=5, threshold=np.inf),
+                intercept, r2),
+            "numeric": r2, "precision": "numeric", "engine": "numpy+coordinate-descent",
+            "coefficients": [float(w) for w in weights], "intercept": intercept,
+            "nonzero": nonzero, "nonzeroCount": len(nonzero), "penalty": lam}
+
+
+def _ml_cv(args):
+    """k 折交叉验证：回归给 R²/RMSE，分类给准确率。"""
+    import numpy as np
+
+    x, y = _ml_xy(args)
+    folds = int(args.get("folds") or args.get("k") or 5)
+    if folds < 2 or folds > x.shape[0]:
+        raise RpcError("ARITY_MISMATCH", "folds 必须在 2..样本数", "当前 " + str(folds))
+    model = (args.get("model") or "linreg").lower()
+    if model not in ("linreg", "linear", "ridge", "logreg"):
+        raise RpcError("NO_CAPABILITY", "未知的交叉验证模型：" + model, "可用：linreg/ridge/logreg")
+    if model == "linear":
+        model = "linreg"
+    lam = float(args.get("ridgeLambda") if args.get("ridgeLambda") is not None else 1.0)
+    rate = float(args.get("rate") or 0.1)
+    iterations = max(1, int(args.get("iterations") or 2000))
+    seed = int(args.get("seed") if args.get("seed") is not None else 0)
+    order = np.random.default_rng(seed).permutation(x.shape[0])
+    scores = []
+    for fold in range(folds):
+        test_index = order[fold::folds]
+        train_index = np.setdiff1d(order, test_index)
+        coef, intercept = _ml_fit(model, x[train_index], y[train_index], lam, rate, iterations)
+        predicted = intercept + x[test_index] @ coef
+        if model == "logreg":
+            scores.append(float(np.mean((_ml_sigmoid(predicted) >= 0.5) == (y[test_index] >= 0.5))))
+        else:
+            scores.append(_ml_r2(y[test_index], predicted))
+    mean = float(np.mean(scores))
+    spread = float(np.std(scores, ddof=1)) if len(scores) > 1 else 0.0
+    metric = "准确率" if model == "logreg" else "R²"
+    return {"value": "{}-折交叉验证（{}）：{} 均值 {:.4g}，标准差 {:.4g}".format(
+                folds, model, metric, mean, spread),
+            "numeric": mean, "precision": "numeric", "engine": "numpy",
+            "folds": folds, "model": model, "scores": scores, "mean": mean, "std": spread}
+
+
+def _ml_gradient(args):
+    """梯度下降：对用户给的表达式求数值最优解。"""
+    import numpy as np
+    import sympy as sp
+
+    expr = symbolize(need(args, "expr"))
+    raw_vars = args.get("vars")
+    if isinstance(raw_vars, list) and raw_vars:
+        symbols = [sp.Symbol(str(v)) for v in raw_vars]
+    else:
+        symbols = sorted(expr.free_symbols, key=lambda item: str(item))
+    if not symbols:
+        raise RpcError("ARITY_MISMATCH", "expr 里没有变量", "用 vars 指定")
+    start = args.get("startPoint")
+    if not isinstance(start, list) or len(start) != len(symbols):
+        raise RpcError("ARITY_MISMATCH", "startPoint 需要与 vars 等长", "例如 [1, 1]")
+    point = np.array([float(v) for v in start], dtype=float)
+    rate = float(args.get("rate") or 0.1)
+    iterations = max(1, int(args.get("iterations") or 200))
+    value_func = sp.lambdify(symbols, expr, "numpy")
+    gradient_func = sp.lambdify(symbols, [sp.diff(expr, s) for s in symbols], "numpy")
+    converged = False
+    for step in range(iterations):
+        gradient = np.array([float(g) for g in np.atleast_1d(gradient_func(*point))], dtype=float)
+        if not np.all(np.isfinite(gradient)):
+            raise RpcError("DOMAIN_ERROR", "梯度出现非有限值", "换 startPoint 或缩小 rate")
+        if float(np.linalg.norm(gradient)) < 1e-9:
+            converged = True
+            break
+        point = point - rate * gradient
+    value = float(value_func(*point))
+    return {"value": "梯度下降 {} 次（rate={:.4g}）：最优点 {}，函数值 {:.6g}{}".format(
+                step + 1, rate, np.array2string(point, precision=6, threshold=np.inf), value,
+                "，已收敛" if converged else "，未收敛"),
+            "numeric": value, "precision": "numeric", "engine": "sympy+numpy",
+            "optimum": [float(v) for v in point], "iterations": step + 1,
+            "gradientNorm": float(np.linalg.norm(
+                np.atleast_1d(gradient_func(*point)))) if len(symbols) else 0.0,
+            "converged": converged}
+
+
+def _ml_dual(expr, env, size):
+    """前向模式自动微分：对表达式树逐节点传播 (值, 梯度)。"""
+    import numpy as np
+    import sympy as sp
+
+    if expr.is_Number:
+        return float(expr), np.zeros(size)
+    if expr.is_Symbol:
+        if str(expr) not in env:
+            raise RpcError("ARITY_MISMATCH", "startPoint 缺少变量 " + str(expr), "")
+        return env[str(expr)]
+    if isinstance(expr, sp.Add):
+        value = 0.0
+        gradient = np.zeros(size)
+        for term in expr.args:
+            part_value, part_gradient = _ml_dual(term, env, size)
+            value += part_value
+            gradient = gradient + part_gradient
+        return value, gradient
+    if isinstance(expr, sp.Mul):
+        value = 1.0
+        gradient = np.zeros(size)
+        for factor in expr.args:
+            part_value, part_gradient = _ml_dual(factor, env, size)
+            gradient = gradient * part_value + value * part_gradient
+            value *= part_value
+        return value, gradient
+    if isinstance(expr, sp.Pow):
+        base, exponent = expr.args
+        if not exponent.is_Number:
+            raise RpcError("NO_CAPABILITY", "自动微分只支持数值幂（x**n）", "把幂次写成常数")
+        base_value, base_gradient = _ml_dual(base, env, size)
+        power = float(exponent)
+        value = base_value ** power
+        gradient = power * (base_value ** (power - 1.0)) * base_gradient
+        return value, gradient
+    unary = {
+        sp.sin: (lambda v: np.sin(v), lambda v: np.cos(v)),
+        sp.cos: (lambda v: np.cos(v), lambda v: -np.sin(v)),
+        sp.exp: (lambda v: np.exp(v), lambda v: np.exp(v)),
+        sp.log: (lambda v: np.log(v), lambda v: 1.0 / v),
+        sp.tanh: (lambda v: np.tanh(v), lambda v: 1.0 - np.tanh(v) ** 2),
+        sp.sqrt: (lambda v: np.sqrt(v), lambda v: 0.5 / np.sqrt(v)),
+    }
+    for cls, (forward, backward) in unary.items():
+        if isinstance(expr, cls):
+            inner = expr.args[0]
+            inner_value, inner_gradient = _ml_dual(inner, env, size)
+            return float(forward(inner_value)), backward(inner_value) * inner_gradient
+    if isinstance(expr, sp.Abs):
+        inner = expr.args[0]
+        inner_value, inner_gradient = _ml_dual(inner, env, size)
+        return abs(inner_value), (1.0 if inner_value > 0 else -1.0) * inner_gradient
+    raise RpcError("NO_CAPABILITY", "自动微分不支持节点类型 " + type(expr).__name__,
+                   "支持 + − × ÷ 幂、sin/cos/exp/log/tanh/sqrt/abs")
+
+
+def _ml_autodiff(args):
+    """前向模式自动微分：与 sympy 符号导数交叉校验。"""
+    import numpy as np
+    import sympy as sp
+
+    expr = symbolize(need(args, "expr"))
+    raw_vars = args.get("vars")
+    if isinstance(raw_vars, list) and raw_vars:
+        symbols = [sp.Symbol(str(v)) for v in raw_vars]
+    else:
+        symbols = sorted(expr.free_symbols, key=lambda item: str(item))
+    if not symbols:
+        raise RpcError("ARITY_MISMATCH", "expr 里没有变量", "用 vars 指定")
+    start = args.get("startPoint")
+    if not isinstance(start, list) or len(start) != len(symbols):
+        raise RpcError("ARITY_MISMATCH", "startPoint 需要与 vars 等长", "例如 [1, 1]")
+    env = {}
+    for index, symbol in enumerate(symbols):
+        gradient = np.zeros(len(symbols))
+        gradient[index] = 1.0
+        env[str(symbol)] = (float(start[index]), gradient)
+    value, gradient = _ml_dual(expr, env, len(symbols))
+    # 交叉校验：符号导数在同一个点上求值，二者必须一致
+    symbolic_gradient = []
+    for symbol in symbols:
+        derivative = sp.lambdify(symbols, sp.diff(expr, symbol), "numpy")
+        symbolic_gradient.append(float(np.atleast_1d(derivative(*[float(v) for v in start]))[0]))
+    difference = float(np.max(np.abs(gradient - np.array(symbolic_gradient)))) if len(symbols) else 0.0
+    return {"value": "自动微分 {} 变量，值 {:.6g}，梯度 {}｜与符号导数最大差 {:.3g}".format(
+                len(symbols), value,
+                np.array2string(gradient, precision=6, threshold=np.inf), difference),
+            "numeric": value, "precision": "numeric", "engine": "前向模式 dual",
+            "gradients": [float(g) for g in gradient],
+            "symbolicGradients": symbolic_gradient,
+            "maxSymbolicDifference": difference}
+
+
+def _ml_symbolic(args):
+    """符号回归：在候选模型族里选 R² 最高者（不猜，直接给拟合优度）。"""
+    import numpy as np
+    import sympy as sp
+
+    x, y = _ml_xy(args)
+    if np.any(y <= 0) is False and x.shape[1] == 1:
+        pass
+    samples, features = x.shape
+    names = [sp.Symbol("x{}".format(i)) for i in range(features)]
+    candidates = []
+
+    def add(label, design_matrix, expression_builder, extra=None):
+        coef, *_ = np.linalg.lstsq(design_matrix, y, rcond=None)
+        predicted = design_matrix @ coef
+        r2 = _ml_r2(y, predicted)
+        candidates.append({"label": label, "r2": r2, "coef": coef,
+                           "expression": expression_builder(coef), "extra": extra or {}})
+
+    ones = np.ones((samples, 1))
+    add("常数", ones, lambda c: "{:.6g}".format(float(c[0])))
+    linear = np.hstack([ones, x])
+    add("线性", linear,
+        lambda c: "{:.6g}".format(float(c[0])) + "".join(
+            " + {:.6g}*{}".format(float(c[i + 1]), names[i]) for i in range(features)))
+    quadratic = np.hstack([linear, x ** 2] + [x[:, i:i + 1] * x[:, j:j + 1]
+                                             for i in range(features) for j in range(i + 1, features)])
+    def quadratic_expr(c):
+        text = "{:.6g}".format(float(c[0])) + "".join(
+            " + {:.6g}*{}".format(float(c[i + 1]), names[i]) for i in range(features))
+        offset = 1 + features
+        text += "".join(" + {:.6g}*{}**2".format(float(c[offset + i]), names[i]) for i in range(features))
+        offset += features
+        for i in range(features):
+            for j in range(i + 1, features):
+                text += " + {:.6g}*{}*{}".format(float(c[offset]), names[i], names[j])
+                offset += 1
+        return text
+    add("二次", quadratic, quadratic_expr)
+    cubic = np.hstack([quadratic, x ** 3])
+    add("三次", cubic,
+        lambda c: quadratic_expr(c) + "".join(
+            " + {:.6g}*{}**3".format(float(c[quadratic.shape[1] + i]), names[i])
+            for i in range(features)))
+    # 幂律 / 指数族：要求正数据，在对数域做线性最小二乘
+    if features == 1 and np.all(x > 0) and np.all(y > 0):
+        log_design = np.hstack([np.ones((samples, 1)), np.log(x)])
+        coef, *_ = np.linalg.lstsq(log_design, np.log(y), rcond=None)
+        predicted = np.exp(log_design @ coef)
+        candidates.append({
+            "label": "幂律", "r2": _ml_r2(y, predicted), "coef": coef,
+            "expression": "{:.6g}*{}**{:.6g}".format(float(np.exp(coef[0])), names[0], float(coef[1])),
+            "extra": {"form": "power-law"}})
+    if features == 1 and np.all(y > 0):
+        exp_design = np.hstack([np.ones((samples, 1)), x])
+        coef, *_ = np.linalg.lstsq(exp_design, np.log(y), rcond=None)
+        predicted = np.exp(exp_design @ coef)
+        candidates.append({
+            "label": "指数", "r2": _ml_r2(y, predicted), "coef": coef,
+            "expression": "{:.6g}*exp({:.6g}*{})".format(float(np.exp(coef[0])), float(coef[1]), names[0]),
+            "extra": {"form": "exponential"}})
+    best = max(candidates, key=lambda item: item["r2"])
+    ranking = sorted(candidates, key=lambda item: item["r2"], reverse=True)
+    return {"value": "符号回归：最优 {} 型，R²={:.6g}｜{}".format(
+                best["label"], best["r2"], best["expression"]),
+            "numeric": float(best["r2"]), "precision": "numeric", "engine": "numpy+最小二乘",
+            "expression": best["expression"], "form": best["label"],
+            "candidates": [{"form": item["label"], "r2": float(item["r2"]),
+                            "expression": item["expression"]} for item in ranking],
+            "note": "R² 是样本内拟合优度；外推请在样本范围外另行验证"}
+
+
+def _ml_linreg(args):
+    """普通最小二乘线性回归（含截距）。"""
+    import numpy as np
+
+    x, y = _ml_xy(args)
+    coef, intercept = _ml_fit("linreg", x, y, 0.0, 0.0, 0)
+    predicted = intercept + x @ coef
+    r2 = _ml_r2(y, predicted)
+    return {"value": "线性回归 系数（不含截距）= {}，截距 {:.6g}，R²={:.6g}".format(
+                np.array2string(coef, precision=5, threshold=np.inf), intercept, r2),
+            "numeric": r2, "precision": "numeric", "engine": "numpy",
+            "coefficients": [float(c) for c in coef], "intercept": intercept}
+
+
+def _ml_logreg(args):
+    """逻辑回归（全批量梯度下降）。"""
+    import numpy as np
+
+    x, y = _ml_xy(args)
+    rate = float(args.get("rate") or 0.1)
+    iterations = max(1, int(args.get("iterations") or 5000))
+    coef, intercept = _ml_fit("logreg", x, y, 0.0, rate, iterations)
+    probability = _ml_sigmoid(intercept + x @ coef)
+    accuracy = float(np.mean((probability >= 0.5) == (y >= 0.5)))
+    return {"value": "逻辑回归 系数 = {}，截距 {:.6g}，准确率 {:.4g}".format(
+                np.array2string(coef, precision=5, threshold=np.inf), intercept, accuracy),
+            "numeric": accuracy, "precision": "numeric", "engine": "numpy",
+            "coefficients": [float(c) for c in coef], "intercept": intercept}
+
+
+def _ml_kmeans(args):
+    """k 均值聚类。"""
+    import numpy as np
+
+    raw = args.get("design")
+    if not isinstance(raw, list) or len(raw) == 0:
+        raise RpcError("ARITY_MISMATCH", "design 需要二维数组", "每个样本一行")
+    x = np.array(need_matrix(raw), dtype=float)
+    if x.ndim != 2:
+        raise RpcError("ARITY_MISMATCH", "design 必须是二维", "当前维度 " + str(x.ndim))
+    k = int(args.get("k") or 2)
+    iterations = int(args.get("iterations") or 100)
+    if k < 1 or k > x.shape[0]:
+        raise RpcError("ARITY_MISMATCH", "k 必须在 1..样本数", "")
+    centers = x[np.linspace(0, x.shape[0] - 1, k).astype(int)].copy()
+    labels = np.zeros(x.shape[0], dtype=int)
+    for _ in range(iterations):
+        distances = ((x[:, None, :] - centers[None, :, :]) ** 2).sum(-1)
+        labels = distances.argmin(axis=1)
+        new_centers = np.array([x[labels == i].mean(axis=0) if np.any(labels == i) else centers[i]
+                                for i in range(k)])
+        if np.allclose(new_centers, centers):
+            centers = new_centers
+            break
+        centers = new_centers
+    inertia = float(((x - centers[labels]) ** 2).sum())
+    return {"value": "KMeans k={}，惯性 {:.6g}；中心 = {}".format(
+                k, inertia, np.array2string(centers, precision=4, threshold=np.inf)),
+            "numeric": inertia, "precision": "numeric", "engine": "numpy",
+            "centers": centers.tolist(), "labels": [int(v) for v in labels]}
+
+
+def cap_ml(args):
+    """ml：线性/逻辑回归、KMeans，以及 W10 扩出的 PCA、交叉验证、Ridge/Lasso、梯度下降、自动微分、符号回归。"""
+    op = (args.get("op") or "linreg").lower()
+    dispatch = {
+        "linreg": _ml_linreg, "linear": _ml_linreg,
+        "logreg": _ml_logreg, "logistic": _ml_logreg,
+        "kmeans": _ml_kmeans, "k-means": _ml_kmeans,
+        "pca": _ml_pca, "principal": _ml_pca,
+        "cv": _ml_cv, "crossvalidation": _ml_cv, "cross_validation": _ml_cv, "kfold": _ml_cv,
+        "ridge": _ml_ridge, "lasso": _ml_lasso, "l1": _ml_lasso,
+        "gradient": _ml_gradient, "gradient_descent": _ml_gradient,
+        "autodiff": _ml_autodiff, "ad": _ml_autodiff, "forward_ad": _ml_autodiff,
+        "symbolic": _ml_symbolic, "symbolic_regression": _ml_symbolic, "sr": _ml_symbolic,
+    }
+    handler = dispatch.get(op)
+    if handler is None:
+        raise RpcError("NO_CAPABILITY", "未知 ml op：" + op,
+                       "可用：linreg/logreg/kmeans/pca/cv/ridge/lasso/gradient/autodiff/symbolic")
+    return handler(args)
 
 
 def cap_fem(args):
@@ -6374,6 +6797,398 @@ def cap_optimal_control(args):
                    "可用：euler_lagrange / hamilton / hjb / dynamic_programming / mpc / pontryagin")
 
 
+def _decomp_tensor3(args, key="tensor"):
+    """取三维张量并按需返回缺失掩码。"""
+    import numpy as np
+
+    raw = args.get(key)
+    if not isinstance(raw, list) or len(raw) == 0:
+        raise RpcError("ARITY_MISMATCH", key + " 需要三维数组", "例如 [[[1,2],[3,4]],[[5,6],[7,8]]]")
+    filled = []
+    mask = []
+    for plane in raw:
+        filled_plane = []
+        mask_plane = []
+        for row in plane:
+            filled_row = []
+            mask_row = []
+            for value in row:
+                if value is None:
+                    filled_row.append(0.0)
+                    mask_row.append(False)
+                else:
+                    filled_row.append(float(value))
+                    mask_row.append(True)
+            filled_plane.append(filled_row)
+            mask_plane.append(mask_row)
+        filled.append(filled_plane)
+        mask.append(mask_plane)
+    arr = np.array(filled, dtype=float)
+    if arr.ndim != 3:
+        raise RpcError("ARITY_MISMATCH", key + " 必须是三维", "当前维度 " + str(arr.ndim))
+    return arr, np.array(mask, dtype=bool)
+
+
+def _decomp_array(args, key):
+    """按任意维度解析数组（允许 null 缺项），返回 (float 数组, 已知掩码)。"""
+    import numpy as np
+
+    raw = args.get(key)
+    if not isinstance(raw, list) or len(raw) == 0:
+        raise RpcError("ARITY_MISMATCH", key + " 需要数组", "例如 [[1,2],[3,4]]")
+    obj = np.array(raw, dtype=object)
+    flat = obj.ravel().tolist()
+    values = [float(v) if v is not None else 0.0 for v in flat]
+    known = [v is not None for v in flat]
+    arr = np.array(values, dtype=float).reshape(obj.shape)
+    mask = np.array(known, dtype=bool).reshape(obj.shape)
+    return arr, mask
+
+
+def _decomp_tucker(args):
+    """Tucker/HOSVD：逐模 SVD 取前 r 个左奇异向量，核心张量双向投影。"""
+    import numpy as np
+
+    arr, mask = _decomp_tensor3(args)
+    if not mask.all():
+        raise RpcError("ARITY_MISMATCH", "Tucker 不接受缺失项", "缺失项请走 completion")
+    shape = arr.shape
+    raw_ranks = args.get("ranks")
+    if isinstance(raw_ranks, list) and len(raw_ranks) == 3:
+        ranks = [max(1, min(int(v), shape[i])) for i, v in enumerate(raw_ranks)]
+    else:
+        fallback = max(1, int(args.get("rank") or 2))
+        ranks = [max(1, min(fallback, shape[i])) for i in range(3)]
+    factors = []
+    singular_values = []
+    for mode in range(3):
+        unfolded = np.moveaxis(arr, mode, 0).reshape(shape[mode], -1)
+        u, s, _ = np.linalg.svd(unfolded, full_matrices=False)
+        factors.append(u[:, :ranks[mode]])
+        singular_values.append([float(v) for v in s])
+    core = np.einsum("ijk,ia,jb,kc->abc", arr, factors[0], factors[1], factors[2])
+    reconstructed = np.einsum("abc,ia,jb,kc->ijk", core, factors[0], factors[1], factors[2])
+    total = float(np.linalg.norm(arr))
+    error = float(np.linalg.norm(arr - reconstructed)) / total if total > 0 else 0.0
+    return {"value": "Tucker 秩 {}：核心 {}，相对重建误差 {:.4g}".format(
+                ranks, core.shape, error),
+            "numeric": error, "precision": "numeric", "engine": "numpy+HOSVD",
+            "ranks": ranks, "coreShape": [int(v) for v in core.shape],
+            "coreNorm": float(np.linalg.norm(core)),
+            "reconstructionError": error,
+            "factors": [f.tolist() for f in factors],
+            "singularValues": singular_values}
+
+
+def _decomp_cp_fit(arr, rank, iterations, seed=0):
+    """CP-ALS（交替最小二乘）求 CP 分解，返回因子与拟合误差。"""
+    import numpy as np
+
+    rng = np.random.default_rng(seed)
+    shape = arr.shape
+    factors = [rng.normal(size=(shape[i], rank)) for i in range(3)]
+    for _ in range(max(1, iterations)):
+        for mode in range(3):
+            unfolded = np.moveaxis(arr, mode, 0).reshape(shape[mode], -1)
+            others = [factors[i] for i in range(3) if i != mode]
+            # khari–rao 积：其余两模因子的列外积
+            khatri = np.einsum("ir,jr->ijr", others[0], others[1]).reshape(-1, rank)
+            solved, *_ = np.linalg.lstsq(khatri, unfolded.T, rcond=None)
+            # 不逐列归一化：ALS 本身会交替解出匹配的缩放，归一化会把 λ 丢掉，
+            # 导致重建幅值整体错掉（rank-1 张量曾被判成秩 2）。
+            factors[mode] = solved.T
+    reconstructed = np.einsum("ir,jr,kr->ijk", factors[0], factors[1], factors[2])
+    total = float(np.linalg.norm(arr))
+    error = float(np.linalg.norm(arr - reconstructed)) / total if total > 0 else 0.0
+    weights = np.einsum("ijk,ir,jr,kr->r", arr, factors[0], factors[1], factors[2])
+    order = np.argsort(-np.abs(weights))
+    factors = [f[:, order] for f in factors]
+    weights = weights[order]
+    return factors, [float(w) for w in weights], error
+
+
+def _decomp_rank(args):
+    """数值张量秩：从 1 起逐级 CP 分解，相对误差首次低于 tolerance 即停。"""
+    import numpy as np
+
+    arr, mask = _decomp_tensor3(args)
+    if not mask.all():
+        raise RpcError("ARITY_MISMATCH", "秩估计不接受缺失项", "缺失项请走 completion")
+    maximum = int(args.get("maxRank") or min(arr.shape))
+    maximum = max(1, min(maximum, min(arr.shape)))
+    tolerance = float(args.get("tolerance") if args.get("tolerance") is not None else 1e-6)
+    iterations = max(5, int(args.get("iterations") or 200))
+    history = []
+    for rank in range(1, maximum + 1):
+        _, _, error = _decomp_cp_fit(arr, rank, iterations)
+        history.append({"rank": rank, "relativeError": error})
+        if error <= tolerance:
+            return {"value": "数值 CP 秩 = {}（相对误差 {:.3g} ≤ 容差 {:.3g}）".format(
+                        rank, error, tolerance),
+                    "numeric": float(rank), "precision": "numeric", "engine": "numpy+CP-ALS",
+                    "rank": rank, "tolerance": tolerance, "history": history}
+    return {"value": "在最大秩 {} 内未达到容差 {:.3g}，最佳相对误差 {:.3g}".format(
+                maximum, tolerance, history[-1]["relativeError"]),
+            "numeric": float(maximum), "precision": "numeric", "engine": "numpy+CP-ALS",
+            "rank": maximum, "tolerance": tolerance, "reached": False, "history": history}
+
+
+def _decomp_completion(args):
+    """张量补全：含 null 的三维张量按低秩 CP 补齐（梯度下降 + 掩码）。"""
+    import numpy as np
+
+    arr, known = _decomp_tensor3(args)
+    if known.all():
+        raise RpcError("ARITY_MISMATCH", "张量没有缺失项", "用 null 标记缺失位置")
+    rank = max(1, int(args.get("rank") or 2))
+    iterations = max(10, int(args.get("iterations") or 500))
+    rate = float(args.get("rate") or 0.1)
+    seed = int(args.get("seed") if args.get("seed") is not None else 0)
+    rng = np.random.default_rng(seed)
+    shape = arr.shape
+    factors = [0.1 * rng.normal(size=(shape[i], rank)) for i in range(3)]
+    # 缺失位的梯度法收敛慢且对初值敏感；改用加权交替最小二乘（缺失项权重 0），
+    # 每次对一个模态解加权最小二乘，已知位始终锚在真值上。
+    rounds = min(iterations, 200)
+    for _ in range(rounds):
+        for mode in range(3):
+            others = [factors[i] for i in range(3) if i != mode]
+            khatri = np.einsum("ir,jr->ijr", others[0], others[1]).reshape(-1, rank)
+            target = np.moveaxis(np.where(known, arr, np.einsum("ir,jr,kr->ijk", factors[0], factors[1], factors[2])), mode, 0).reshape(shape[mode], -1)
+            weight = np.moveaxis(known, mode, 0).reshape(shape[mode], -1)
+            for row in range(shape[mode]):
+                active = weight[row]
+                if not active.any():
+                    continue
+                design = khatri[active]
+                response = target[row][active]
+                factors[mode][row] = np.linalg.lstsq(design, response, rcond=None)[0]
+    completed = np.einsum("ir,jr,kr->ijk", factors[0], factors[1], factors[2])
+    completed = np.where(known, arr, completed)
+    if not np.all(np.isfinite(completed)):
+        raise RpcError("NO_CONVERGENCE", "张量补全结果非有限", "降低 rate 或增加 iterations")
+    error = float(np.linalg.norm((completed - arr) * known) / max(1e-12, np.linalg.norm(arr * known)))
+    missing = int((~known).sum())
+    return {"value": "张量补全（CP 秩 {}）：缺失 {} 项，已知项相对残差 {:.4g}".format(
+                rank, missing, error),
+            "numeric": error, "precision": "numeric", "engine": "numpy+CP-ALS(掩码)",
+            "rank": rank, "missingCount": missing,
+            "completed": [[[float(v) for v in row] for row in plane] for plane in completed],
+            "knownResidual": error}
+
+
+def _decomp_contract(args):
+    """张量收缩：按 modes=[[i,j],…] 指定 A 的第 i 轴与 B 的第 j 轴收缩。"""
+    import numpy as np
+    import string
+
+    arr_a, mask_a = _decomp_array(args, "tensorA")
+    arr_b, mask_b = _decomp_array(args, "tensorB")
+    if arr_a.ndim < 1 or arr_b.ndim < 1:
+        raise RpcError("ARITY_MISMATCH", "tensorA/tensorB 至少一维", "")
+    if not mask_a.all() or not mask_b.all():
+        raise RpcError("ARITY_MISMATCH", "收缩不接受缺失项", "")
+    raw_modes = args.get("modes")
+    if not isinstance(raw_modes, list) or not raw_modes:
+        raise RpcError("ARITY_MISMATCH", "modes 需要收缩轴对", "例如 [[2,0]] 表示 A 的第 3 轴与 B 的第 1 轴")
+    letters = string.ascii_letters
+    if arr_a.ndim + arr_b.ndim > len(letters):
+        raise RpcError("ARITY_MISMATCH", "张量维度过高", "")
+    labels_a = [letters[i] for i in range(arr_a.ndim)]
+    labels_b = [letters[arr_a.ndim + i] for i in range(arr_b.ndim)]
+    contracted_a = set()
+    for pair in raw_modes:
+        if not isinstance(pair, list) or len(pair) != 2:
+            raise RpcError("ARITY_MISMATCH", "modes 的每项必须是 [i, j]", "")
+        axis_a, axis_b = int(pair[0]), int(pair[1])
+        if not (0 <= axis_a < arr_a.ndim) or not (0 <= axis_b < arr_b.ndim):
+            raise RpcError("ARITY_MISMATCH", "modes 轴下标越界", "")
+        if arr_a.shape[axis_a] != arr_b.shape[axis_b]:
+            raise RpcError("ARITY_MISMATCH", "收缩轴长度不一致",
+                           "{} vs {}".format(arr_a.shape[axis_a], arr_b.shape[axis_b]))
+        labels_b[axis_b] = labels_a[axis_a]
+        contracted_a.add(labels_a[axis_a])
+    output = [label for label in labels_a if label not in contracted_a]
+    output += [label for label in labels_b if label not in contracted_a]
+    subscripts = "".join(labels_a) + "," + "".join(labels_b) + "->" + "".join(output)
+    result = np.einsum(subscripts, arr_a, arr_b)
+    return {"value": "收缩 {}：{} → shape {}".format(
+                subscripts, [int(v) for v in arr_a.shape] + [int(v) for v in arr_b.shape],
+                [int(v) for v in np.shape(result)]),
+            "numeric": float(np.linalg.norm(result)), "precision": "numeric",
+            "engine": "numpy+einsum", "subscripts": subscripts,
+            "shape": [int(v) for v in np.shape(result)],
+            "result": np.asarray(result).tolist()}
+
+
+def _decomp_dictionary(args):
+    """字典学习（简化 K-SVD）：OMP 编码 + 逐原子 SVD 更新。"""
+    import numpy as np
+
+    raw = args.get("design")
+    if not isinstance(raw, list) or len(raw) == 0:
+        raise RpcError("ARITY_MISMATCH", "design 需要二维数组", "每行一个样本")
+    data = np.array(need_matrix(raw), dtype=float).T  # 列 = 样本
+    atoms = max(1, int(args.get("atoms") or min(4, data.shape[1])))
+    sparsity = max(1, int(args.get("sparsity") or 2))
+    iterations = max(1, int(args.get("iterations") or 10))
+    seed = int(args.get("seed") if args.get("seed") is not None else 0)
+    rng = np.random.default_rng(seed)
+    picked = rng.choice(data.shape[1], size=atoms, replace=False)
+    dictionary = data[:, picked].copy()
+    norms = np.linalg.norm(dictionary, axis=0)
+    norms[norms < 1e-12] = 1.0
+    dictionary = dictionary / norms
+    codes = np.zeros((atoms, data.shape[1]))
+    for _ in range(iterations):
+        for sample in range(data.shape[1]):
+            residual = data[:, sample].copy()
+            chosen = []
+            for _ in range(sparsity):
+                correlation = np.abs(dictionary.T @ residual)
+                correlation[chosen] = -1.0
+                index = int(np.argmax(correlation))
+                if correlation[index] < 1e-12:
+                    break
+                chosen.append(index)
+                solution, *_ = np.linalg.lstsq(dictionary[:, chosen], data[:, sample], rcond=None)
+                residual = data[:, sample] - dictionary[:, chosen] @ solution
+            codes[:, sample] = 0.0
+            if chosen:
+                codes[chosen, sample] = solution
+        for atom in range(atoms):
+            used = np.where(np.abs(codes[atom]) > 1e-12)[0]
+            if used.size == 0:
+                continue
+            residual = data[:, used] - dictionary @ codes[:, used] + np.outer(
+                dictionary[:, atom], codes[atom, used])
+            u, s, vt = np.linalg.svd(residual, full_matrices=False)
+            dictionary[:, atom] = u[:, 0]
+            codes[atom, used] = s[0] * vt[0]
+    approximation = dictionary @ codes
+    error = float(np.linalg.norm(data - approximation) / max(1e-12, np.linalg.norm(data)))
+    return {"value": "字典学习：{} 原子、稀疏度 {}，相对重建误差 {:.4g}".format(
+                atoms, sparsity, error),
+            "numeric": error, "precision": "numeric", "engine": "numpy+OMP/K-SVD",
+            "atoms": atoms, "sparsity": sparsity,
+            "dictionary": dictionary.tolist(), "relativeError": error}
+
+
+def _decomp_rip(args):
+    """RIP 常数估计：随机 s 稀疏向量的乘子 (1−δ)..(1+δ)。"""
+    import numpy as np
+
+    raw = args.get("dictionary")
+    if not isinstance(raw, list) or len(raw) == 0:
+        raise RpcError("ARITY_MISMATCH", "dictionary 需要二维数组", "每列一个原子")
+    matrix = np.array(need_matrix(raw), dtype=float)
+    norms = np.linalg.norm(matrix, axis=0)
+    if np.any(norms < 1e-12):
+        raise RpcError("DOMAIN_ERROR", "dictionary 存在零列", "RIP 要求每列非零")
+    # RIP 定义在单位范数列上：先归一化，避免调用方忘记缩放让 δ 失真
+    matrix = matrix / norms
+    sparsity = max(1, int(args.get("sparsity") or 2))
+    sparsity = min(sparsity, matrix.shape[1])
+    trials = max(1, int(args.get("trials") or 500))
+    seed = int(args.get("seed") if args.get("seed") is not None else 0)
+    rng = np.random.default_rng(seed)
+    minimum = float("inf")
+    maximum = -float("inf")
+    for _ in range(trials):
+        vector = np.zeros(matrix.shape[1])
+        support = rng.choice(matrix.shape[1], size=sparsity, replace=False)
+        vector[support] = rng.normal(size=sparsity)
+        norm = float(np.linalg.norm(vector))
+        if norm < 1e-12:
+            continue
+        ratio = float(np.linalg.norm(matrix @ vector) ** 2) / (norm ** 2)
+        minimum = min(minimum, ratio)
+        maximum = max(maximum, ratio)
+    delta = max(abs(1.0 - minimum), abs(maximum - 1.0))
+    return {"value": "RIP 估计 s={}：乘子区间 [{:.4g}, {:.4g}]，δ≈{:.4g}（{} 次随机抽样）".format(
+                sparsity, minimum, maximum, delta, trials),
+            "numeric": float(delta), "precision": "numeric", "engine": "numpy+随机抽样",
+            "sparsity": sparsity, "delta": delta,
+            "minRatio": minimum, "maxRatio": maximum, "trials": trials,
+            "note": "这是经验估计（抽样下界），不是严格上界"}
+
+
+def _decomp_recovery(args):
+    """压缩感知恢复保证：按 RIP 充分条件判断，并给实际 OMP 误差。"""
+    import numpy as np
+    import math
+
+    raw = args.get("dictionary")
+    if not isinstance(raw, list) or len(raw) == 0:
+        raise RpcError("ARITY_MISMATCH", "dictionary 需要二维数组", "每列一个原子")
+    matrix = np.array(need_matrix(raw), dtype=float)
+    signal = np.array(need_number_list(need(args, "signal"), "signal"), dtype=float)
+    if matrix.shape[0] != signal.size:
+        raise RpcError("ARITY_MISMATCH", "dictionary 行数必须等于 signal 长度",
+                       "{} vs {}".format(matrix.shape[0], signal.size))
+    sparsity = max(1, int(args.get("sparsity") or 2))
+    sparsity = min(sparsity, matrix.shape[1])
+    delta = args.get("delta")
+    if delta is None:
+        estimates = []
+        rng = np.random.default_rng(0)
+        for _ in range(200):
+            vector = np.zeros(matrix.shape[1])
+            support = rng.choice(matrix.shape[1], size=sparsity, replace=False)
+            vector[support] = rng.normal(size=sparsity)
+            norm = float(np.linalg.norm(vector))
+            if norm < 1e-12:
+                continue
+            estimates.append(abs(float(np.linalg.norm(matrix @ vector) ** 2) / (norm ** 2) - 1.0))
+        delta = max(estimates) if estimates else 1.0
+    delta = float(delta)
+    # 经典充分条件：δ_{2s} < √2 − 1 ≈ 0.4142（OMP），δ_{2s} < 1/3（L1）
+    threshold_omp = math.sqrt(2.0) - 1.0
+    threshold_l1 = 1.0 / 3.0
+    guaranteed_omp = delta < threshold_omp
+    guaranteed_l1 = delta < threshold_l1
+    residual = signal.copy()
+    chosen = []
+    for _ in range(sparsity):
+        correlation = np.abs(matrix.T @ residual)
+        correlation[chosen] = -1.0
+        index = int(np.argmax(correlation))
+        if correlation[index] < 1e-12:
+            break
+        chosen.append(index)
+        solution, *_ = np.linalg.lstsq(matrix[:, chosen], signal, rcond=None)
+        residual = signal - matrix[:, chosen] @ solution
+    relative = float(np.linalg.norm(residual) / max(1e-12, np.linalg.norm(signal)))
+    return {"value": "恢复保证：δ={:.4g}，OMP 条件 δ<{:.4g} {}，L1 条件 δ<{:.4g} {}；OMP 相对残差 {:.3g}".format(
+                delta, threshold_omp, "满足" if guaranteed_omp else "不满足",
+                threshold_l1, "满足" if guaranteed_l1 else "不满足", relative),
+            "numeric": relative, "precision": "numeric", "engine": "numpy+OMP",
+            "delta": delta, "ompThreshold": threshold_omp,
+            "l1Threshold": threshold_l1,
+            "guaranteedOmp": guaranteed_omp, "guaranteedL1": guaranteed_l1,
+            "support": [int(i) for i in chosen], "relativeResidual": relative,
+            "note": "δ 缺省时按抽样估计；保证是充分条件，不满足不等于必定失败"}
+
+
+def cap_decomp(args):
+    """decomp：张量分解与压缩感知（Tucker/HOSVD、数值秩、补全、收缩、字典学习、RIP、恢复保证）。"""
+    op = (args.get("op") or "tucker").lower()
+    dispatch = {
+        "tucker": _decomp_tucker, "hosvd": _decomp_tucker, "mlsvd": _decomp_tucker,
+        "rank": _decomp_rank, "tensor_rank": _decomp_rank,
+        "completion": _decomp_completion, "complete": _decomp_completion,
+        "contract": _decomp_contract, "contraction": _decomp_contract,
+        "dictionary": _decomp_dictionary, "dict_learning": _decomp_dictionary, "ksvd": _decomp_dictionary,
+        "rip": _decomp_rip,
+        "recovery": _decomp_recovery, "guarantee": _decomp_recovery,
+    }
+    handler = dispatch.get(op)
+    if handler is None:
+        raise RpcError("NO_CAPABILITY", "未知 decomp op：" + op,
+                       "可用：tucker/rank/completion/contract/dictionary/rip/recovery")
+    return handler(args)
+
+
 HANDLERS = {
     "integrate": cap_integrate,
     "transform": cap_transform,
@@ -6444,6 +7259,7 @@ HANDLERS = {
     "wavelet": cap_wavelet,
     "cox": cap_cox,
     "fem2d": cap_fem2d,
+    "decomp": cap_decomp,
 }
 
 

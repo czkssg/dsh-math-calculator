@@ -228,6 +228,7 @@ const FALLBACK_CAPABILITIES = new Set([
   'groebner', 'category', 'homology', 'operator', 'proofcheck', 'grouprep',
   'numberfield',
   'graph_alg', 'qp', 'sobol', 'wavelet', 'cox', 'fem2d', 'algebra', 'specfun', 'numethods', 'timeseries', 'transform', 'geometry', 'optimal_control',
+  'decomp',
 ])
 
 /**
@@ -838,6 +839,9 @@ export function dispatchNew(operation: string, rawArgs: Record<string, unknown>)
         'domains', 'cspConstraints', 'limit',
         'stateGain', 'inputGain', 'rho', 'momentum', 'controlVar', 'uMax',
         'transitions', 'rewards', 'discount',
+        // W10 机器学习扩 op 与张量分解 / 压缩感知
+        'folds', 'startPoint', 'ridgeLambda', 'ranks', 'maxRank', 'tolerance',
+        'tensorA', 'tensorB', 'modes', 'atoms', 'trials', 'delta',
 ])
       // degree 不再改写成 order：PCE/doe 需要真.degree（内置 regression 走 non-kernel 分支不受影响）
       const aliases: Record<string, string> = { expression: 'expr', variable: 'var' }

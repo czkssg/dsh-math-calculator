@@ -186,6 +186,7 @@ console.log('-- 3. ★ 新增 operation 必须进 skill（同步的核心）--')
     'special', 'combinatorics', 'markov', 'fractal', 'nonparam', 'sysid',
     'tensor', 'omp', 'integral_eq', 'fuzzy', 'control', 'order',
     'optimal_control',
+  'decomp',,
     'survival', 'kriging', 'kalman', 'sensitivity', 'doe', 'mcmc',
     'logic', 'lqr', 'causal', 'ml', 'fem', 'actuarial',
     'crypto', 'finance', 'game', 'dynamics', 'info', 'signalproc',

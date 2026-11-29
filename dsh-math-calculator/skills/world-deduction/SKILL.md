@@ -47,7 +47,7 @@ whenToUse: 用户提到世界观、架空设定、推演、星球参数、重力
 | 单位换算 / 量纲体检 | `units` / `units_audit` | `unitFrom`/`unitTo`/`unitValue`；`claims` |
 | 账本闭合 / 收支 / 口径冲突 / 区间 / 方案对比 | `ledger` / `balance` / `consistency` / `interval` / `compare` | 分项；冲突判据 ≥10% 或 ≥2 倍 |
 
-### kernel：本地内核（符号 + 科学计算，69 个能力）
+### kernel：本地内核（符号 + 科学计算，70 个能力）
 
 重型数学走本地 Python 内核（常驻进程，JSON-RPC over stdio）。
 
@@ -57,7 +57,7 @@ whenToUse: 用户提到世界观、架空设定、推演、星球参数、重力
 |---|---|
 | 符号与代数 | integrate differentiate simplify solve dsolve series limit number_theory special combinatorics lie complex diffgeom algebra specfun transform |
 | 数值与统计 | linalg stats timeseries numethods geometry optimize root_find fft ode_num markov fractal nonparam sysid survival kriging kalman mcmc sensitivity doe info signalproc sobol wavelet |
-| 模型与结构 | logic tensor omp integral_eq fuzzy control order lqr optimal_control causal ml fem fem2d actuarial crypto finance game dynamics econometrics proof groebner category homology operator proofcheck grouprep numberfield graph_alg qp cox |
+| 模型与结构 | logic tensor omp integral_eq fuzzy control order lqr optimal_control causal ml decomp fem fem2d actuarial crypto finance game dynamics econometrics proof groebner category homology operator proofcheck grouprep numberfield graph_alg qp cox |
 
 例：`{capability:"integrate", expression:"sin(x)", from:0, to:1}` → `1 - cos(1)`；`{capability:"algebra", op:"factor", expr:"x^2-1"}` → `(x-1)(x+1)`。
 

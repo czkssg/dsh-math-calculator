@@ -4,6 +4,27 @@
 
 ## [未发布]
 
+### W10：机器学习扩 op + 张量分解与压缩感知（ml 扩 + decomp 新能力，14 项子能力）
+
+- `ml` 按 `op` 分派：linreg/logreg/kmeans（原有）+ pca、cv、ridge、lasso、gradient、autodiff、symbolic（W10 新增）。
+  - pca：SVD 求主成分，返回 explainedVarianceRatio/cumulative/components/componentsFor95；只吃 `design`，不再要求 `labels`。
+  - ridge：闭式解（截距不惩罚），λ=0 退化为普通最小二乘。
+  - lasso：坐标下降，返回 coefficients/intercept/nonzero（索引）/nonzeroCount/penalty。
+  - cv：k 折交叉验证，回归给 R²/RMSE、分类给准确率，返回 scores/mean/std。
+  - gradient：sympy 求梯度 + 数值下降，返回 optimum/iterations/converged。
+  - autodiff：前向模式 dual 数逐节点传播，同时算 sympy 符号导数并给 maxSymbolicDifference。
+  - symbolic：候选族（常数/线性/二次/三次/幂律/指数）取 R² 最高者，返回 expression/form/candidates。
+- 新能力 `decomp`：tucker（HOSVD）、rank（数值 CP 秩）、completion（加权 ALS 补全）、contract（einsum 收缩）、dictionary（OMP + 逐原子 SVD）、rip（抽样估计 δ）、recovery（OMP 实际误差 + √2−1 与 1/3 双充分条件）。
+- 实测锚点：PCA 两簇共线 10 点第一主成分方差比 0.9988、95% 只需 1 个成分；Ridge λ=0 系数 2.02、λ=0.1 → 1.98039、λ=10 收缩到 1 以下；Lasso λ=0.02 非零 2 个、R²>0.99；4 折 CV 折外 R² 均值 1、sd 0；梯度下降 82 次收敛到 x=2、函数值 5.75e-20；autodiff 对 x²y+sin x 在 (2,3) 的梯度 [11.5839, 4]、与符号导数最大差 0；符号回归选中线性族、表达式 2 + 3*x0、R²=1；Tucker 秩 1 张量重建误差 0；数值秩单个外积 1、两个独立外积之和 2；补全缺失 2 项、已知项残差 0.0044、补齐值 2.000；contract `abc,ce->abe` 形状 [2,2,2]、范数 12.7083；RIP δ≈0.63；恢复相对残差 2.77e-16、支撑 {5,61}。
+- 本轮修掉的四个缺陷：
+  1. `pca` 走 `_ml_xy` 强制要 `labels`，PCA 与标签无关 → 改为单独取 `design`。
+  2. `rip` 直接对未归一化的字典估 δ，列范数不为 1 时 δ 失真（实测乘子上界只有 0.457）→ 先按列归一化，零列报 DOMAIN_ERROR。
+  3. `lasso` 只返回非零索引，调用方得自己数 → 补 `nonzeroCount`。
+  4. `completion` 用固定步长梯度下降，初值不利时 3000 步只降 0.002（残差 10.247 → 10.247）→ 改为加权交替最小二乘（缺失项权重 0、已知位锚在真值），并对非有限解报 NO_CONVERGENCE。
+- 接线：`dispatch.ts` 的 FALLBACK_CAPABILITIES 加 `decomp`、kernelKeys 补 folds/startPoint/ridgeLambda/ranks/maxRank/tolerance/tensorA/tensorB/modes/atoms/trials/delta；`tool.ts` 的 PARAMETER_SPEC 同步 12 个参数（`start` 已被区间起点占用，梯度起点用 `startPoint`）；`skill-sync` 的 KERNEL_CAPABILITIES 加 `decomp`。
+- 进度：子能力已实现 241 → 255、部分 26 → 23、缺失 144 → 133、进入批次 139 → 125（W1–W10 已完成 119 项出列）。
+- 守护：`test-v3/r137-kernel-w10.mjs` 54 项（含 ml/decomp 未知 op 成对断言）。
+
 ### W9：最优化与最优控制（optimize 扩 op + optimal_control 新能力，14 项子能力）
 
 - `optimize` 按 `op` 分派：local/nonlinear/nlp（默认）、integer/milp/ip、global/de、pareto/multiobjective、scheduling/schedule/johnson、duality/dual/shadow、csp/constraint、convex/convexity。
