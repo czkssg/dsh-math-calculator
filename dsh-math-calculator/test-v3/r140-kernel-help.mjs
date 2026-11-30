@@ -20,15 +20,15 @@ const namesOf = (r) => Object.keys(capsOf(r))
 
 const all = await mathExecuteTool.execute({ operation: 'kernel', capability: 'capabilities' })
 assert('全量 ok', all.ok === true, String(all.ok))
-assert('全量 73 项', namesOf(all).length === 73, String(namesOf(all).length))
-assert('total=73', val(all, 'total') === 73, String(val(all, 'total')))
-assert('全量文本带数字', String(all.result || '').includes('73'), String(all.result || '').slice(0, 60))
+assert('全量 74 项', namesOf(all).length === 74, String(namesOf(all).length))
+assert('total=74', val(all, 'total') === 74, String(val(all, 'total')))
+assert('全量文本带数字', String(all.result || '').includes('74'), String(all.result || '').slice(0, 60))
 
 const queue = await mathExecuteTool.execute({ operation: 'kernel', capability: 'capabilities', query: 'queue' })
 assert('queue 命中 1 项', namesOf(queue).length === 1 && namesOf(queue)[0] === 'queue', namesOf(queue).join(','))
 const queueParams = (capsOf(queue)['queue'] || {}).params || {}
 assert('queue 带参数清单', Object.keys(queueParams).length > 0, String(Object.keys(queueParams).length))
-assert('queue 文本标命中数', String(queue.result || '').includes('1/73'), String(queue.result || '').slice(0, 60))
+assert('queue 文本标命中数', String(queue.result || '').includes('1/74'), String(queue.result || '').slice(0, 60))
 
 const zh = await mathExecuteTool.execute({ operation: 'kernel', capability: 'capabilities', query: '排队' })
 assert('中文排队命中 queue', namesOf(zh).includes('queue'), namesOf(zh).join(','))

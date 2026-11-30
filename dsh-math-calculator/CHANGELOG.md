@@ -4,6 +4,30 @@
 
 ## [未发布]
 
+### 新增：W20 复核 —— 31 个 ✗ 项里 19 个已补上（内核能力 73 → 74）
+
+对 `docs/子能力穷举清单.md` 里剩余 31 个 ✗ 项逐项判定：**19 项用已装的 sympy/scipy/numpy 能做，12 项确实必须 Macaulay2 / Singular / Lean 级外部系统**（自由分解、resolution、Ext/Tor、导出函子 5 项；Noether 环与局部化 2 项；同伦群；Riemann 面；Lean/Coq 交互式证明 2 项）。可行的 19 项全部实现，未引入任何新依赖。
+
+- **新能力 `plot`**（SVG 数据通道，不渲染）：`function`（表达式折线，非有限点自动断段）、`heatmap`、`surface`（等轴测线框）、`network`（力导向布局）、`animation`（含 t 的表达式逐帧出 path，首帧附 SVG）。
+- **AES**（`crypto` op=aes）：GF(2^8) 建表 + 密钥扩展 + 轮函数，支持 128/192/256 加解密。FIPS-197 权威向量全部命中（128：`69c4e0d8…`，192：`dda97ca4…`，256：`8ea2b7ca…`），三者解密回环成立。
+- **线性实数算术 LRA**（`prover` op=lra）：Fourier–Motzkin 消元，支持 `<= >= == != < >` 与严格不等式，可行时用线性规划给 witness；非线性约束明确报「只支持线性」。
+- **三维泊松**（`fem2d` op=poisson3d）：单位立方体七点差分，gridN 8→24 中心值 0.0549177→0.0560647 单调收敛，残差 ≤3e-13。
+- **Hilbert 级数**（`algebra` op=hilbert）：Gröbner 首项算商环逐次维数，`<x²,y³>` → [1,2,2,1] 维数 0、`<x*y>` → 维数 1、全环 k[x,y,z] → 维数 3。
+- **RS 码与卷积码**（`info` op=rscode / convcode）：GF(2^8)/0x11D、BM + Chien + Vandermonde 解幅值，RS(16,10) 纠 3 错成功、4 错明确报超能力；Viterbi 卷积码 `[1,0,1,1]` taps [7,5] → `[1,1,1,0,0,0,0,1,0,1,1,1]`，错 2 位仍零误码。
+- **图平面性**（`graph_alg` op=planarity）：Boyer–Myrvold（networkx），同时报欧拉/二部上界是否被违反与旋转系统；K5、K3,3、彼得森图非平面，K4、立方体、C5 平面。
+- **合冲模 syzygy**（`algebra` op=syzygy）：带表示追踪的 Buchberger，`[x,y,z]` 给出 3 条 Koszul 关系，每个生成元乘回原生成元求和恒 0（写入 `verification` 字段自检）。sympy 1.14 的 `polys.agca` 已实质废弃（`old_poly_ring().free_module()` 报 TypeError、`ideal()` 报 CoercionFailed），故不用它。
+- **一维稳态热弹性耦合**（`fem2d` op=coupled）：解析解核验，自由端位移 5e-6、固定端位移 0 且 σ 极值 ±1e6、内热源 q=1 时 T̄=1/12。
+- **其余 op 扩展**：`fractal` 加 Mandelbrot / Julia（9×9 逃逸率 66/81）、`dynamics` 加相图（谐振子闭合误差 5e-8）、`wavelet` 加 Morlet/Mexh/DOG 连续小波（脉冲对齐 peakIndex=4）、`ml` 加精确 t-SNE（8 点两簇 KL=0.12）。
+
+**修掉的真缺陷**：
+
+1. `constraints` 没进 kernel 分支的参数白名单，`prover:lra` 永远报「缺 constraints」——用正则搜 `constraints` 时命中的是 `case 'optimize'` 分支，属误判「已接线」。
+2. `nodes` / `edges` 两个参数名已被 `integral_eq`（离散节点数）与 `topology`（结构化边）占用，zod 在工具层直接拒掉数组——新增 `nodeLabels` / `links` 两个独立参数，内核侧「新名优先、旧名兼容」。
+3. `CAPABILITIES` 漏声明 7 个实现真读的参数（prover.vars、plot.nodes/edges、algebra.order/vars/degree），r124 判为隐藏参数——全部补进声明而不是加豁免。
+4. CWT 用 `np.convolve(mode='same')` 时核比信号长会返回核长，`peakIndex` 越界——改 `full` 后中心切片；L1 归一化替代 L2，否则各尺度能量恒等 1、「能量峰」无意义。
+5. 盒计数（W19 遗留的另一半）：实测已由 0.8935/1.4873 修正为 1.0/2.0。
+
+**接线与测试**：`dispatch.ts` 白名单 +20 键、`tool.ts` PARAMETER_SPEC +20 条；新增 `test-v3/r146-kernel-new19.mjs`（66 项，全部走 `tool.execute` 端到端）；`r124` / `r140`（内核能力数 74）/ `skill-sync` / `r125` / `r126` 同步后全绿。清单计数 ✓282/◐21/✗108 → **✓399/◐2/✗11**，20 批工作流全部出列。
 ### 修复：盒计数边界错位与能力声明漏参数（W19 全量复跑发现）
 
 - **盒计数维数偏低（真缺陷）**：`cap_fractal` 的盒计数拿「点集跨度 ÷ 尺度」当盒边长且不夹边界，末端点正好落到多出来的那一列盒里——100 点直线得 0.8935（应 1.0）、32×32 网格得 0.7471（应 2.0）。改为 `boxes = round(1/scale)` 整数划分、盒号夹到 `[0, boxes-1]`、拟合自变量用 `log(boxes)`，并把「箱数已接近点数」的饱和尺度剔除（默认尺度由 6 档收为 5 档）。实测直线 1.0、网格 2.0、Cantor 与 IFS 锚点不变。

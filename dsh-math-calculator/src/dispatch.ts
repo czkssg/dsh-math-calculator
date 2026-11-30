@@ -228,7 +228,7 @@ const FALLBACK_CAPABILITIES = new Set([
   'groebner', 'category', 'homology', 'operator', 'proofcheck', 'grouprep',
   'numberfield',
   'graph_alg', 'qp', 'sobol', 'wavelet', 'cox', 'fem2d', 'algebra', 'specfun', 'numethods', 'timeseries', 'transform', 'geometry', 'optimal_control', 'queue',
-  'decomp', 'prover', 'misc',
+  'decomp', 'prover', 'misc', 'plot',
 ])
 
 /**
@@ -975,6 +975,29 @@ export function dispatchNew(operation: string, rawArgs: Record<string, unknown>)
   // W19 收尾：survival 的分布名别名、ZN 终极增益/周期别名
   'dist', 'ultimateGain', 'ultimatePeriod',
         'edges',
+        'span',
+        'width',
+        'height',
+        'centerReal',
+        'centerImag',
+        'cReal',
+        'cImag',
+        'keyHex',
+        'plainHex',
+        'cipherHex',
+        'taps',
+        'errors',
+        'basis',
+        'scales',
+        'perplexity',
+        'frames',
+        'coupling',
+        'constraints',
+        'links',
+        'nodeLabels',
+        'message',
+        'nsym',
+        'errorValues',
 ])
       // degree 不再改写成 order：PCE/doe 需要真.degree（内置 regression 走 non-kernel 分支不受影响）
       const aliases: Record<string, string> = { expression: 'expr', variable: 'var' }

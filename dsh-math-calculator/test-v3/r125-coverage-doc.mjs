@@ -10,7 +10,7 @@
  * 本套件只读文件、不启动内核（毫秒级），断言七件事：
  *   1. 表在标记区内、56 行齐全、编号 1..56 连续；
  *   2. 每行 8 列、覆盖值只取四档；
- *   3. 四档计数为 10/31/11/4，且与开头口径表写的数字一致；
+ *   3. 四档计数为 17/27/9/3，且与开头口径表写的数字一致；
  *   4. 实现度百分比与档位自洽（完整 >=80、基本 50-79、薄弱 1-49、未覆盖 0）；
  *   5. 表里出现的每个内核能力名都真实存在于 CAPABILITIES（不编造）；
  *   6. 每个内核能力至少被一个领域认领（不遗漏）；
@@ -79,10 +79,10 @@ for (const r of parsed) {
   else if (r.tier === '薄弱') tally.weak += 1
   else tally.none += 1
 }
-assert('完整 13 个（改档位时同步改这里）', tally.full === 13, 'got ' + tally.full)
-assert('基本 28 个（改档位时同步改这里）', tally.good === 28, 'got ' + tally.good)
-assert('薄弱 11 个（改档位时同步改这里）', tally.weak === 11, 'got ' + tally.weak)
-assert('未覆盖 4 个（改档位时同步改这里）', tally.none === 4, 'got ' + tally.none)
+assert('完整 17 个（改档位时同步改这里）', tally.full === 17, 'got ' + tally.full)
+assert('基本 27 个（改档位时同步改这里）', tally.good === 27, 'got ' + tally.good)
+assert('薄弱 9 个（改档位时同步改这里）', tally.weak === 9, 'got ' + tally.weak)
+assert('未覆盖 3 个（改档位时同步改这里）', tally.none === 3, 'got ' + tally.none)
 assert('四档合计 56', tally.full + tally.good + tally.weak + tally.none === 56)
 
 // 开头口径表用 **完整** / **基本** / **薄弱** / **未覆盖** 四行声明数量，必须与表格一致

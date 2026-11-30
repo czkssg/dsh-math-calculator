@@ -47,7 +47,7 @@ whenToUse: 用户提到世界观、架空设定、推演、星球参数、重力
 | 单位换算 / 量纲体检 | `units` / `units_audit` | `unitFrom`/`unitTo`/`unitValue`；`claims` |
 | 账本闭合 / 收支 / 口径冲突 / 区间 / 方案对比 | `ledger` / `balance` / `consistency` / `interval` / `compare` | 分项；冲突判据 ≥10% 或 ≥2 倍 |
 
-### kernel：本地内核（符号 + 科学计算，73 个能力）
+### kernel：本地内核（符号 + 科学计算，74 个能力）
 
 重型数学走本地 Python 内核（常驻进程，JSON-RPC over stdio），按 `capability` 分派。
 
@@ -57,7 +57,7 @@ whenToUse: 用户提到世界观、架空设定、推演、星球参数、重力
 2. 用：返回的 `params` 就是该能力的参数名，直接抄：
    `{operation:"kernel", capability:"queue", op:"mm1", arrivalRate:2, serviceRate:4}` → L=1、W=0.5
 
-省略 `query` 取全部 73 项；按能力名/说明/领域做子串匹配，命中 0 项会提示换词。
+省略 `query` 取全部 74 项；按能力名/说明/领域做子串匹配，命中 0 项会提示换词。
 
 - 常驻进程：首调约 1 s，之后 4~7 ms。表达式过 AST 白名单（非 `eval`），属性访问与 `__import__` 会被拒。
 - 不装内核也能用：内置 872 条公式照常工作。integrate/differentiate/simplify/solve 自动回退内置（notice 说明）；其余报 `unavailable`，不硬猜。

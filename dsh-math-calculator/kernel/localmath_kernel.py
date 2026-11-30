@@ -89,8 +89,9 @@ CAPABILITIES = {
     "markov": {"domain": "stochastic_process", "engine": "numpy",
                "params": ["transition"], "desc": "马尔可夫链稳态分布，transition 为行随机矩阵"},
     "fractal": {"domain": "fractal_geometry",
-              "params": ["op?", "points?", "sizes?", "ratios?", "transforms?", "iterations?", "seed?", "axiom?", "rules?"],
-              "desc": "op=box_counting/hausdorff/ifs/lsystem"},
+              "params": ["op?", "points?", "sizes?", "ratios?", "transforms?", "iterations?", "seed?", "axiom?", "rules?",
+                            "width?", "height?", "span?", "centerReal?", "centerImag?", "cReal?", "cImag?"],
+              "desc": "op=box_counting/hausdorff/ifs/lsystem/mandelbrot/julia；mandelbrot 与 julia 用 width/height/span/centerReal/centerImag 与 julia 的 cReal/cImag 生成逃逸时间网格"},
     "misc": {"domain": "miscellaneous", "engine": "python",
              "params": ["op", "intervalA?", "intervalB?", "method?", "n?", "valueText?",
                         "fromBase?", "toBase?", "digits?", "roundMode?"],
@@ -154,8 +155,8 @@ CAPABILITIES = {
               "params": ["op?", "arrivalRate?", "serviceRate?", "servers?", "serviceCv?", "arrivalRates?", "serviceRates?", "routingMatrix?", "birthRates?", "deathRates?", "queueLength?", "responseTime?", "priorityRates?", "priorityServices?", "stateLevel?"],
               "desc": "op=mm1（缺省，M/M/1）/mmc（多服务台）/mg1（M/G/1 Pollaczek-Khinchine）/network（Jackson 开网络）/birth_death（生灭过程稳态）/little（Little 定律三量任给二）/priority（非抢占优先级）"},
     "prover": {"domain": "logic_sat", "engine": "python",
-                "params": ["op?", "premises", "conclusion?", "domain?", "maxSteps?"],
-                "desc": "op=resolve 用合一归结反证（前提与结论取反合成子句集，导空子句即成立）；model_check/counterexample 在有限域（最多 5 个元素）穷举所有解释找反例。只覆盖可判定的小规模一阶问题，超出上限明确报错而不是猜。"},
+                "params": ["op?", "premises", "conclusion?", "domain?", "maxSteps?", "constraints?", "vars?"],
+                "desc": "op=resolve 用合一归结反证（前提与结论取反合成子句集，导空子句即成立）；model_check/counterexample 在有限域（最多 5 个元素）穷举所有解释找反例；lra 走线性实数算术（Fourier–Motzkin 消元，constraints 传不等式字符串数组，含严格不等式与 !=）。只覆盖可判定的小规模一阶问题，超出上限明确报错而不是猜。"},
     "logic": {"domain": "logic_sat", "engine": "numpy",
               "params": ["clauses?", "varCount?", "op?", "expr?"],
               "desc": "op=satisfiable/truth_table（clauses 为文字数组 [[1,-2],[2,3]]，varCount 仅 truth_table 用）/simplify（expr 为布尔表达式，给 DNF 与 CNF）"},
@@ -174,7 +175,7 @@ CAPABILITIES = {
               "params": ["op", "treated?", "control?", "post?", "instrument?", "outcomes?", "edges?", "treatment?", "outcome?", "covariates?", "treatmentBinary?", "runningX?", "runningY?", "cutoff?", "bandwidth?", "refutations?", "seed?"],
               "desc": "op=did/iv/potential/dag/pscore/rdd/refute"},
     "ml": {"domain": "machine_learning", "engine": "numpy+sympy",
-           "params": ["op", "design", "labels?", "k?", "iterations?", "rate?", "folds?",
+           "params": ["op", "design", "labels?", "k?", "iterations?", "rate?", "folds?", "points?", "perplexity?",
                       "model?", "ridgeLambda?", "seed?", "expr?", "vars?", "startPoint?"],
            "desc": "op=linreg/logreg/kmeans/pca/cv/ridge/lasso/gradient/autodiff/symbolic；design 为设计矩阵（x/y 与工具参数撞类型，已改名）"},
     "decomp": {"domain": "tensor_decomposition", "engine": "numpy",
@@ -197,8 +198,9 @@ CAPABILITIES = {
                           "/multistate（Markov 多状态 P(t)=exp(Q t)，transRates 为方阵）"},
     "crypto": {"domain": "cryptography", "engine": "python/sympy",
                "params": ["op", "p?", "q?", "m?", "e?", "n?", "a?", "b?", "d?", "text?",
-                          "point1?", "point2?", "privateA?", "privateB?"],
-               "desc": "op=modpow/rsa/rsa_keygen/ecc_add/ecc_mul/ecdsa/dh/sha256；椭圆曲线点用 point1 与 point2，私钥 d，随机数 e；教学级实现"},
+                          "point1?", "point2?", "privateA?", "privateB?",
+                          "keyHex?", "plainHex?", "cipherHex?"],
+               "desc": "op=modpow/rsa/rsa_keygen/ecc_add/ecc_mul/ecdsa/dh/sha256/aes；AES 用 keyHex + plainHex（加密）或 cipherHex（解密），单块 16 字节，支持 AES-128/192/256；椭圆曲线点用 point1 与 point2，私钥 d，随机数 e；教学级实现"},
     "finance": {"domain": "financial_math", "engine": "numpy/scipy",
                 "params": ["op", "spot?", "strike?", "time?", "rate?", "volatility?", "cashflows?",
                            "steps?", "simulations?", "seed?", "confidence?", "riskHorizon?", "drift?",
@@ -208,13 +210,13 @@ CAPABILITIES = {
              "params": ["op", "payoff?", "payoff2?", "coalitionValues?", "players?", "piles?"],
              "desc": "op=nash/mixed/dominance/shapley/sg/evolutionary；nash 与 mixed 需 2×2 payoff，shapley 用 coalitionValues 位掩码，sg 用 piles"},
     "dynamics": {"domain": "dynamical_systems", "engine": "numpy/scipy",
-                 "params": ["op", "map?", "x0?", "steps?", "parameter?", "dt?", "initial?",
+                 "params": ["op", "map?", "x0?", "steps?", "parameter?", "dt?", "initial?", "system?", "t1?", "samples?",
                             "lorenzSigma?", "lorenzRho?", "lorenzBeta?", "section?"],
-                 "desc": "op=lyapunov/bifurcation/lorenz/poincare/chaos；lyapunov 与 bifurcation 用一维映射 map（x 与 r），lorenz 与 poincare 走洛伦兹系统"},
+                 "desc": "op=lyapunov/bifurcation/lorenz/poincare/chaos/phase；phase 用 system（{x, y} 右端）+ initial + t1 + samples 做 RK4 相轨迹"},
     "info": {"domain": "information_theory", "engine": "numpy",
-             "params": ["op", "joint?", "probabilities?", "qProbabilities?", "error_rate?",
-                        "bits?", "symbols?", "freqs?", "distortion?", "sourceVar?"],
-             "desc": "op=entropy/mutual_info/bsc_capacity/kl/hamming/huffman/ratedistortion；entropy 用 probabilities（p 与工具参数撞类型）；kl 用 probabilities 与 qProbabilities；hamming 用 bits（4 位编码、7 位译码纠单错）；huffman 用 freqs（+symbols）；ratedistortion 用 distortion（+sourceVar 走高斯源，否则二元源）"},
+             "params": ["op", "joint?", "probabilities?", "qProbabilities?", "error_rate?", "taps?", "errors?",
+                        "bits?", "symbols?", "freqs?", "distortion?", "sourceVar?", "message?", "nsym?", "errorValues?"],
+             "desc": "op=entropy/mutual_info/bsc_capacity/kl/hamming/huffman/ratedistortion/convcode/rscode；convcode 用 bits+taps（+errors 或 error_rate）做卷积码 Viterbi，rscode 用 message/nsym（+errors/errorValues）做 GF(2^8) Reed-Solomon；entropy 用 probabilities（p 与工具参数撞类型）；kl 用 probabilities 与 qProbabilities；hamming 用 bits（4 位编码、7 位译码纠单错）；huffman 用 freqs（+symbols）；ratedistortion 用 distortion（+sourceVar 走高斯源，否则二元源）"},
     "signalproc": {"domain": "signal_processing", "engine": "numpy",
                    "params": ["op", "signal?", "kernel?", "cutoff?", "windowName?", "n?", "windowParam?", "frequencies?", "a?", "b?", "c?", "d?", "ku?", "tu?", "method?", "ultimateGain?", "ultimatePeriod?"],
                    "desc": "op=convolve/lowpass/moving_average/window/freqresp/pid；前三个需要 signal；window 用 windowName+n（kaiser 另给 windowParam=beta）；freqresp 用 a/b/c/d+frequencies（角频率 rad/s）；pid 用 ku+tu（method=zn/someovershoot/noovershoot）"},
@@ -261,8 +263,8 @@ CAPABILITIES = {
                     "params": ["op", "poly?", "primeP?", "rational?", "seriesLength?", "localDegree?", "character?", "s?", "terms?"],
                     "desc": "代数数论：invariants/factor_prime/pell/class_number/units；local 的 p-进赋值与剩余域 / lfunction 的 Dirichlet L 级数与 Euler 积"},
     "graph_alg": {"domain": "graph_theory", "engine": "scipy",
-                  "params": ["op", "matrix", "sourceNode?", "sinkNode?", "directed?", "colorCount?", "matrixB?"],
-                  "desc": "op=matching 二分图最大匹配 / flow 最大流（方阵容量，sourceNode->sinkNode）"},
+                  "params": ["op", "matrix", "sourceNode?", "sinkNode?", "directed?", "colorCount?", "matrixB?", "edges?", "nodes?", "links?", "nodeLabels?"],
+                  "desc": "op=matching 二分图最大匹配 / flow 最大流（方阵容量，sourceNode->sinkNode）/ planarity 平面性判定（用 edges 或 nodes，Boyer–Myrvold）"},
     "qp": {"domain": "optimization", "engine": "scipy",
            "params": ["hessian", "linear?", "ineq?", "ineqB?", "lower?"],
            "desc": "二次规划 min 0.5 x^T Q x + c^T x，约束 A x <= b 与下界"},
@@ -271,17 +273,21 @@ CAPABILITIES = {
                          "expr?", "vars?", "ranges?", "bins?"],
               "desc": "op 缺省给 Sobol 序列（返回点集与星差）；halton（Halton 序列）；lhs（拉丁超立方，每维分层）；variance_reduction（控制变量法）；quality（卡方与游程检验）"},
     "wavelet": {"domain": "signal_processing", "engine": "numpy",
-                "params": ["signal", "level?"],
-                "desc": "Haar 小波多级分解与重构误差（能量守恒校验）"},
+                "params": ["signal", "level?", "op?", "basis?", "scales?"],
+                "desc": "缺省 Haar 多级分解与重构误差；op=cwt 时用 basis（morlet/mexh/dog）与 scales 做连续小波变换"},
+
+    "plot": {"domain": "visualization", "engine": "python+numpy",
+             "params": ["op", "expr?", "matrix?", "nodeLabels?", "links?", "from?", "to?", "samples?", "frames?", "nodes?", "edges?"],
+             "desc": "可视化输出 SVG：op=function（expr + from/to + samples）/heatmap（matrix）/surface（matrix 高度网格）/network（nodes + edges）/animation（expr + t 参数 + frames）"},
     "cox": {"domain": "survival_analysis", "engine": "numpy",
             "params": ["times", "events?", "covariates"],
             "desc": "Cox 比例风险：部分似然 Newton-Raphson，返回 beta/HR/标准误"},
     "fem2d": {"domain": "numerical_pde", "engine": "scipy",
-              "params": ["gridN?", "source?"],
-              "desc": "单位正方形二维泊松有限元（Q1 四边形，零 Dirichlet）"},
+              "params": ["op?", "gridN?", "source?", "left?", "coupling?"],
+              "desc": "二维泊松 Q1 有限元；op=poisson3d 走单位立方体三维泊松（七点差分），left 作边界值；op=coupled 走一维稳态热弹性耦合（coupling 对象：conductivity/source/left/right/expansion/elasticModulus/referenceTemperature/fixedEnds）"},
     "algebra": {"domain": "algebra", "engine": "sympy",
-                "params": ["op", "expr?", "var?", "polyA?", "polyB?", "idealGenerators?", "idealA?", "idealB?", "member?", "polynomials?"],
-                "desc": "多项式与理想代数：factor/gcd/lcm/apart/resultant/discriminant/ratroots/ineq/poly_*/param_solve；ideal/ideal_sum/ideal_intersection/ideal_product/ideal_member（Groebner 基）"},
+                "params": ["op", "expr?", "var?", "polyA?", "polyB?", "idealGenerators?", "idealA?", "idealB?", "member?", "polynomials?", "order?", "vars?", "degree?"],
+                "desc": "多项式与理想代数：factor/gcd/lcm/apart/resultant/discriminant/ratroots/ineq/poly_*/param_solve/hilbert；ideal/ideal_sum/ideal_intersection/ideal_product/ideal_member（Groebner 基）；syzygy 用 polynomials（+vars/order）算第一种合冲模（Schreyer 生成集，可能冗余）；hilbert 用 polynomials（+vars）与 degree 算 Hilbert 级数"},
     "specfun": {"domain": "special_functions", "engine": "sympy",
                   "params": ["op", "expr?", "polyA?", "polyB?", "point?", "modulus?", "phi?", "k?", "m?", "at?"],
                   "desc": "特殊函数：zeta/hyper(超几何)/elliptic_k/elliptic_f/lambertw"},
@@ -2335,6 +2341,69 @@ def cap_fractal(args):
                 "result": current if len(current) <= 2000 else current[:2000],
                 "fullLength": len(current), "truncated": len(current) > 2000,
                 "symbolCounts": counts, "iterations": steps}
+    if op in ('mandelbrot', 'julia'):
+        import numpy as np
+
+        width = int(args.get('width') or 32)
+        height = int(args.get('height') or 32)
+        if not (4 <= width <= 400) or not (4 <= height <= 400):
+            raise RpcError('DOMAIN_ERROR', 'width/height 需在 [4, 400]', '')
+        max_iter = int(args.get('iterations') or 100)
+        if not (1 <= max_iter <= 5000):
+            raise RpcError('DOMAIN_ERROR', 'iterations 需在 [1, 5000]', '')
+        raw_span = args.get('span')
+        span = float(raw_span) if raw_span is not None else 3.0
+        if span <= 0:
+            raise RpcError('DOMAIN_ERROR', 'span 必须为正', '')
+        raw_cx = args.get('centerReal')
+        raw_cy = args.get('centerImag')
+        cx = float(raw_cx) if raw_cx is not None else (-0.5 if op == 'mandelbrot' else 0.0)
+        cy = float(raw_cy) if raw_cy is not None else 0.0
+        xs = np.linspace(cx - span / 2.0, cx + span / 2.0, width)
+        ys = np.linspace(cy - span / 2.0, cy + span / 2.0, height)
+        grid_c = xs[None, :] + 1j * ys[:, None]
+        if op == 'julia':
+            raw_cr = args.get('cReal')
+            raw_ci = args.get('cImag')
+            c_const = complex(float(raw_cr) if raw_cr is not None else -0.4,
+                             float(raw_ci) if raw_ci is not None else 0.6)
+            z = grid_c.astype(complex).copy()
+        else:
+            c_const = None
+            z = np.zeros(grid_c.shape, dtype=complex)
+        escape = np.full(grid_c.shape, max_iter, dtype=int)
+        alive = np.ones(grid_c.shape, dtype=bool)
+        for step in range(1, max_iter + 1):
+            z[alive] = z[alive] * z[alive] + (c_const if c_const is not None else grid_c[alive])
+            escaped = alive & (np.abs(z) > 2.0)
+            escape[escaped] = step
+            alive &= ~escaped
+            if not alive.any():
+                break
+        total = width * height
+        escaped_count = int(np.count_nonzero(escape < max_iter))
+        ramp = ' .:-=+*#%@'
+        ascii_rows = []
+        for row in escape.tolist():
+            chars = []
+            for it in row:
+                if it >= max_iter:
+                    chars.append('@')
+                else:
+                    idx = int(it * (len(ramp) - 1) / max_iter)
+                    chars.append(ramp[idx])
+            ascii_rows.append(''.join(chars))
+        center_iters = int(escape[height // 2][width // 2])
+        return {'value': '{}：{}x{} 网格、{} 次迭代上限，逃逸 {:d}/{:d}（{:.1f}%），中心迭代 {}'.format(
+                    'Mandelbrot' if op == 'mandelbrot' else 'Julia(c={})'.format(c_const),
+                    width, height, max_iter, escaped_count, total,
+                    100.0 * escaped_count / total, center_iters),
+                'numeric': float(escaped_count) / total, 'precision': 'numeric', 'engine': 'numpy',
+                'width': width, 'height': height, 'maxIterations': max_iter,
+                'escapedCount': escaped_count, 'escapedRatio': float(escaped_count) / total,
+                'centerIterations': center_iters,
+                'iterations': escape.tolist(), 'ascii': ascii_rows}
+
     raise RpcError("NO_CAPABILITY", "未知 fractal op：" + op,
                    "可用：box_counting/hausdorff/ifs/lsystem")
 
@@ -5979,6 +6048,103 @@ def _ml_kmeans(args):
             "centers": centers.tolist(), "labels": [int(v) for v in labels]}
 
 
+def _ml_tsne(args):
+    """t-SNE：高维点在二维上的嵌入（精确 O(n²) 版，困惑度二分搜索 + 动量梯度下降）。"""
+    import numpy as np
+
+    raw = args.get('points')
+    if not isinstance(raw, list) or len(raw) < 4:
+        raise RpcError('ARITY_MISMATCH', 'tsne 需要 points（至少 4 个点，每项 [x, y, ...]）', '')
+    try:
+        data = np.array([[float(v) for v in row] for row in raw], dtype=float)
+    except (TypeError, ValueError):
+        raise RpcError('ARITY_MISMATCH', 'points 必须是数字二维数组', '')
+    if data.ndim != 2 or data.shape[1] < 2 or data.shape[0] < 4:
+        raise RpcError('ARITY_MISMATCH', 'points 必须是 n×d（n≥4，d≥2）', '')
+    n = data.shape[0]
+    if n > 600:
+        raise RpcError('DOMAIN_ERROR', 'tsne 样本数上限 600（O(n²) 精确实现）', '')
+    raw_perp = args.get('perplexity')
+    perplexity = float(raw_perp) if raw_perp is not None else min(30.0, max(2.0, (n - 1) / 3.0))
+    if not (1.0 < perplexity < n):
+        raise RpcError('DOMAIN_ERROR', 'perplexity 需在 (1, 样本数) 内', '')
+    iterations = int(args.get('iterations') or 500)
+    if not (50 <= iterations <= 5000):
+        raise RpcError('DOMAIN_ERROR', 'iterations 需在 [50, 5000]', '')
+    seed = int(args.get('seed') or 0)
+    rng = np.random.default_rng(seed)
+
+    sq = np.sum(data ** 2, axis=1)
+    dist2 = np.maximum(sq[:, None] + sq[None, :] - 2.0 * (data @ data.T), 0.0)
+    np.fill_diagonal(dist2, 0.0)
+    target_entropy = float(np.log(perplexity))
+    P = np.zeros((n, n))
+    for i in range(n):
+        beta = 1.0
+        lo, hi = 0.0, float('inf')
+        d_i = dist2[i].copy()
+        d_i[i] = np.inf
+        probs = None
+        for _ in range(80):
+            weights = np.exp(-d_i * beta)
+            weights[i] = 0.0
+            total = weights.sum()
+            if total <= 0:
+                weights = np.ones(n)
+                weights[i] = 0.0
+                total = weights.sum()
+            probs = weights / total
+            positive = probs[probs > 0]
+            entropy = float(-np.sum(positive * np.log(positive)))
+            diff = entropy - target_entropy
+            if abs(diff) < 1e-5:
+                break
+            if diff > 0:
+                lo = beta
+                beta = beta * 2.0 if hi == float('inf') else (beta + hi) / 2.0
+            else:
+                hi = beta
+                beta = beta / 2.0 if lo == 0.0 else (beta + lo) / 2.0
+        P[i] = probs
+    P = (P + P.T) / (2.0 * n)
+    P = np.maximum(P, 1e-12)
+
+    Y = rng.normal(0.0, 1e-4, size=(n, 2))
+    velocity = np.zeros_like(Y)
+    gains = np.ones_like(Y)
+    kl = float('inf')
+    for it in range(iterations):
+        sq_y = np.sum(Y ** 2, axis=1)
+        num = 1.0 / (1.0 + np.maximum(sq_y[:, None] + sq_y[None, :] - 2.0 * (Y @ Y.T), 0.0))
+        np.fill_diagonal(num, 0.0)
+        denom = num.sum()
+        if denom <= 0:
+            denom = 1e-12
+        Q = np.maximum(num / denom, 1e-12)
+        if it % 25 == 0:
+            kl = float(np.sum(P * np.log(P / Q)))
+        pq = (P - Q) * num
+        grad = 4.0 * (np.diag(pq.sum(axis=1)) - pq) @ Y
+        if it < max(50, iterations // 2):
+            grad = grad * 4.0
+        gains = np.where(np.sign(grad) != np.sign(velocity), gains + 0.2, gains * 0.8)
+        gains = np.maximum(gains, 0.01)
+        velocity = 0.8 * velocity - 0.4 * gains * grad
+        Y = Y + velocity
+        Y = Y - Y.mean(axis=0)
+    sq_y = np.sum(Y ** 2, axis=1)
+    num = 1.0 / (1.0 + np.maximum(sq_y[:, None] + sq_y[None, :] - 2.0 * (Y @ Y.T), 0.0))
+    np.fill_diagonal(num, 0.0)
+    Q = np.maximum(num / max(num.sum(), 1e-12), 1e-12)
+    kl = float(np.sum(P * np.log(P / Q)))
+    spread = float(np.ptp(Y, axis=0).max()) if n > 1 else 0.0
+    return {'value': 't-SNE：{} 点 × {} 维 → 2 维，perplexity={:.3g}，{} 次迭代，KL={:.4g}'.format(
+                n, data.shape[1], perplexity, iterations, kl),
+            'numeric': kl, 'precision': 'numeric', 'engine': 'numpy',
+            'embedding': [[float(v) for v in row] for row in Y],
+            'perplexity': perplexity, 'klDivergence': kl,
+            'spread': spread, 'iterations': iterations}
+
 def cap_ml(args):
     """ml：线性/逻辑回归、KMeans，以及 W10 扩出的 PCA、交叉验证、Ridge/Lasso、梯度下降、自动微分、符号回归。"""
     op = (args.get("op") or "linreg").lower()
@@ -5992,11 +6158,12 @@ def cap_ml(args):
         "gradient": _ml_gradient, "gradient_descent": _ml_gradient,
         "autodiff": _ml_autodiff, "ad": _ml_autodiff, "forward_ad": _ml_autodiff,
         "symbolic": _ml_symbolic, "symbolic_regression": _ml_symbolic, "sr": _ml_symbolic,
+        "tsne": _ml_tsne, "t-sne": _ml_tsne,
     }
     handler = dispatch.get(op)
     if handler is None:
         raise RpcError("NO_CAPABILITY", "未知 ml op：" + op,
-                       "可用：linreg/logreg/kmeans/pca/cv/ridge/lasso/gradient/autodiff/symbolic")
+                       "可用：linreg/logreg/kmeans/pca/cv/ridge/lasso/gradient/autodiff/symbolic/tsne")
     return handler(args)
 
 
@@ -6411,6 +6578,157 @@ def cap_actuarial(args):
                    "可用：life_table/annuity/reserve/solvency/multistate")
 
 
+_AES_CACHE = {}
+
+
+def _aes_xtime(a):
+    a <<= 1
+    if a & 0x100:
+        a ^= 0x11B
+    return a & 0xFF
+
+
+def _aes_tables():
+    if _AES_CACHE:
+        return _AES_CACHE["sbox"], _AES_CACHE["inv"]
+    exp = [0] * 256
+    log = [0] * 256
+    x = 1
+    for i in range(255):
+        exp[i] = x
+        log[x] = i
+        x ^= _aes_xtime(x)
+    exp[255] = exp[0]
+
+    def inverse(a):
+        return 0 if a == 0 else exp[255 - log[a]]
+
+    def rotl(v, n):
+        return ((v << n) | (v >> (8 - n))) & 0xFF
+
+    sbox = [0] * 256
+    for b in range(256):
+        s = inverse(b)
+        sbox[b] = s ^ rotl(s, 1) ^ rotl(s, 2) ^ rotl(s, 3) ^ rotl(s, 4) ^ 0x63
+    inv = [0] * 256
+    for b in range(256):
+        inv[sbox[b]] = b
+    _AES_CACHE["sbox"] = sbox
+    _AES_CACHE["inv"] = inv
+    return sbox, inv
+
+
+def _aes_gmul(a, b):
+    p = 0
+    for _ in range(8):
+        if b & 1:
+            p ^= a
+        hi = a & 0x80
+        a = (a << 1) & 0xFF
+        if hi:
+            a ^= 0x1B
+        b >>= 1
+    return p
+
+
+def _aes_hex_to_bytes(text_value, label):
+    cleaned = str(text_value or "").strip()
+    if cleaned.lower().startswith("0x"):
+        cleaned = cleaned[2:]
+    cleaned = cleaned.replace(" ", "").replace(":", "").replace("-", "")
+    if len(cleaned) == 0 or len(cleaned) % 2 != 0 or not re.match(r"^[0-9a-fA-F]+$", cleaned):
+        raise RpcError("DOMAIN_ERROR", label + " 必须是偶数长度的十六进制字符串",
+                       "例：00112233445566778899aabbccddeeff")
+    return [int(cleaned[i:i + 2], 16) for i in range(0, len(cleaned), 2)]
+
+
+def _aes_key_schedule(key_bytes):
+    sbox, _unused = _aes_tables()
+    nk = len(key_bytes) // 4
+    if nk not in (4, 6, 8) or len(key_bytes) % 4 != 0:
+        raise RpcError("DOMAIN_ERROR", "AES 密钥必须是 16/24/32 字节（AES-128/192/256）", "")
+    nr = nk + 6
+    w = [list(key_bytes[4 * i:4 * i + 4]) for i in range(nk)]
+    rcon = 1
+    for i in range(nk, 4 * (nr + 1)):
+        temp = list(w[i - 1])
+        if i % nk == 0:
+            temp = temp[1:] + temp[:1]
+            temp = [sbox[b] for b in temp]
+            temp[0] ^= rcon
+            rcon = _aes_xtime(rcon)
+        elif nk > 6 and i % nk == 4:
+            temp = [sbox[b] for b in temp]
+        w.append([w[i - nk][j] ^ temp[j] for j in range(4)])
+    return w, nr
+
+
+def _aes_add_round_key(block, w, rnd):
+    for c in range(4):
+        word = w[4 * rnd + c]
+        for r in range(4):
+            block[4 * c + r] ^= word[r]
+
+
+def _aes_sub_bytes(block, box):
+    for i in range(16):
+        block[i] = box[block[i]]
+
+
+def _aes_shift_rows(block, inverse=False):
+    for r in range(1, 4):
+        row = [block[4 * c + r] for c in range(4)]
+        row = (row[-r:] + row[:-r]) if inverse else (row[r:] + row[:r])
+        for c in range(4):
+            block[4 * c + r] = row[c]
+
+
+def _aes_mix_columns(block, inverse=False):
+    for c in range(4):
+        a = [block[4 * c + i] for i in range(4)]
+        if inverse:
+            block[4 * c + 0] = _aes_gmul(a[0], 14) ^ _aes_gmul(a[1], 11) ^ _aes_gmul(a[2], 13) ^ _aes_gmul(a[3], 9)
+            block[4 * c + 1] = _aes_gmul(a[0], 9) ^ _aes_gmul(a[1], 14) ^ _aes_gmul(a[2], 11) ^ _aes_gmul(a[3], 13)
+            block[4 * c + 2] = _aes_gmul(a[0], 13) ^ _aes_gmul(a[1], 9) ^ _aes_gmul(a[2], 14) ^ _aes_gmul(a[3], 11)
+            block[4 * c + 3] = _aes_gmul(a[0], 11) ^ _aes_gmul(a[1], 13) ^ _aes_gmul(a[2], 9) ^ _aes_gmul(a[3], 14)
+        else:
+            block[4 * c + 0] = _aes_gmul(a[0], 2) ^ _aes_gmul(a[1], 3) ^ a[2] ^ a[3]
+            block[4 * c + 1] = a[0] ^ _aes_gmul(a[1], 2) ^ _aes_gmul(a[2], 3) ^ a[3]
+            block[4 * c + 2] = a[0] ^ a[1] ^ _aes_gmul(a[2], 2) ^ _aes_gmul(a[3], 3)
+            block[4 * c + 3] = _aes_gmul(a[0], 3) ^ a[1] ^ a[2] ^ _aes_gmul(a[3], 2)
+
+
+def _aes_encrypt_block(block_bytes, key_bytes):
+    sbox, _unused = _aes_tables()
+    w, nr = _aes_key_schedule(key_bytes)
+    block = list(block_bytes)
+    _aes_add_round_key(block, w, 0)
+    for rnd in range(1, nr):
+        _aes_sub_bytes(block, sbox)
+        _aes_shift_rows(block)
+        _aes_mix_columns(block)
+        _aes_add_round_key(block, w, rnd)
+    _aes_sub_bytes(block, sbox)
+    _aes_shift_rows(block)
+    _aes_add_round_key(block, w, nr)
+    return block
+
+
+def _aes_decrypt_block(block_bytes, key_bytes):
+    _sbox, inv = _aes_tables()
+    w, nr = _aes_key_schedule(key_bytes)
+    block = list(block_bytes)
+    _aes_add_round_key(block, w, nr)
+    for rnd in range(nr - 1, 0, -1):
+        _aes_shift_rows(block, inverse=True)
+        _aes_sub_bytes(block, inv)
+        _aes_add_round_key(block, w, rnd)
+        _aes_mix_columns(block, inverse=True)
+    _aes_shift_rows(block, inverse=True)
+    _aes_sub_bytes(block, inv)
+    _aes_add_round_key(block, w, 0)
+    return block
+
 def cap_crypto(args):
     op = (args.get("op") or "").lower()
 
@@ -6574,8 +6892,30 @@ def cap_crypto(args):
         digest = hashlib.sha256(text_value.encode("utf-8")).hexdigest()
         return {"value": "SHA-256 = " + digest, "numeric": float(int(digest[:8], 16)),
                 "precision": "exact", "engine": "hashlib", "digest": digest}
+    if op in ("aes", "aes128", "aes192", "aes256", "aes_encrypt", "aes_decrypt"):
+        key_hex = args.get("keyHex")
+        if not isinstance(key_hex, str) or not key_hex.strip():
+            raise RpcError("ARITY_MISMATCH", "AES 需要 keyHex（16/24/32 字节十六进制）", "")
+        key_bytes = _aes_hex_to_bytes(key_hex, "keyHex")
+        plain_hex = args.get("plainHex")
+        cipher_hex = args.get("cipherHex")
+        if bool(plain_hex) == bool(cipher_hex):
+            raise RpcError("ARITY_MISMATCH", "AES 需要 plainHex（加密）或 cipherHex（解密）二者之一", "")
+        encrypt = bool(plain_hex)
+        data = _aes_hex_to_bytes(plain_hex if encrypt else cipher_hex,
+                                 "plainHex" if encrypt else "cipherHex")
+        if len(data) != 16:
+            raise RpcError("DOMAIN_ERROR", "AES 单块明文/密文必须是 16 字节", "长文本请分块调用")
+        out = _aes_encrypt_block(data, key_bytes) if encrypt else _aes_decrypt_block(data, key_bytes)
+        out_hex = "".join("{:02x}".format(b) for b in out)
+        in_hex = "".join("{:02x}".format(b) for b in data)
+        bits = len(key_bytes) * 8
+        rounds = len(key_bytes) // 4 + 6
+        return {"value": "AES-{} {}：{} → {}".format(bits, "加密" if encrypt else "解密", in_hex, out_hex),
+                "numeric": float(int(out_hex[:8], 16)), "precision": "exact", "engine": "python",
+                "hex": out_hex, "keyBits": bits, "rounds": rounds}
     raise RpcError("NO_CAPABILITY", "未知 crypto op：" + op,
-                   "可用：modpow/rsa/rsa_keygen/ecc_add/ecc_mul/ecdsa/dh/sha256")
+                   "可用：modpow/rsa/rsa_keygen/ecc_add/ecc_mul/ecdsa/dh/sha256/aes")
 
 
 def cap_finance(args):
@@ -7141,8 +7481,349 @@ def cap_dynamics(args):
                 "numeric": float(value), "precision": "numeric", "engine": "numpy",
                 "maxLyapunov": float(value), "parameter": parameter,
                 "chaotic": bool(value > 1e-6), "samples": count, "verdict": verdict}
+    if op in ('phase', 'phaseportrait', 'phase_portrait', 'trajectory2d'):
+        import numpy as np
+        import sympy as sp
+
+        system = args.get('system')
+        if not isinstance(system, dict) or len(system) != 2:
+            raise RpcError('ARITY_MISMATCH', 'phase 需要 system（两个状态右端，如 {x: y, y: -x}）',
+                           '{"x": "y", "y": "-x"}')
+        if sorted(system.keys()) != ['x', 'y']:
+            raise RpcError('ARITY_MISMATCH', 'phase 的 system 必须用 x 与 y 作为状态名', '')
+        initial = args.get('initial')
+        if (not isinstance(initial, list) or len(initial) != 2
+                or any(isinstance(v, bool) or not isinstance(v, (int, float)) for v in initial)):
+            raise RpcError('ARITY_MISMATCH', 'phase 需要 initial=[x0, y0]', '[1, 0]')
+        raw_t = args.get('t1')
+        t_end = float(raw_t) if raw_t is not None else 6.283185307179586
+        if t_end <= 0:
+            raise RpcError('DOMAIN_ERROR', 't1 必须为正', '')
+        steps = int(args.get('samples') or 200)
+        if not (4 <= steps <= 20000):
+            raise RpcError('DOMAIN_ERROR', 'samples 需在 [4, 20000]', '')
+        syms = sp.symbols('x y')
+        funcs = []
+        for name in ('x', 'y'):
+            text = system[name]
+            if not isinstance(text, str) or not text.strip():
+                raise RpcError('ARITY_MISMATCH', 'system[' + name + '] 必须是非空字符串', '')
+            try:
+                expr = sp.sympify(text, locals={'x': syms[0], 'y': syms[1]})
+                funcs.append(sp.lambdify(syms, expr, modules=['numpy']))
+            except RpcError:
+                raise
+            except Exception as exc:
+                raise RpcError('PARSE_ERROR', '无法解析 system[' + name + ']：' + text, str(exc)[:120])
+        state = np.array([float(initial[0]), float(initial[1])], dtype=float)
+        h = t_end / steps
+        path = [state.copy()]
+
+        def rhs(point):
+            return np.array([float(funcs[0](point[0], point[1])),
+                             float(funcs[1](point[0], point[1]))], dtype=float)
+
+        for step in range(steps):
+            k1 = rhs(state)
+            k2 = rhs(state + h * k1 / 2.0)
+            k3 = rhs(state + h * k2 / 2.0)
+            k4 = rhs(state + h * k3)
+            state = state + h * (k1 + 2.0 * k2 + 2.0 * k3 + k4) / 6.0
+            if not np.all(np.isfinite(state)):
+                raise RpcError('DOMAIN_ERROR', '相轨迹在 t={:.4g} 处发散'.format((step + 1) * h),
+                               '检查 system 的稳定性')
+            path.append(state.copy())
+        arr = np.array(path)
+        radii = np.sqrt(arr[:, 0] ** 2 + arr[:, 1] ** 2)
+        radius_drift = (float(np.max(np.abs(radii - radii[0])) / max(radii[0], 1e-30))
+                        if radii[0] > 0 else 0.0)
+        closure = float(np.hypot(*(arr[-1] - arr[0])))
+        max_abs = float(np.max(np.abs(arr)))
+        keep = max(2, min(len(arr), 201))
+        idx = np.linspace(0, len(arr) - 1, keep).astype(int)
+        sampled = [[float(v) for v in arr[i]] for i in idx]
+        return {'value': '相轨迹：RK4 {} 步到 t={:g}，终点 [{:.6g}, {:.6g}]，闭合误差 {:.3g}，半径漂移 {:.3g}'.format(
+                    steps, t_end, arr[-1][0], arr[-1][1], closure, radius_drift),
+                'numeric': closure, 'precision': 'numeric', 'engine': 'numpy+sympy',
+                'finalState': [float(v) for v in arr[-1]],
+                'closureDistance': closure, 'radiusDrift': radius_drift,
+                'maxAbsState': max_abs, 'trajectory': sampled}
+
     raise RpcError("NO_CAPABILITY", "未知 dynamics op：" + op,
                    "可用：lyapunov/bifurcation/lorenz/poincare/chaos")
+
+
+_GF_EXP = None
+_GF_LOG = None
+
+
+def _gf_tables():
+    global _GF_EXP, _GF_LOG
+    if _GF_EXP is not None:
+        return _GF_EXP, _GF_LOG
+    exp = [0] * 512
+    log = [0] * 256
+    value = 1
+    for i in range(255):
+        exp[i] = value
+        log[value] = i
+        value <<= 1
+        if value & 0x100:
+            value ^= 0x11D
+    for i in range(255, 512):
+        exp[i] = exp[i - 255]
+    _GF_EXP = exp
+    _GF_LOG = log
+    return exp, log
+
+
+def _gf_mul(a, b):
+    if a == 0 or b == 0:
+        return 0
+    exp, log = _gf_tables()
+    return exp[log[a] + log[b]]
+
+
+def _gf_div(a, b):
+    if b == 0:
+        raise RpcError("DOMAIN_ERROR", "GF(256) 除以零", "")
+    if a == 0:
+        return 0
+    exp, log = _gf_tables()
+    return exp[(log[a] - log[b]) % 255]
+
+
+def _gf_pow(a, power):
+    if a == 0:
+        return 0 if power != 0 else 1
+    exp, log = _gf_tables()
+    return exp[(log[a] * power) % 255]
+
+
+def _gf_inverse(a):
+    return _gf_div(1, a)
+
+
+def _gf_poly_add(p, q):
+    result = [0] * max(len(p), len(q))
+    offset_p = len(result) - len(p)
+    offset_q = len(result) - len(q)
+    for i, coefficient in enumerate(p):
+        result[i + offset_p] = coefficient
+    for i, coefficient in enumerate(q):
+        result[i + offset_q] ^= coefficient
+    return result
+
+
+def _gf_poly_scale(p, scalar):
+    return [_gf_mul(coefficient, scalar) for coefficient in p]
+
+
+def _gf_poly_mul(p, q):
+    result = [0] * (len(p) + len(q) - 1)
+    for i, left in enumerate(p):
+        if left == 0:
+            continue
+        for j, right in enumerate(q):
+            if right == 0:
+                continue
+            result[i + j] ^= _gf_mul(left, right)
+    return result
+
+
+def _gf_poly_eval(p, x):
+    value = 0
+    for coefficient in p:
+        value = _gf_mul(value, x) ^ coefficient
+    return value
+
+
+def _gf_poly_div(dividend, divisor):
+    output = list(dividend)
+    normalizer = divisor[0]
+    head = len(dividend) - len(divisor) + 1
+    quotient = [0] * max(head, 0)
+    for i in range(head):
+        coefficient = output[i]
+        factor = _gf_div(coefficient, normalizer)
+        quotient[i] = factor
+        if coefficient != 0:
+            for j in range(len(divisor)):
+                output[i + j] ^= _gf_mul(divisor[j], factor)
+    return quotient, output[head:]
+
+
+def _gf_poly_strip(p):
+    index = 0
+    while index < len(p) - 1 and p[index] == 0:
+        index += 1
+    return p[index:]
+
+
+def _rs_generator_poly(nsym):
+    generator = [1]
+    for i in range(nsym):
+        generator = _gf_poly_mul(generator, [1, _gf_pow(2, i)])
+    return generator
+
+
+def _rs_encode(message, nsym):
+    generator = _rs_generator_poly(nsym)
+    padded = list(message) + [0] * nsym
+    quotient, remainder = _gf_poly_div(padded, generator)
+    parity = remainder[-nsym:] if nsym > 0 else []
+    while len(parity) < nsym:
+        parity.insert(0, 0)
+    return list(message) + parity
+
+
+def _rs_syndromes(codeword, nsym):
+    return [_gf_poly_eval(codeword, _gf_pow(2, i)) for i in range(nsym)]
+
+
+def _rs_error_locator(synd, nsym):
+    error_locator = [1]
+    old_locator = [1]
+    for i in range(nsym):
+        delta = synd[i]
+        for j in range(1, len(error_locator)):
+            delta ^= _gf_mul(error_locator[-(j + 1)], synd[i - j])
+        old_locator = old_locator + [0]
+        if delta != 0:
+            if len(old_locator) > len(error_locator):
+                new_locator = _gf_poly_scale(old_locator, delta)
+                old_locator = _gf_poly_scale(error_locator, _gf_inverse(delta))
+                error_locator = new_locator
+            error_locator = _gf_poly_add(error_locator, _gf_poly_scale(old_locator, delta))
+    error_locator = _gf_poly_strip(error_locator)
+    errors = len(error_locator) - 1
+    if errors * 2 > nsym:
+        raise RpcError("DOMAIN_ERROR", "错误数超过纠错能力（{} > {}）".format(errors, nsym // 2),
+                       "RS(255,{}) 最多纠 {} 个符号错误".format(255 - nsym, nsym // 2))
+    return error_locator
+
+
+def _rs_find_error_positions(error_locator, length):
+    count = len(error_locator) - 1
+    positions = []
+    for i in range(length):
+        if _gf_poly_eval(error_locator, _gf_pow(2, i)) == 0:
+            positions.append(length - 1 - i)
+    if len(positions) != count:
+        raise RpcError("DOMAIN_ERROR", "Chien 搜索找到 {} 个根，定位多项式次数是 {}".format(
+            len(positions), count), "错误模式可能超出可纠范围")
+    return positions
+
+
+def _gf_solve_linear(matrix, vector):
+    size = len(vector)
+    aug = [list(matrix[row]) + [vector[row]] for row in range(size)]
+    for col in range(size):
+        pivot = None
+        for row in range(col, size):
+            if aug[row][col] != 0:
+                pivot = row
+                break
+        if pivot is None:
+            raise RpcError("DOMAIN_ERROR", "错误幅值方程组奇异", "错误位置可能重复")
+        aug[col], aug[pivot] = aug[pivot], aug[col]
+        inverse = _gf_inverse(aug[col][col])
+        aug[col] = [_gf_mul(value, inverse) for value in aug[col]]
+        for row in range(size):
+            if row != col and aug[row][col] != 0:
+                factor = aug[row][col]
+                aug[row] = [aug[row][k] ^ _gf_mul(factor, aug[col][k]) for k in range(size + 1)]
+    return [aug[row][size] for row in range(size)]
+
+
+def _rs_correct(codeword, syndromes, positions):
+    count = len(positions)
+    if count == 0:
+        return list(codeword)
+    exponents = [len(codeword) - 1 - p for p in positions]
+    locations = [_gf_pow(2, exponent) for exponent in exponents]
+    matrix = [[_gf_pow(locations[column], row) for column in range(count)] for row in range(count)]
+    magnitudes = _gf_solve_linear(matrix, syndromes[:count])
+    correction = [0] * len(codeword)
+    for order, position in enumerate(positions):
+        correction[position] = magnitudes[order]
+    return _gf_poly_add(list(codeword), correction)
+
+
+def _rs_decode(codeword, nsym):
+    syndromes = _rs_syndromes(codeword, nsym)
+    if max(syndromes) == 0:
+        return list(codeword), [], syndromes
+    error_locator = _rs_error_locator(syndromes, nsym)
+    positions = _rs_find_error_positions(error_locator[::-1], len(codeword))
+    corrected = _rs_correct(list(codeword), syndromes, positions)
+    if max(_rs_syndromes(corrected, nsym)) != 0:
+        raise RpcError("DOMAIN_ERROR", "纠错后仍有非零伴随式，超过纠错能力", "")
+    return corrected, positions, syndromes
+
+
+def _rs_call(args):
+    import re
+    raw = args.get("message")
+    if raw is None:
+        raise RpcError("ARITY_MISMATCH", "rscode 需要 message 字节数组", "例：[1,2,3,4,5,6,7,8,9,10]")
+    if isinstance(raw, str):
+        text_value = raw.strip().lower()
+        if text_value.startswith("0x"):
+            text_value = text_value[2:]
+        if len(text_value) % 2 == 0 and re.match(r"^[0-9a-f]+$", text_value):
+            message = [int(text_value[i:i + 2], 16) for i in range(0, len(text_value), 2)]
+        else:
+            message = [ord(ch) & 0xFF for ch in raw]
+    else:
+        message = [int(v) for v in raw]
+    nsym = int(args.get("nsym") or 4)
+    if nsym < 2 or nsym > 32 or nsym % 2 != 0:
+        raise RpcError("DOMAIN_ERROR", "nsym 必须是 2..32 之间的偶数", "例如 4 表示纠 2 个符号错误")
+    if not message or len(message) + nsym > 255:
+        raise RpcError("DOMAIN_ERROR", "RS 码长上限 255，当前消息 {} 字节 + {} 校验位".format(
+            len(message), nsym), "缩短消息到 {} 字节以内".format(255 - nsym))
+    for value in message:
+        if value < 0 or value > 255:
+            raise RpcError("DOMAIN_ERROR", "message 必须是 0..255 的字节", "")
+
+    encoded = _rs_encode(message, nsym)
+    error_positions = args.get("errors")
+    if isinstance(error_positions, str):
+        error_positions = [int(part) for part in re.split(r"[, ;]+", error_positions) if part.strip()]
+    if error_positions is None:
+        error_positions = []
+    if not isinstance(error_positions, list):
+        raise RpcError("ARITY_MISMATCH", "errors 必须是位置数组", "例：[0, 3]")
+    values = args.get("errorValues")
+    if isinstance(values, str):
+        values = [int(part) for part in re.split(r"[, ;]+", values) if part.strip()]
+    corrupted = list(encoded)
+    applied = []
+    for order, position in enumerate(error_positions):
+        index = int(position)
+        if index < 0:
+            index += len(encoded)
+        if index < 0 or index >= len(encoded):
+            raise RpcError("DOMAIN_ERROR", "错误位置越界：" + str(position), "位置范围 0.." + str(len(encoded) - 1))
+        magnitude = 1 if not values else (int(values[order % len(values)]) & 0xFF)
+        if magnitude == 0:
+            magnitude = 1
+        corrupted[index] ^= magnitude
+        applied.append(index)
+
+    decoded, detected, syndromes = _rs_decode(corrupted, nsym)
+    received = decoded[:len(message)]
+    mismatches = sum(1 for a, b in zip(received, message) if a != b)
+    return {"value": "RS(255,{}) 缩短为 ({},{})：消息 {} 字节 + {} 校验位；注入 {} 个符号错误{}；译码{}".format(
+                255 - nsym, len(encoded), len(message), len(message), nsym, len(applied),
+                "（位置 " + ",".join(str(p) for p in applied) + "）" if applied else "（无错）",
+                "成功" if mismatches == 0 else "失败（{} 字节不符）".format(mismatches)),
+            "numeric": float(len(encoded)), "precision": "exact", "engine": "python/gf256",
+            "encoded": encoded, "corrupted": corrupted, "decoded": decoded,
+            "message": message, "parityCount": nsym, "correctedPositions": detected,
+            "errorPositions": applied, "decodingSucceeded": mismatches == 0,
+            "nonzeroSyndromes": sum(1 for value in syndromes if value != 0)}
 
 
 def cap_info(args):
@@ -7152,6 +7833,9 @@ def cap_info(args):
     import math
 
     op = (args.get("op") or "entropy").lower()
+
+    if op in ("rscode", "rs", "reed_solomon"):
+        return _rs_call(args)
 
     def probabilities(raw, label):
         if not isinstance(raw, list) or not raw:
@@ -7351,6 +8035,104 @@ def cap_info(args):
                 "engine": "closed-form", "rate": float(rate), "distortion": distortion,
                 "sourceKind": kind,
                 "note": "这是率失真函数的下界（信息论极限）；实际编码器只会更高"}
+
+    if op in ('convcode', 'convolutional', 'viterbi'):
+        bits_raw = args.get('bits')
+        if not isinstance(bits_raw, list) or not bits_raw:
+            raise RpcError('ARITY_MISMATCH', 'convcode 需要 bits（0/1 数组）', '[1, 0, 1, 1]')
+        bits = [int(b) for b in bits_raw]
+        if any(b not in (0, 1) for b in bits):
+            raise RpcError('DOMAIN_ERROR', 'bits 只能是 0 或 1', '')
+        raw_taps = args.get('taps')
+        if raw_taps is None:
+            taps = [7, 5]
+        else:
+            taps = [int(t) for t in need_number_list(raw_taps, 'taps')]
+        if any(t < 1 for t in taps):
+            raise RpcError('DOMAIN_ERROR', 'taps 必须是正整数（八进制生成多项式）', '')
+        n_mem = max(taps).bit_length() - 1
+        if not (1 <= n_mem <= 6):
+            raise RpcError('DOMAIN_ERROR', '约束长度需在 2..7（记忆位数 1..6）', '')
+        padded = bits + [0] * n_mem
+
+        def encode(seq):
+            state = 0
+            out_bits = []
+            for bit_value in seq:
+                reg = ((state << 1) | bit_value) & ((1 << (n_mem + 1)) - 1)
+                for tap in taps:
+                    acc = 0
+                    for k in range(n_mem + 1):
+                        if (tap >> k) & 1:
+                            acc ^= (reg >> k) & 1
+                    out_bits.append(acc)
+                state = reg & ((1 << n_mem) - 1)
+            return out_bits
+
+        coded = encode(padded)
+        corrupted = list(coded)
+        raw_errors = args.get('errors')
+        if raw_errors is not None:
+            for value in need_number_list(raw_errors, 'errors'):
+                pos = int(value)
+                if not (0 <= pos < len(corrupted)):
+                    raise RpcError('DOMAIN_ERROR', 'errors 下标越界（共 {} 位）'.format(len(corrupted)), '')
+                corrupted[pos] ^= 1
+        else:
+            err_rate = float(args.get('error_rate') or 0.0)
+            if not (0.0 <= err_rate <= 1.0):
+                raise RpcError('DOMAIN_ERROR', 'error_rate 需在 [0, 1]', '')
+            if err_rate > 0:
+                stride = max(1, int(round(1.0 / err_rate)))
+                for pos in range(0, len(corrupted), stride):
+                    corrupted[pos] ^= 1
+        per_step = len(taps)
+        n_states = 1 << n_mem
+        big = float('inf')
+        cost = [0.0] + [big] * (n_states - 1)
+        history = []
+        for step in range(len(padded)):
+            chunk = corrupted[step * per_step:(step + 1) * per_step]
+            new_cost = [big] * n_states
+            parents = [(-1, -1)] * n_states
+            for prev_state in range(n_states):
+                base = cost[prev_state]
+                if base == big:
+                    continue
+                for bit_value in (0, 1):
+                    reg = ((prev_state << 1) | bit_value) & ((1 << (n_mem + 1)) - 1)
+                    next_state = reg & ((1 << n_mem) - 1)
+                    metric = 0
+                    for k, tap in enumerate(taps):
+                        acc = 0
+                        for j in range(n_mem + 1):
+                            if (tap >> j) & 1:
+                                acc ^= (reg >> j) & 1
+                        if acc != chunk[k]:
+                            metric += 1
+                    total = base + metric
+                    if total < new_cost[next_state]:
+                        new_cost[next_state] = total
+                        parents[next_state] = (prev_state, bit_value)
+            cost = new_cost
+            history.append(parents)
+        state = 0
+        decoded = []
+        for parents in reversed(history):
+            prev_state, bit_value = parents[state]
+            decoded.append(bit_value)
+            state = prev_state
+        decoded.reverse()
+        info_bits = decoded[:len(bits)]
+        bit_errors = sum(1 for a, b in zip(info_bits, bits) if a != b)
+        raw_bit_errors = sum(1 for a, b in zip(corrupted, coded) if a != b)
+        return {'value': '卷积码 (n={}, K={})（K=记忆位数+1）：{} 位输入 → {} 位编码，信道错 {} 位，译码后错 {} 位'.format(
+                    per_step, n_mem + 1, len(bits), len(coded), raw_bit_errors, bit_errors),
+                'numeric': float(bit_errors), 'precision': 'numeric', 'engine': 'python',
+                'constraintLength': n_mem + 1, 'generators': taps,
+                'encoded': coded, 'corrupted': corrupted,
+                'decoded': info_bits, 'bitErrors': bit_errors,
+                'rawBitErrors': raw_bit_errors, 'states': n_states}
 
     raise RpcError("NO_CAPABILITY", "未知 info op：" + op,
                    "可用：entropy/mutual_info/bsc_capacity/kl/hamming/huffman/ratedistortion")
@@ -10245,6 +11027,68 @@ def cap_grouprep(args):
             "numeric": float(order), "precision": "exact", "engine": "sympy",
             "order": order, "orbits": orbits, "transitive": transitive, "degree": degree}
 
+def _graph_planarity(args):
+    import networkx as nx
+
+    graph = nx.Graph()
+    raw_edges = args.get("links") if args.get("links") is not None else args.get("edges")
+    raw_nodes = args.get("nodeLabels") if args.get("nodeLabels") is not None else args.get("nodes")
+    if raw_nodes is not None:
+        if not isinstance(raw_nodes, list):
+            raise RpcError("ARITY_MISMATCH", "nodeLabels（或 nodes）必须是数组", "")
+        for node in raw_nodes:
+            graph.add_node(str(node) if isinstance(node, (list, dict)) else node)
+    if raw_edges is not None:
+        if not isinstance(raw_edges, list):
+            raise RpcError("ARITY_MISMATCH", "links（或 edges）必须是 [from,to] 数组的数组", "")
+        for item in raw_edges:
+            if isinstance(item, dict):
+                left = item.get("from")
+                right = item.get("to")
+            elif isinstance(item, (list, tuple)) and len(item) >= 2:
+                left, right = item[0], item[1]
+            else:
+                raise RpcError("DOMAIN_ERROR", "edges 的每一项必须是 [from,to] 或 {from,to}", "")
+            if left is None or right is None:
+                raise RpcError("DOMAIN_ERROR", "edges 缺少端点", "")
+            if left == right:
+                raise RpcError("DOMAIN_ERROR", "不支持自环：" + str(left), "平面性是简单图性质，先去掉自环")
+            graph.add_edge(str(left) if isinstance(left, (list, dict)) else left,
+                           str(right) if isinstance(right, (list, dict)) else right)
+    if graph.number_of_nodes() == 0:
+        raise RpcError("ARITY_MISMATCH", "planarity 需要 edges 或 nodes", "例：edges=[[0,1],[1,2],[2,0]]")
+
+    vertices = graph.number_of_nodes()
+    edges = graph.number_of_edges()
+    is_planar, embedding = nx.check_planarity(graph)
+
+    faces = None
+    if is_planar and vertices >= 3:
+        faces = edges - vertices + 2
+    bound = 3 * vertices - 6 if vertices >= 3 else None
+    is_bipartite = nx.is_bipartite(graph)
+    bipartite_bound = 2 * vertices - 4 if vertices >= 3 else None
+    violated = []
+    if bound is not None and edges > bound:
+        violated.append("欧拉上界 3V-6={} 被 E={} 超过".format(bound, edges))
+    if is_bipartite and bipartite_bound is not None and edges > bipartite_bound:
+        violated.append("二部图上界 2V-4={} 被 E={} 超过".format(bipartite_bound, edges))
+
+    result = {"value": "平面性判定：{}（顶点 {} / 边 {}，{}）".format(
+                  "平面" if is_planar else "非平面", vertices, edges,
+                  "面数 {}（欧拉公式 F=E-V+2）".format(faces) if faces is not None else "不适用面数"),
+              "numeric": 1.0 if is_planar else 0.0, "precision": "exact", "engine": "networkx",
+              "isPlanar": bool(is_planar), "vertexCount": vertices, "edgeCount": edges,
+              "faceCount": faces, "eulerBound": bound, "bipartiteBound": bipartite_bound,
+              "isBipartite": bool(is_bipartite), "violatedBounds": violated}
+    if is_planar:
+        order = {}
+        for node in embedding.nodes():
+            order[str(node)] = [str(item) for item in embedding.neighbors(node)]
+        result["rotationSystem"] = order
+    return result
+
+
 def cap_graph_alg(args):
     import numpy as np
     from scipy.sparse import csr_matrix
@@ -10252,6 +11096,8 @@ def cap_graph_alg(args):
                                     connected_components, minimum_spanning_tree)
 
     op = (args.get("op") or "matching").lower()
+    if op in ("planarity", "planar", "planarity_test"):
+        return _graph_planarity(args)
     matrix = np.array(need_matrix(need(args, "matrix")), dtype=float)
     if op == "matching":
         graph = csr_matrix(matrix != 0)
@@ -10743,10 +11589,413 @@ def _w8_sobol_sequence(args):
             "points": points.tolist(), "means": [float(v) for v in means]}
 
 
+
+def _plot_frame_size():
+    return 480, 320
+
+
+def _plot_map(value, lo, hi, start, end):
+    if hi - lo <= 1e-15:
+        return (start + end) / 2.0
+    return start + (value - lo) / (hi - lo) * (end - start)
+
+
+def _plot_expr_series(expr_text, var_name, range_lo, range_hi, count, extra=None):
+    import numpy as np
+    import sympy as sp
+
+    symbols = [sp.Symbol(var_name)]
+    locals_map = {var_name: symbols[0]}
+    if extra:
+        for name in extra:
+            symbol = sp.Symbol(name)
+            symbols.append(symbol)
+            locals_map[name] = symbol
+    try:
+        expr = sp.sympify(expr_text, locals=locals_map)
+        func = sp.lambdify(symbols, expr, modules=['numpy'])
+    except Exception as exc:
+        raise RpcError('PARSE_ERROR', '无法解析表达式：' + str(expr_text)[:80], str(exc)[:120])
+    grid = np.linspace(range_lo, range_hi, count)
+    values = []
+    for value in grid:
+        try:
+            point = [float(value)] + [float(v) for v in (extra or {}).values()]
+            raw = func(*point)
+            if isinstance(raw, complex):
+                raw = raw.real
+            number = float(raw)
+        except Exception:
+            number = float('nan')
+        values.append(number)
+    return [float(v) for v in grid], values
+
+
+def _plot_function(args):
+    expr_text = need(args, 'expr')
+    lo = float(args.get('from') if args.get('from') is not None else -5.0)
+    hi = float(args.get('to') if args.get('to') is not None else 5.0)
+    if hi <= lo:
+        raise RpcError('DOMAIN_ERROR', 'from 必须小于 to', '')
+    count = int(args.get('samples') or 200)
+    if not (2 <= count <= 2000):
+        raise RpcError('DOMAIN_ERROR', 'samples 需在 [2, 2000]', '')
+    xs, ys = _plot_expr_series(expr_text, 'x', lo, hi, count)
+    finite = [v for v in ys if v == v and v != float('inf') and v != float('-inf')]
+    if not finite:
+        raise RpcError('DOMAIN_ERROR', '区间内没有有限函数值', '检查表达式或区间')
+    y_lo = min(finite)
+    y_hi = max(finite)
+    if y_hi - y_lo < 1e-12:
+        y_lo -= 1.0
+        y_hi += 1.0
+    pad = (y_hi - y_lo) * 0.08
+    y_lo -= pad
+    y_hi += pad
+    segments = []
+    current = []
+    for x_value, y_value in zip(xs, ys):
+        if y_value != y_value or y_value in (float('inf'), float('-inf')):
+            if len(current) > 1:
+                segments.append(current)
+            current = []
+            continue
+        current.append((_plot_map(x_value, lo, hi, 45.0, 455.0),
+                        _plot_map(y_value, y_lo, y_hi, 285.0, 15.0)))
+    if len(current) > 1:
+        segments.append(current)
+    paths = []
+    for seg in segments:
+        chunks = ['M{:.2f},{:.2f}'.format(seg[0][0], seg[0][1])]
+        chunks.extend('L{:.2f},{:.2f}'.format(px, py) for px, py in seg[1:])
+        paths.append(''.join(chunks))
+    zero_y = _plot_map(0.0, y_lo, y_hi, 285.0, 15.0) if y_lo <= 0.0 <= y_hi else None
+    svg = ['<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 320" width="480" height="320">',
+           '<rect width="480" height="320" fill="#ffffff"/>',
+           '<rect x="45" y="15" width="410" height="270" fill="none" stroke="#d0d0d0"/>']
+    for frac in (0.25, 0.5, 0.75):
+        gx = 45.0 + 410.0 * frac
+        gy = 15.0 + 270.0 * frac
+        svg.append('<line x1="{:.1f}" y1="15" x2="{:.1f}" y2="285" stroke="#f0f0f0"/>'.format(gx, gx))
+        svg.append('<line x1="45" y1="{:.1f}" x2="455" y2="{:.1f}" stroke="#f0f0f0"/>'.format(gy, gy))
+    if zero_y is not None:
+        svg.append('<line x1="45" y1="{:.1f}" x2="455" y2="{:.1f}" stroke="#a0a0a0"/>'.format(zero_y, zero_y))
+    for path in paths:
+        svg.append('<path d="{}" fill="none" stroke="#1f6feb" stroke-width="1.8"/>'.format(path))
+    svg.append('</svg>')
+    return {'value': '函数图：y={}，x∈[{:g}, {:g}]，{} 点，y∈[{:.4g}, {:.4g}]'.format(
+                str(expr_text)[:40], lo, hi, count, min(finite), max(finite)),
+            'numeric': float(max(finite)), 'precision': 'numeric', 'engine': 'numpy+sympy',
+            'xRange': [lo, hi], 'yRange': [y_lo, y_hi], 'sampleCount': count,
+            'segmentCount': len(paths), 'svg': ''.join(svg)}
+
+
+def _plot_heatmap(args):
+    matrix = args.get('matrix')
+    if not isinstance(matrix, list) or not matrix:
+        raise RpcError('ARITY_MISMATCH', 'heatmap 需要 matrix（二维数字数组）', '[[1,2],[3,4]]')
+    rows = len(matrix)
+    if rows > 40:
+        raise RpcError('DOMAIN_ERROR', 'heatmap 行数上限 40', '')
+    clean = []
+    for row in matrix:
+        if not isinstance(row, list) or not row:
+            raise RpcError('ARITY_MISMATCH', 'matrix 每行必须是非空数组', '')
+        line = []
+        for value in row:
+            if isinstance(value, bool) or not isinstance(value, (int, float)):
+                raise RpcError('ARITY_MISMATCH', 'matrix 里必须是数字', '')
+            line.append(float(value))
+        clean.append(line)
+    widths = {len(row) for row in clean}
+    if len(widths) != 1:
+        raise RpcError('DOMAIN_ERROR', 'matrix 每行长度必须一致', '')
+    cols = len(clean[0])
+    if cols > 40:
+        raise RpcError('DOMAIN_ERROR', 'heatmap 列数上限 40', '')
+    flat = [v for row in clean for v in row]
+    lo = min(flat)
+    hi = max(flat)
+    cell_w = 410.0 / cols
+    cell_h = 270.0 / rows
+    svg = ['<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 320" width="480" height="320">',
+           '<rect width="480" height="320" fill="#ffffff"/>']
+    for i, row in enumerate(clean):
+        for j, value in enumerate(row):
+            norm = 0.5 if hi - lo < 1e-15 else (value - lo) / (hi - lo)
+            hue = 240.0 - 240.0 * norm
+            svg.append('<rect x="{:.2f}" y="{:.2f}" width="{:.2f}" height="{:.2f}" fill="hsl({:.0f},72%,50%)"/>'.format(
+                35.0 + j * cell_w, 15.0 + i * cell_h, cell_w, cell_h, hue))
+    svg.append('<rect x="35" y="15" width="{:.2f}" height="{:.2f}" fill="none" stroke="#404040"/>'.format(410.0, 270.0))
+    svg.append('</svg>')
+    return {'value': '热图：{}×{} 共 {} 格，取值 [{:.4g}, {:.4g}]'.format(rows, cols, len(flat), lo, hi),
+            'numeric': hi, 'precision': 'numeric', 'engine': 'python',
+            'rows': rows, 'cols': cols, 'minValue': lo, 'maxValue': hi,
+            'svg': ''.join(svg)}
+
+
+def _plot_surface(args):
+    matrix = args.get('matrix')
+    if not isinstance(matrix, list) or len(matrix) < 2:
+        raise RpcError('ARITY_MISMATCH', 'surface 需要 matrix（至少 2×2 的高度网格）', '[[0,0],[0,1]]')
+    rows = len(matrix)
+    clean = []
+    for row in matrix:
+        if not isinstance(row, list) or not row:
+            raise RpcError('ARITY_MISMATCH', 'matrix 每行必须是非空数组', '')
+        line = []
+        for value in row:
+            if isinstance(value, bool) or not isinstance(value, (int, float)):
+                raise RpcError('ARITY_MISMATCH', 'matrix 里必须是数字', '')
+            line.append(float(value))
+        clean.append(line)
+    cols = len(clean[0])
+    if rows > 40 or cols > 40:
+        raise RpcError('DOMAIN_ERROR', 'surface 网格每边上限 40', '')
+    if any(len(row) != cols for row in clean):
+        raise RpcError('DOMAIN_ERROR', 'matrix 每行长度必须一致', '')
+    flat = [v for row in clean for v in row]
+    z_lo = min(flat)
+    z_hi = max(flat)
+    span = max(rows, cols)
+    scale = 300.0 / span
+    center_x = 240.0
+    top_y = 60.0
+
+    def project(i, j, value):
+        px = center_x + (j - i) * scale * 0.62
+        py = top_y + (i + j) * scale * 0.31 - _plot_map(value, z_lo, z_hi, 0.0, 90.0)
+        return px, py
+
+    polylines = []
+    for i in range(rows):
+        polylines.append([project(i, j, clean[i][j]) for j in range(cols)])
+    for j in range(cols):
+        polylines.append([project(i, j, clean[i][j]) for i in range(rows)])
+    svg = ['<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 320" width="480" height="320">',
+           '<rect width="480" height="320" fill="#ffffff"/>']
+    for index, line in enumerate(polylines):
+        chunks = ['M{:.2f},{:.2f}'.format(line[0][0], line[0][1])]
+        chunks.extend('L{:.2f},{:.2f}'.format(px, py) for px, py in line[1:])
+        stroke = '#1f6feb' if index < rows else '#c0392b'
+        svg.append('<path d="{}" fill="none" stroke="{}" stroke-width="1.2" opacity="0.85"/>'.format(''.join(chunks), stroke))
+    svg.append('</svg>')
+    return {'value': '曲面线框：{}×{} 网格，z∈[{:.4g}, {:.4g}]，{} 条折线'.format(
+                rows, cols, z_lo, z_hi, len(polylines)),
+            'numeric': z_hi, 'precision': 'numeric', 'engine': 'python',
+            'rows': rows, 'cols': cols, 'zRange': [z_lo, z_hi],
+            'lineCount': len(polylines), 'vertexCount': rows * cols, 'svg': ''.join(svg)}
+
+
+def _plot_network(args):
+    import math
+
+    nodes = args.get('nodeLabels')
+    if nodes is None:
+        nodes = args.get('nodes')
+    if not isinstance(nodes, list) or len(nodes) < 2:
+        raise RpcError('ARITY_MISMATCH', 'network 需要 nodes（至少 2 个节点名）', '["a", "b"]')
+    if len(nodes) > 60:
+        raise RpcError('DOMAIN_ERROR', 'network 节点数上限 60', '')
+    labels = [str(item) for item in nodes]
+    index_of = {label: pos for pos, label in enumerate(labels)}
+    if len(index_of) != len(labels):
+        raise RpcError('DOMAIN_ERROR', 'nodes 里有重复节点名', '')
+    edges_raw = args.get('links') if args.get('links') is not None else (args.get('edges') or [])
+    if not isinstance(edges_raw, list):
+        raise RpcError('ARITY_MISMATCH', 'edges 必须是数组', '[["a", "b"]]')
+    pairs = []
+    for item in edges_raw:
+        if isinstance(item, list) and len(item) >= 2:
+            left, right = str(item[0]), str(item[1])
+        elif isinstance(item, dict):
+            left = str(item.get('from', item.get('u', '')))
+            right = str(item.get('to', item.get('v', '')))
+        else:
+            raise RpcError('ARITY_MISMATCH', 'edges 每项必须是 [u, v] 或 {from, to}', '')
+        if left not in index_of or right not in index_of:
+            raise RpcError('DOMAIN_ERROR', 'edges 引用了未声明的节点：' + left + ' / ' + right, '')
+        if left != right:
+            pairs.append((index_of[left], index_of[right]))
+    count = len(labels)
+    pos = [[math.cos(2 * math.pi * k / count) * 130.0, math.sin(2 * math.pi * k / count) * 100.0] for k in range(count)]
+    for _ in range(160):
+        forces = [[0.0, 0.0] for _ in range(count)]
+        for a in range(count):
+            for b in range(a + 1, count):
+                dx = pos[a][0] - pos[b][0]
+                dy = pos[a][1] - pos[b][1]
+                dist2 = dx * dx + dy * dy
+                if dist2 < 1e-6:
+                    dx, dy, dist2 = 1e-4, 1e-4, 2e-8
+                push = 2600.0 / dist2
+                length = math.sqrt(dist2)
+                forces[a][0] += dx / length * push
+                forces[a][1] += dy / length * push
+                forces[b][0] -= dx / length * push
+                forces[b][1] -= dy / length * push
+        for a, b in pairs:
+            dx = pos[b][0] - pos[a][0]
+            dy = pos[b][1] - pos[a][1]
+            length = math.sqrt(dx * dx + dy * dy) or 1e-6
+            pull = (length - 90.0) * 0.02
+            forces[a][0] += dx / length * pull
+            forces[a][1] += dy / length * pull
+            forces[b][0] -= dx / length * pull
+            forces[b][1] -= dy / length * pull
+        for a in range(count):
+            forces[a][0] -= pos[a][0] * 0.004
+            forces[a][1] -= pos[a][1] * 0.004
+            pos[a][0] += max(-12.0, min(12.0, forces[a][0]))
+            pos[a][1] += max(-12.0, min(12.0, forces[a][1]))
+    xs = [p[0] for p in pos]
+    ys = [p[1] for p in pos]
+    span_x = max(max(xs) - min(xs), 1e-6)
+    span_y = max(max(ys) - min(ys), 1e-6)
+    scale = min(380.0 / span_x, 240.0 / span_y)
+    screen = [(_plot_map(p[0], min(xs), max(xs), 50.0, 430.0),
+               _plot_map(p[1], min(ys), max(ys), 290.0, 30.0)) for p in pos]
+    svg = ['<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 320" width="480" height="320">',
+           '<rect width="480" height="320" fill="#ffffff"/>']
+    for a, b in pairs:
+        svg.append('<line x1="{:.2f}" y1="{:.2f}" x2="{:.2f}" y2="{:.2f}" stroke="#b0b8c4" stroke-width="1.4"/>'.format(
+            screen[a][0], screen[a][1], screen[b][0], screen[b][1]))
+    for index, (px, py) in enumerate(screen):
+        svg.append('<circle cx="{:.2f}" cy="{:.2f}" r="7" fill="#1f6feb"/>'.format(px, py))
+        svg.append('<text x="{:.2f}" y="{:.2f}" font-size="10" fill="#303030" text-anchor="middle">{}</text>'.format(
+            px, py - 11, labels[index].replace('&', '&amp;').replace('<', '&lt;').replace('>', '&gt;')))
+    svg.append('</svg>')
+    return {'value': '网络图：{} 个节点、{} 条边，力导向布局 160 步'.format(count, len(pairs)),
+            'numeric': float(len(pairs)), 'precision': 'numeric', 'engine': 'python',
+            'nodeCount': count, 'edgeCount': len(pairs),
+            'positions': [[float(px), float(py)] for px, py in screen], 'svg': ''.join(svg)}
+
+
+def _plot_animation(args):
+    expr_text = need(args, 'expr')
+    frames = int(args.get('frames') or 12)
+    if not (2 <= frames <= 120):
+        raise RpcError('DOMAIN_ERROR', 'frames 需在 [2, 120]', '')
+    lo = float(args.get('from') if args.get('from') is not None else 0.0)
+    hi = float(args.get('to') if args.get('to') is not None else 1.0)
+    if hi <= lo:
+        raise RpcError('DOMAIN_ERROR', 'from 必须小于 to', '')
+    count = int(args.get('samples') or 120)
+    if not (2 <= count <= 800):
+        raise RpcError('DOMAIN_ERROR', 'samples 需在 [2, 800]', '')
+    x_lo = -5.0
+    x_hi = 5.0
+    rendered = []
+    for index in range(frames):
+        t_value = lo + (hi - lo) * index / (frames - 1)
+        xs, ys = _plot_expr_series(expr_text, 'x', x_lo, x_hi, count, extra={'t': t_value})
+        finite = [v for v in ys if v == v and v not in (float('inf'), float('-inf'))]
+        if not finite:
+            rendered.append({'t': t_value, 'path': ''})
+            continue
+        y_lo = min(finite)
+        y_hi = max(finite)
+        if y_hi - y_lo < 1e-12:
+            y_lo -= 1.0
+            y_hi += 1.0
+        chunks = []
+        started = False
+        for x_value, y_value in zip(xs, ys):
+            if y_value != y_value or y_value in (float('inf'), float('-inf')):
+                started = False
+                continue
+            px = _plot_map(x_value, x_lo, x_hi, 45.0, 455.0)
+            py = _plot_map(y_value, y_lo, y_hi, 285.0, 15.0)
+            chunks.append(('M' if not started else 'L') + '{:.2f},{:.2f}'.format(px, py))
+            started = True
+        rendered.append({'t': t_value, 'path': ''.join(chunks)})
+    first = rendered[0]['path'] if rendered else ''
+    svg = ['<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 320" width="480" height="320">',
+           '<rect width="480" height="320" fill="#ffffff"/>',
+           '<rect x="45" y="15" width="410" height="270" fill="none" stroke="#d0d0d0"/>',
+           '<path d="{}" fill="none" stroke="#1f6feb" stroke-width="1.8"/>'.format(first),
+           '</svg>']
+    return {'value': '动画序列：y={}，t∈[{:g}, {:g}] 共 {} 帧，每帧 {} 采样点'.format(
+                str(expr_text)[:40], lo, hi, frames, count),
+            'numeric': float(frames), 'precision': 'numeric', 'engine': 'numpy+sympy',
+            'frameCount': frames, 'xRange': [x_lo, x_hi], 'tRange': [lo, hi],
+            'frames': rendered, 'svg': ''.join(svg)}
+
+
+def cap_plot(args):
+    """可视化：输出 SVG 字符串（2D 函数图 / 矩阵热图 / 3D 曲面线框 / 网络图 / 动画帧序列）。"""
+    op = (args.get('op') or 'function').lower()
+    if op in ('function', 'func', 'f', '2d', 'plot'):
+        return _plot_function(args)
+    if op in ('heatmap', 'matrix', 'grid', 'heat'):
+        return _plot_heatmap(args)
+    if op in ('surface', 'surface3d', 'mesh', '3d'):
+        return _plot_surface(args)
+    if op in ('network', 'graph', 'net'):
+        return _plot_network(args)
+    if op in ('animation', 'animate', 'frames'):
+        return _plot_animation(args)
+    raise RpcError('NO_CAPABILITY', '未知 plot op：' + op,
+                   '可用：function/heatmap/surface/network/animation')
+
+
 def cap_wavelet(args):
     import numpy as np
 
-    signal = np.array(need_number_list(need(args, "signal"), "signal"), dtype=float)
+    op = (args.get('op') or 'haar').lower()
+    if op in ('cwt', 'continuous', 'morlet', 'mexh', 'dog'):
+        raw_basis = args.get('basis')
+        if raw_basis is not None:
+            basis = str(raw_basis).lower()
+        elif op in ('cwt', 'continuous'):
+            basis = 'morlet'
+        else:
+            basis = op
+        if basis not in ('morlet', 'mexh', 'dog'):
+            raise RpcError('DOMAIN_ERROR', 'basis 只支持 morlet/mexh/dog', '')
+        signal = np.array(need_number_list(need(args, 'signal'), 'signal'), dtype=float)
+        raw_scales = args.get('scales')
+        if raw_scales is None:
+            scales = [1.0, 2.0, 4.0, 8.0, 16.0]
+        else:
+            scales = need_number_list(raw_scales, 'scales')
+        if any(s <= 0 for s in scales):
+            raise RpcError('DOMAIN_ERROR', 'scales 必须为正', '')
+        scale_rows = []
+        best_scale = scales[0]
+        best_energy = -1.0
+        for a in scales:
+            half = int(np.ceil(4.0 * a))
+            t = np.arange(-half, half + 1, dtype=float)
+            u = t / a
+            gauss = np.exp(-(u ** 2) / 2.0)
+            if basis == 'morlet':
+                kernel = np.exp(1j * 6.0 * u) * gauss - np.exp(-18.0) * gauss
+            elif basis == 'mexh':
+                kernel = (1.0 - u ** 2) * gauss
+            else:
+                kernel = -u * gauss
+            kernel = kernel / max(float(np.sum(np.abs(kernel))), 1e-30)
+            full = np.convolve(signal, kernel, mode='full')
+            offset = (kernel.size - 1) // 2
+            coef = full[offset:offset + signal.size]
+            magnitude = np.abs(coef)
+            energy = float(np.sum(magnitude ** 2))
+            peak = int(np.argmax(magnitude))
+            if energy > best_energy:
+                best_energy = energy
+                best_scale = a
+            scale_rows.append({'scale': a, 'energy': energy,
+                               'peakIndex': peak, 'peakValue': float(magnitude[peak])})
+        total_energy = sum(row['energy'] for row in scale_rows)
+        return {'value': '连续小波（{}）CWT：{} 个尺度 × {} 点，能量峰在 scale={:g}（占比 {:.1%}）'.format(
+                    basis, len(scales), signal.size, best_scale,
+                    next(r['energy'] for r in scale_rows if r['scale'] == best_scale) / max(total_energy, 1e-30)),
+                'numeric': float(best_scale), 'precision': 'numeric', 'engine': 'numpy',
+                'basis': basis, 'scales': [float(s) for s in scales],
+                'bestScale': float(best_scale), 'scalesDetail': scale_rows}
+
+    signal = np.array(need_number_list(need(args, 'signal'), 'signal'), dtype=float)
     requested = int(args.get("level") or 1)
     if requested < 1:
         raise RpcError("ARITY_MISMATCH", "level 至少 1", "")
@@ -10878,10 +12127,169 @@ def cap_cox(args):
             "iterations": iterations}
 
 
+def _fem_poisson3d(args):
+    import numpy as np
+    from scipy.sparse import coo_matrix
+    from scipy.sparse.linalg import spsolve
+
+    grid = int(args.get("gridN") or 8)
+    if grid < 2:
+        raise RpcError("ARITY_MISMATCH", "gridN 至少 2", "")
+    if grid > 60:
+        raise RpcError("DOMAIN_ERROR", "gridN 过大", "上限 60（约 20 万节点）")
+    source = float(args.get("source") if args.get("source") is not None else 1.0)
+    boundary_value = float(args.get("left") if args.get("left") is not None else 0.0)
+    inner = grid - 1
+    h = 1.0 / grid
+    total = inner ** 3
+
+    def index_of(i, j, k):
+        return (i * inner + j) * inner + k
+
+    rows = []
+    cols = []
+    values = []
+    rhs = np.full(total, source, dtype=float)
+    diag = 6.0 / (h * h)
+    off = -1.0 / (h * h)
+    for i in range(inner):
+        for j in range(inner):
+            for k in range(inner):
+                row = index_of(i, j, k)
+                rows.append(row)
+                cols.append(row)
+                values.append(diag)
+                for a, b, c in ((i - 1, j, k), (i + 1, j, k), (i, j - 1, k),
+                                (i, j + 1, k), (i, j, k - 1), (i, j, k + 1)):
+                    if 0 <= a < inner and 0 <= b < inner and 0 <= c < inner:
+                        rows.append(row)
+                        cols.append(index_of(a, b, c))
+                        values.append(off)
+                    else:
+                        rhs[row] -= off * boundary_value
+    matrix = coo_matrix((values, (rows, cols)), shape=(total, total)).tocsr()
+    solution = spsolve(matrix, rhs)
+    if not np.all(np.isfinite(solution)):
+        raise RpcError("DOMAIN_ERROR", "三维泊松解出现非有限值", "检查 source 与边界值")
+    residual = float(np.max(np.abs(matrix.dot(solution) - rhs)))
+    center = inner // 2
+    center_value = float(solution[index_of(center, center, center)])
+    return {"value": "三维泊松 -Δu={:g}（单位立方体、边界 {:g}）：{}×{}×{} 分割，{} 个内部节点，中心 u={:.6g}，残差 {:.2e}".format(
+                source, boundary_value, grid, grid, grid, total, center_value, residual),
+            "numeric": center_value, "precision": "numeric", "engine": "scipy+fem",
+            "centerValue": center_value, "maxValue": float(np.max(solution)),
+            "minValue": float(np.min(solution)), "residual": residual,
+            "nodes": total, "spacing": h, "gridN": grid,
+            "center": [center * h, center * h, center * h]}
+
+
+def _fem_coupled_1d(args):
+    """一维稳态热-弹性耦合：解析温度场加自由或固定端的热应变位移与应力。"""
+    import json as _json
+    raw = args.get("coupling")
+    if raw is None:
+        raise RpcError("ARITY_MISMATCH", "coupled 需要 coupling 对象（conductivity/source/left/right/expansion/elasticModulus/referenceTemperature/fixedEnds）")
+    if isinstance(raw, str):
+        try:
+            config = _json.loads(raw)
+        except Exception as exc:
+            raise RpcError("DOMAIN_ERROR", "coupling 不是合法 JSON：" + str(exc))
+    elif isinstance(raw, dict):
+        config = raw
+    else:
+        raise RpcError("DOMAIN_ERROR", "coupling 必须是 JSON 对象")
+    if not isinstance(config, dict):
+        raise RpcError("DOMAIN_ERROR", "coupling 必须是 JSON 对象")
+
+    def _number(key, fallback):
+        value = config.get(key, fallback)
+        if value is None:
+            return float(fallback)
+        try:
+            return float(value)
+        except Exception:
+            raise RpcError("DOMAIN_ERROR", "coupling." + key + " 必须是数字")
+
+    conductivity = _number("conductivity", 1.0)
+    if conductivity <= 0:
+        raise RpcError("DOMAIN_ERROR", "coupling.conductivity 必须为正")
+    source = _number("source", 0.0)
+    left_temperature = _number("left", 0.0)
+    right_temperature = _number("right", 1.0)
+    expansion = _number("expansion", 0.0)
+    modulus = _number("elasticModulus", 0.0)
+    reference = _number("referenceTemperature", 0.0)
+    fixed = bool(config.get("fixedEnds", False))
+
+    nodes = args.get("gridN")
+    try:
+        nodes = int(nodes) if nodes is not None else 21
+    except Exception:
+        raise RpcError("DOMAIN_ERROR", "gridN 必须是整数")
+    if nodes < 3 or nodes > 2001:
+        raise RpcError("DOMAIN_ERROR", "gridN 需在 3 到 2001 之间")
+
+    coefficient = source / (2.0 * conductivity)
+
+    def temperature(x):
+        return left_temperature + (right_temperature - left_temperature) * x + coefficient * x * (1.0 - x)
+
+    def thermal_integral(x):
+        return (left_temperature - reference) * x + (right_temperature - left_temperature) * x * x / 2.0 \
+            + coefficient * (x * x / 2.0 - x ** 3 / 3.0)
+
+    average = (left_temperature + right_temperature) / 2.0 + coefficient / 6.0
+    xs = [index / (nodes - 1) for index in range(nodes)]
+    temperatures = [temperature(x) for x in xs]
+    if fixed:
+        displacements = [expansion * (thermal_integral(x) - (average - reference) * x) for x in xs]
+        stresses = [modulus * expansion * (temperature(x) - average) for x in xs]
+    else:
+        displacements = [expansion * thermal_integral(x) for x in xs]
+        stresses = [0.0] * nodes
+    axial_force = sum(stresses) / nodes
+    peak = max(stresses)
+    trough = min(stresses)
+    peak_index = stresses.index(peak)
+    trough_index = stresses.index(trough)
+    return {
+        "numeric": displacements[-1],
+        "model": "一维稳态热弹性",
+        "nodes": nodes,
+        "conductivity": conductivity,
+        "source": source,
+        "boundaryTemperatures": [left_temperature, right_temperature],
+        "expansion": expansion,
+        "elasticModulus": modulus,
+        "referenceTemperature": reference,
+        "fixedEnds": fixed,
+        "averageTemperature": average,
+        "temperatures": temperatures,
+        "displacements": displacements,
+        "stresses": stresses,
+        "freeEndDisplacement": displacements[-1] if not fixed else 0.0,
+        "maxStress": peak,
+        "maxStressLocation": xs[peak_index],
+        "minStress": trough,
+        "minStressLocation": xs[trough_index],
+        "meanStress": axial_force,
+        "note": "一维稳态、小应变、线弹性；固定端按净轴力为零处理，自由端热应力恒为零",
+    }
+
+
 def cap_fem2d(args):
     import numpy as np
     from scipy.sparse import coo_matrix
     from scipy.sparse.linalg import spsolve
+
+    op = (args.get("op") or "").strip().lower()
+    if op in ("coupled", "thermal_elastic", "multiphysics"):
+        return _fem_coupled_1d(args)
+    if op in ("poisson3d", "poisson_3d", "3d", "laplace3d"):
+        return _fem_poisson3d(args)
+    if op:
+        raise RpcError("NO_CAPABILITY", "未知 fem2d op：" + op,
+                       "可用：poisson3d（不传 op 为二维泊松）")
 
     grid = int(args.get("gridN") or 8)
     if grid < 1:
@@ -10946,6 +12354,264 @@ def cap_fem2d(args):
 
 # ── 多项式代数（W1）：因式分解 / GCD / 部分分式 / 结式 / 有理根 / 不等式 / 四则 ──
 
+def _hilbert_dimension(coeffs):
+    tail = list(coeffs[-6:])
+    if len(tail) >= 3 and all(c == 0 for c in tail[-3:]):
+        return 0
+    order = 0
+    current = [float(c) for c in tail]
+    while len(current) > 2 and any(abs(v) > 1e-12 for v in current):
+        current = [current[i + 1] - current[i] for i in range(len(current) - 1)]
+        order += 1
+        if order > 8:
+            break
+    return order
+
+
+def _algebra_hilbert(args):
+    import sympy as sp
+
+    raw = args.get("idealGenerators") or args.get("polynomials") or args.get("polyA")
+    items = raw if isinstance(raw, list) else ([raw] if raw else [])
+    exprs = []
+    for item in items:
+        text = str(item).strip()
+        if text:
+            exprs.append(symbolize(text))
+    declared = args.get("vars")
+    if declared:
+        if not isinstance(declared, list):
+            raise RpcError("ARITY_MISMATCH", "vars 必须是变量名数组", "")
+        variables = [sp.Symbol(str(name).strip()) for name in declared]
+    else:
+        collected = set()
+        for expr in exprs:
+            collected |= expr.free_symbols
+        variables = sorted(collected, key=lambda sym: sym.name)
+    if not variables:
+        variables = [sp.Symbol("x")]
+    nvars = len(variables)
+    if nvars > 6:
+        raise RpcError("DOMAIN_ERROR", "Hilbert 级数最多支持 6 个变量", "当前 " + str(nvars) + " 个")
+    degree = int(args.get("degree") or 10)
+    if degree < 1 or degree > 30:
+        raise RpcError("DOMAIN_ERROR", "degree 需在 1..30", "")
+
+    if exprs:
+        try:
+            basis = sp.groebner(exprs, *variables, order="grevlex")
+        except Exception as exc:
+            raise RpcError("DOMAIN_ERROR", "Groebner 基计算失败：" + str(exc)[:80], "需有理系数多项式")
+        leading = []
+        for element in basis.exprs:
+            element_poly = element if isinstance(element, sp.Poly) else sp.Poly(element, *variables)
+            leading.append(tuple(int(p) for p in element_poly.monoms()[0]))
+    else:
+        leading = []
+
+    total_monomials = 0
+    for d in range(degree + 1):
+        combo = 1
+        for k in range(nvars):
+            combo = combo * (d + k) // (k + 1) if k else combo
+        total_monomials += combo
+    if total_monomials > 200000:
+        raise RpcError("NO_CONVERGENCE", "展开到 " + str(degree) + " 次需要枚举超过 20 万个单项式",
+                       "降低 degree 或减少变量")
+
+    def count_standard(d):
+        count = 0
+
+        def walk(prefix, remaining, left):
+            nonlocal count
+            if left == 1:
+                monomial = tuple(prefix + [remaining])
+                for lm in leading:
+                    if all(m >= l for m, l in zip(monomial, lm)):
+                        return
+                count += 1
+                return
+            for exponent in range(remaining + 1):
+                walk(prefix + [exponent], remaining - exponent, left - 1)
+
+        walk([], d, nvars)
+        return count
+
+    series = [count_standard(d) for d in range(degree + 1)]
+    dimension = _hilbert_dimension(series)
+    terms = []
+    for d, value in enumerate(series):
+        if value == 0:
+            continue
+        if d == 0:
+            terms.append(str(value))
+        elif d == 1:
+            terms.append(str(value) + "t")
+        else:
+            terms.append(str(value) + "t^" + str(d))
+    text_terms = " + ".join(terms) if terms else "0"
+    ideal_text = "、".join(str(sp.factor(expr)) for expr in exprs) if exprs else "0"
+    return {"value": "Hilbert 级数（{} 个变量，理想 <{}>）：{}；Krull 维数估计 {}".format(
+                nvars, ideal_text, text_terms, dimension),
+            "numeric": float(sum(series)), "precision": "exact", "engine": "sympy/groebner",
+            "hilbertSeries": series, "dimension": dimension,
+            "leadingMonomials": ["[" + ",".join(str(p) for p in lm) + "]" for lm in leading],
+            "groebnerBasisSize": len(leading), "degree": degree,
+            "variables": [str(sym) for sym in variables]}
+
+
+def _syzygy_monomial_expr(monomial, variables):
+    """把指数元组还原成单项式表达式。"""
+    import sympy as sp
+    expr = sp.Integer(1)
+    for symbol, power in zip(variables, monomial):
+        if power:
+            expr *= symbol ** int(power)
+    return expr
+
+
+def _syzygy_divides(left, right):
+    """left 的每个指数都不超过 right 时，left 整除 right。"""
+    return all(a <= b for a, b in zip(left, right))
+
+
+def _syzygy_reduce(poly, representation, basis, variables, order, max_steps=4000):
+    """按给定基约化多项式，同步约化它在原生成元下的表示系数。"""
+    import sympy as sp
+    current = poly
+    coefficients = list(representation)
+    steps = 0
+    while (not current.is_zero) and steps < max_steps:
+        steps += 1
+        leading = current.LM(order=order)
+        matched = False
+        for generator, generator_rep in basis:
+            generator_lm = generator.LM(order=order)
+            if not _syzygy_divides(generator_lm, leading):
+                continue
+            quotient = tuple(a - b for a, b in zip(leading, generator_lm))
+            factor = _syzygy_monomial_expr(quotient, variables) * (current.LC() / generator.LC())
+            current = sp.Poly(current.as_expr() - factor * generator.as_expr(), *variables, domain=sp.QQ)
+            coefficients = [item - factor * other for item, other in zip(coefficients, generator_rep)]
+            matched = True
+            break
+        if not matched:
+            break
+    if steps >= max_steps:
+        raise RpcError("NO_CONVERGENCE", "syzygy 约化步数超限，请减少生成元或变量")
+    return current, coefficients
+
+
+def _syzygy_s_pair(left_index, right_index, basis, variables, order):
+    """构造 S-多项式并同步给出它在原生成元下的表示。"""
+    import sympy as sp
+    left_poly, left_rep = basis[left_index]
+    right_poly, right_rep = basis[right_index]
+    left_lm = left_poly.LM(order=order)
+    right_lm = right_poly.LM(order=order)
+    lcm = tuple(max(a, b) for a, b in zip(left_lm, right_lm))
+    left_factor = _syzygy_monomial_expr(tuple(a - b for a, b in zip(lcm, left_lm)), variables) / left_poly.LC()
+    right_factor = _syzygy_monomial_expr(tuple(a - b for a, b in zip(lcm, right_lm)), variables) / right_poly.LC()
+    poly = sp.Poly(left_factor * left_poly.as_expr() - right_factor * right_poly.as_expr(), *variables, domain=sp.QQ)
+    rep = [left_factor * item for item in left_rep]
+    rep = [first - right_factor * second for first, second in zip(rep, right_rep)]
+    return poly, rep
+
+
+def _algebra_syzygy(args):
+    """计算有限生成理想生成元之间的第一种合冲模（Schreyer 生成集）。"""
+    import sympy as sp
+    raw = args.get("polynomials") or args.get("idealGenerators")
+    if not raw:
+        raise RpcError("ARITY_MISMATCH", "syzygy 需要 polynomials 或 idealGenerators")
+    if isinstance(raw, str):
+        items = [part.strip() for part in raw.split(";") if part.strip()]
+    else:
+        items = [str(part) for part in raw]
+    if not items:
+        raise RpcError("ARITY_MISMATCH", "syzygy 需要至少一个多项式")
+    if len(items) > 12:
+        raise RpcError("NO_CONVERGENCE", "syzygy 最多支持 12 个生成元")
+    order = (args.get("order") or "grevlex").strip().lower()
+    if order not in ("lex", "grlex", "grevlex"):
+        raise RpcError("DOMAIN_ERROR", "order 只支持 lex、grlex、grevlex")
+    declared = args.get("vars")
+    if declared:
+        if isinstance(declared, str):
+            names = [part.strip() for part in declared.split(",") if part.strip()]
+        else:
+            names = [str(part) for part in declared]
+        variables = sp.symbols(" ".join(names))
+        if not isinstance(variables, (list, tuple)):
+            variables = [variables]
+    else:
+        found = set()
+        for item in items:
+            found |= sp.sympify(item).free_symbols
+        if not found:
+            raise RpcError("DOMAIN_ERROR", "syzygy 的多项式里没有变量")
+        variables = sorted(found, key=lambda symbol: symbol.name)
+    originals = []
+    for item in items:
+        try:
+            originals.append(sp.Poly(sp.sympify(item), *variables, domain=sp.QQ))
+        except Exception as exc:
+            raise RpcError("DOMAIN_ERROR", "无法把 " + item + " 解释为有理系数多项式：" + str(exc))
+    size = len(originals)
+    zero = sp.Integer(0)
+    one = sp.Integer(1)
+    basis = []
+    for index, poly in enumerate(originals):
+        rep = [one if position == index else zero for position in range(size)]
+        basis.append((poly, rep))
+    generators = []
+    seen = set()
+    pair_iterations = 0
+    max_pairs = 400
+    queue = [(i, j) for i in range(len(basis)) for j in range(i)]
+    while queue:
+        if pair_iterations >= max_pairs:
+            raise RpcError("NO_CONVERGENCE", "syzygy 配对次数超限，请减少生成元或变量")
+        pair_iterations += 1
+        left_index, right_index = queue.pop(0)
+        s_poly, s_rep = _syzygy_s_pair(left_index, right_index, basis, variables, order)
+        reduced, reduced_rep = _syzygy_reduce(s_poly, s_rep, basis, variables, order)
+        if reduced.is_zero:
+            signature = tuple(sp.expand(item) for item in reduced_rep)
+            if all(item == 0 for item in signature):
+                continue
+            key = tuple(sp.sstr(sp.factor(item)) for item in signature)
+            if key in seen:
+                continue
+            seen.add(key)
+            generators.append(signature)
+        else:
+            basis.append((reduced, reduced_rep))
+            new_index = len(basis) - 1
+            for other in range(new_index):
+                queue.append((new_index, other))
+    rendered = []
+    for signature in generators:
+        total = zero
+        for coefficient, original in zip(signature, originals):
+            total += coefficient * original.as_expr()
+        residual = sp.expand(total)
+        if residual != 0:
+            raise RpcError("INTERNAL_ERROR", "syzygy 自检失败：代回残差 " + sp.sstr(residual))
+        rendered.append({"coefficients": [sp.sstr(sp.expand(item)) for item in signature]})
+    return {
+        "numeric": len(generators),
+        "generators": rendered,
+        "moduleRank": size,
+        "basisSize": len(basis),
+        "order": order,
+        "variables": [symbol.name for symbol in variables],
+        "pairIterations": pair_iterations,
+        "verification": "每个生成元逐项乘回原生成元后求和，残差恒为 0",
+        "note": "Schreyer 生成集可能冗余；只覆盖第一种合冲，不含高阶合冲",
+    }
+
+
 def cap_algebra(args):
     import re
 
@@ -10963,6 +12629,10 @@ def cap_algebra(args):
     def _pair():
         return _need("polyA", "例如 \"x^2-1\""), _need("polyB", "例如 \"x-1\"")
 
+    if op in ("syzygy", "syzygies", "syz"):
+        return _algebra_syzygy(args)
+    if op in ("hilbert", "hilbert_series", "hilbert_function"):
+        return _algebra_hilbert(args)
     if op in ("ideal", "ideal_sum", "ideal_intersection", "ideal_product", "ideal_member"):
         import sympy as sp
 
@@ -13369,18 +15039,212 @@ def _w12_model_check(args):
     }
 
 
+def _lra_parse_number(expr):
+    from fractions import Fraction
+    import sympy as sp
+    rational = sp.Rational(expr)
+    return Fraction(int(rational.p), int(rational.q))
+
+
+def _lra_split_constraint(raw, symbols):
+    import sympy as sp
+    text_value = str(raw or "").strip()
+    if not text_value:
+        raise RpcError("DOMAIN_ERROR", "LRA 约束不能为空", "")
+    kinds = (("<=", "le"), (">=", "ge"), ("!=", "ne"), ("==", "eq"), ("=", "eq"), ("<", "lt"), (">", "gt"))
+    left_text = right_text = None
+    kind = None
+    for token, name in kinds:
+        idx = text_value.find(token)
+        if idx > 0:
+            left_text = text_value[:idx]
+            right_text = text_value[idx + len(token):]
+            kind = name
+            break
+    if kind is None:
+        raise RpcError("DOMAIN_ERROR", "约束缺少比较符：" + text_value, "支持 <= >= < > = == !=")
+    locals_map = {str(s): s for s in symbols}
+    left = sp.sympify(left_text, locals=locals_map)
+    right = sp.sympify(right_text, locals=locals_map)
+    diff = sp.expand(left - right)
+    unknown = diff.free_symbols - set(symbols)
+    if unknown:
+        raise RpcError("DOMAIN_ERROR", "约束里出现未声明的符号：" + ", ".join(sorted(str(u) for u in unknown)),
+                       "请用 vars 声明全部变量")
+    if not diff.free_symbols:
+        return {"kind": kind, "coeffs": [0] * len(symbols), "rhs": -_lra_parse_number(diff)}
+    poly = sp.Poly(diff, *symbols)
+    if poly.total_degree() > 1:
+        raise RpcError("DOMAIN_ERROR", "LRA 只支持线性约束，该式次数为 " + str(poly.total_degree()),
+                       "非线性请用 groebner")
+    coeffs = [_lra_parse_number(poly.coeff_monomial(s)) for s in symbols]
+    const_part = _lra_parse_number(poly.coeff_monomial(1))
+    return {"kind": kind, "coeffs": coeffs, "rhs": -const_part}
+
+
+def _lra_norm(item):
+    kind = item["kind"]
+    coeffs = list(item["coeffs"])
+    rhs = item["rhs"]
+    strict = False
+    if kind == "lt":
+        strict = True
+    elif kind == "ge":
+        coeffs = [-c for c in coeffs]
+        rhs = -rhs
+    elif kind == "gt":
+        coeffs = [-c for c in coeffs]
+        rhs = -rhs
+        strict = True
+    return coeffs, rhs, strict
+
+
+def _lra_fourier_motzkin(constraints, nvars):
+    from fractions import Fraction
+    current = list(constraints)
+    limit = 4000
+    for index in range(nvars):
+        lower = []
+        upper = []
+        keep = []
+        for coeffs, rhs, strict in current:
+            alpha = coeffs[index]
+            if alpha > 0:
+                upper.append((coeffs, rhs, strict))
+            elif alpha < 0:
+                lower.append((coeffs, rhs, strict))
+            else:
+                keep.append((coeffs, rhs, strict))
+        combined = list(keep)
+        for lower_coeffs, lower_rhs, lower_strict in lower:
+            alpha_l = lower_coeffs[index]
+            for upper_coeffs, upper_rhs, upper_strict in upper:
+                alpha_u = upper_coeffs[index]
+                new_coeffs = [Fraction(0)] * nvars
+                for k in range(nvars):
+                    value = alpha_u * lower_coeffs[k] - alpha_l * upper_coeffs[k]
+                    new_coeffs[k] = Fraction(0) if k == index else value
+                new_rhs = alpha_u * lower_rhs - alpha_l * upper_rhs
+                combined.append((new_coeffs, new_rhs, lower_strict or upper_strict))
+                if len(combined) > limit:
+                    raise RpcError("NO_CONVERGENCE",
+                                   "Fourier–Motzkin 组合超过 " + str(limit) + " 条约束",
+                                   "减少变量或拆成多个小系统")
+        current = combined
+    for coeffs, rhs, strict in current:
+        if any(coeffs):
+            continue
+        if rhs < 0 or (rhs == 0 and strict):
+            return False, current
+    return True, current
+
+
+def _lra_solve(args):
+    import sympy as sp
+    raw_list = args.get("constraints")
+    if isinstance(raw_list, str):
+        raw_list = [raw_list]
+    if not isinstance(raw_list, list) or not raw_list:
+        raise RpcError("ARITY_MISMATCH", "LRA 需要 constraints 数组", "例：['x + y <= 1', 'x - y >= 0']")
+    declared = args.get("vars")
+    if declared is not None and not isinstance(declared, list):
+        raise RpcError("ARITY_MISMATCH", "vars 必须是变量名数组", "")
+    if declared:
+        symbols = [sp.Symbol(str(name).strip()) for name in declared]
+    else:
+        collected = set()
+        reserved = {"sin", "cos", "tan", "asin", "acos", "atan", "exp", "log", "sqrt", "abs",
+                    "pi", "E", "oo", "Rational", "Integer", "Float", "Pow"}
+        for raw in raw_list:
+            text_value = str(raw or "")
+            for chunk in re.findall(r"[A-Za-z_][A-Za-z_0-9]*", text_value):
+                if chunk in reserved:
+                    continue
+                collected.add(sp.Symbol(chunk))
+        symbols = sorted(collected, key=lambda s: s.name)
+    if not symbols:
+        symbols = [sp.Symbol("x")]
+    parsed = [_lra_split_constraint(raw, symbols) for raw in raw_list]
+
+    disjunctive = [item for item in parsed if item["kind"] == "ne"]
+    conjunctive = [item for item in parsed if item["kind"] != "ne"]
+    if len(disjunctive) > 4:
+        raise RpcError("NO_CONVERGENCE", "!= 约束最多支持 4 条（每条翻倍分支）", "拆成多次调用")
+
+    candidates = [[]]
+    for item in disjunctive:
+        expanded = []
+        for branch in candidates:
+            expanded.append(branch + [dict(item, kind="lt")])
+            expanded.append(branch + [dict(item, kind="gt")])
+        candidates = expanded
+
+    base = []
+    for item in conjunctive:
+        coeffs, rhs, strict = _lra_norm(item)
+        base.append((coeffs, rhs, strict))
+        if item["kind"] == "eq":
+            base.append(([-c for c in coeffs], -rhs, False))
+
+    succeeded = None
+    branches = 0
+    for branch in candidates:
+        branches += 1
+        constraints = list(base)
+        for item in branch:
+            coeffs, rhs, strict = _lra_norm(item)
+            constraints.append((coeffs, rhs, strict))
+        feasible, reduced = _lra_fourier_motzkin(constraints, len(symbols))
+        if feasible:
+            succeeded = constraints
+            break
+    feasible = succeeded is not None
+
+    witness = None
+    note = None
+    if feasible:
+        try:
+            from scipy.optimize import linprog
+            a_ub = [[float(c) for c in coeffs] for coeffs, _rhs, _s in succeeded]
+            b_ub = [float(rhs) - (1e-9 if strict else 0.0) for _coeffs, rhs, strict in succeeded]
+            lin = linprog(c=[0.0] * len(symbols), A_ub=a_ub or None, b_ub=b_ub or None,
+                          bounds=[(None, None)] * len(symbols), method="highs")
+            if lin.status == 0 and lin.x is not None:
+                witness = {str(s): (0.0 if abs(float(v)) < 1e-12 else round(float(v), 9))
+                           for s, v in zip(symbols, lin.x)}
+            else:
+                note = "可行域非空但线性规划未取到内点（可能只在边界上）"
+        except Exception as exc:
+            note = "线性规划取点失败：" + str(exc)[:60]
+    else:
+        note = "消元到常量约束时出现矛盾，该约束集在实数上不可满足"
+
+    names_join = "、".join(str(s) for s in symbols)
+    if feasible:
+        text = "LRA 可行：{} 个变量（{}），{} 条约束{}".format(
+            len(symbols), names_join, len(parsed),
+            "" if len(disjunctive) == 0 else "（含 {} 条 != ，共 {} 个分支）".format(len(disjunctive), branches))
+    else:
+        text = "LRA 不可行：{} 个变量（{}），{} 条约束".format(len(symbols), names_join, len(parsed))
+    return {"value": text, "numeric": 1.0 if feasible else 0.0, "precision": "exact",
+            "engine": "python/fourier_motzkin", "feasible": feasible, "variables": [str(s) for s in symbols],
+            "constraintCount": len(parsed), "branches": branches, "witness": witness, "note": note}
+
+
 def cap_prover(args):
     """一阶逻辑证明：resolve（合一归结反证）/ model_check（有限域穷举找反例）。"""
     args = args or {}
     op = str(args.get("op") or "resolve").strip().lower()
     if op in ("resolve", "resolution", "refute", "prove"):
         return _w12_resolve(args)
+    if op in ("lra", "smt", "linear_real", "linear_arithmetic", "real_arithmetic"):
+        return _lra_solve(args)
     if op in ("model_check", "modelcheck", "check", "counterexample", "counter_example"):
         result = _w12_model_check(args)
         if op in ("counterexample", "counter_example"):
             result["counterexampleOnly"] = True
         return result
-    raise RpcError("NO_CAPABILITY", "prover 不支持的 op：" + op, "可用：resolve / model_check / counterexample")
+    raise RpcError("NO_CAPABILITY", "prover 不支持的 op：" + op, "可用：resolve / model_check / counterexample / lra（线性实数算术）")
 
 HANDLERS = {
     "prover": cap_prover,
@@ -13453,6 +15317,7 @@ HANDLERS = {
     "qp": cap_qp,
     "sobol": cap_sobol,
     "wavelet": cap_wavelet,
+    "plot": cap_plot,
     "cox": cap_cox,
     "fem2d": cap_fem2d,
     "decomp": cap_decomp,
