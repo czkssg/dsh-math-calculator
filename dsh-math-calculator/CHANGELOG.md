@@ -4,6 +4,21 @@
 
 ## [未发布]
 
+### W14：生存、精算与可靠性（survival 扩 + actuarial 扩）
+
+- survival 新增 4 个 op：`param`（weibull/exponential/lognormal/loglogistic 的删失 MLE，含 logLik/AIC/BIC/中位/均值）、
+  `competing`（Aalen-Johansen 竞争风险，返回各原因累积发生率与 ΣCIF = 1-S 的恒等检查）、
+  `replacement`（年龄更换最优策略，与「坏了再换」的单位成本对比）、`mtbf`（MTBF/可用度/R(t)）。
+- actuarial 新增 2 个 op：`solvency`（正态近似 SCR 与覆盖率，文案声明不是监管口径）、
+  `multistate`（P(t) = exp(Qt)，自动补 Q 的对角线并校验行和）。
+- 修 3 个缺陷：未知 op 在参数校验之后才判 → 现在 op 白名单前置，拼错 op 直接报 unknown_subcommand；
+  指数分布是单参数分布，原先要求 shape+scale 会把 0.1 当成 1（MTBF 算成 1 而非 10）→ 只认 shape；
+  `INVALID_ARGUMENT` 未进错误码映射表 → 现在归 invalid_argument（此前落成 internal）。
+- `param` 支持直接给 `shape`/`scale`（不拟合，logLik 按给定参数重算），此时 times 可省。
+- 实测锚点：Weibull(2,3) 均值 3Γ(1.5)=2.65868、R(3)=exp(-1)=0.367879；竞争风险手算 CIF1=0.6111；
+  年龄更换 t*=1.01096、单位成本 20.23 优于 37.61；99.5% 的 z=2.575829；Q 在 t=10 的占用概率 e^-0.2=0.818731。
+- 接线：14 个新参数进 `kernelKeys` 与 `PARAMETER_SPEC`；`capabilities` 里 survival/actuarial 的参数与 op 清单同步。
+- 测试：新增 `test-v3/r135-kernel-w14.mjs`（63 项全绿）；`r126` 口径同步 300/17/94、进入批次 80。
 ### W13：PDE 与积分方程数值（ode_num / fem / integral_eq 各扩 op，12 项子能力）
 
 - `ode_num` 扩 4 个 op：`stiff`（Radau 隐式积分 + 数值 Jacobian 特征值算刚度比；单状态判不出时明说「不适用」，不硬给 `stiff=false`）、`events`（RK45 `dense_output` + 变号检测 + `brentq` 精化到 1e-12）、`bvp`（p*u'' + q*u' + r*u = f 的有限差分，Dirichlet/Neumann/Robin 三类边界，Neumann 用虚拟点法保持二阶）、`sl`（Sturm-Liouville 广义特征值 `eigh(A,B)`）；不带 op 仍是 RK45 初值问题。

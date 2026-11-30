@@ -731,6 +731,21 @@ const PARAMETER_SPEC = {
   modeCount: { type: 'integer', description: 'ode_num sl：求前几个特征模态' },
   levelCount: { type: 'integer', description: 'fem error：网格加密层数' },
   baseNodes: { type: 'integer', description: 'fem error：最粗网格节点数' },
+  // W14 生存/可靠性/精算：分布族与参数、竞争风险原因数、更换策略成本、MTBF 输入、偿付能力与多状态
+  family: { type: 'string', description: 'survival：分布族 weibull/exponential/lognormal/loglogistic' },
+  shape: { type: 'number', description: 'survival：形状参数（weibull 的 k；exponential 的 lambda）' },
+  scale: { type: 'number', description: 'survival：尺度参数（weibull 的 lambda）' },
+  causeCount: { type: 'integer', description: 'survival competing：竞争风险原因个数（默认取 events 最大值）' },
+  costFailure: { type: 'number', description: 'survival replacement：一次失效更换成本' },
+  costPreventive: { type: 'number', description: 'survival replacement：一次预防更换成本' },
+  mttr: { type: 'number', description: 'survival mtbf：平均修复时间（求可用度）' },
+  timeAt: { type: 'number', description: 'survival mtbf 求 R(t) / actuarial multistate 的时点（默认 1）' },
+  assets: { type: 'number', description: 'actuarial solvency：资产' },
+  liabilities: { type: 'number', description: 'actuarial solvency：负债现值' },
+  liabVol: { type: 'number', description: 'actuarial solvency：负债一年波动标准差' },
+  confidence: { type: 'number', description: 'actuarial solvency：置信水平（默认 0.995）' },
+  stateNames: { type: 'json', description: 'actuarial multistate：状态名数组（默认 S0..Sn）' },
+  transRates: { type: 'json', description: 'actuarial multistate：转移强度方阵，对角线可省（按行和 0 自动补）' },
 } as const
 
 /** 插件名。 */

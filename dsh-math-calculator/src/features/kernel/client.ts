@@ -90,6 +90,8 @@ interface PendingRequest {
 const CODE_TO_TYPE: Record<string, ErrorType> = {
   PARSE_ERROR: 'syntax',
   UNSAFE_EXPRESSION: 'invalid_argument',
+  /** 参数本身不合法（不是「缺」也不是「类型错」，例如单参数分布被塞了 scale）。 */
+  INVALID_ARGUMENT: 'invalid_argument',
   UNKNOWN_IDENTIFIER: 'unknown_symbol',
   /** 参数个数/类型不对 —— 缺必填参数归 missing_params，类型错归 invalid_argument。 */
   ARITY_MISMATCH: 'missing_params',

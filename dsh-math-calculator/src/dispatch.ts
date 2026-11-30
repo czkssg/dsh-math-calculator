@@ -874,6 +874,9 @@ export function dispatchNew(operation: string, rawArgs: Record<string, unknown>)
         'event', 'bvp', 'sl', 'mesh', 'coefficients', 'exact', 'rounds', 'grading',
         'regLambda', 'regTol', 'quadWeights', 'basisA', 'basisB',
         'modeCount', 'levelCount', 'baseNodes',
+        // W14 生存/可靠性/精算：分布族与参数、竞争风险、更换策略、偿付能力与多状态
+        'family', 'shape', 'scale', 'causeCount', 'costFailure', 'costPreventive', 'mttr',
+        'timeAt', 'assets', 'liabilities', 'liabVol', 'confidence', 'stateNames', 'transRates',
 ])
       // degree 不再改写成 order：PCE/doe 需要真.degree（内置 regression 走 non-kernel 分支不受影响）
       const aliases: Record<string, string> = { expression: 'expr', variable: 'var' }

@@ -10,6 +10,7 @@
 import ast
 import itertools
 import json
+import math
 import re
 import sys
 import traceback
@@ -119,8 +120,14 @@ CAPABILITIES = {
               "params": ["elements", "relations"],
               "desc": "偏序关系：自反/反对称/传递检查 + 求极小元与极大元"},
     "survival": {"domain": "survival_analysis", "engine": "numpy/scipy",
-                 "params": ["op", "times", "events?", "times2?", "events2?"],
-                 "desc": "op=km（Kaplan-Meier）/weibull（参数拟合）/logrank（两组比较）"},
+                 "params": ["op", "times", "events?", "times2?", "events2?", "family?", "shape?",
+                            "scale?", "causeCount?", "costFailure?", "costPreventive?", "mttr?",
+                            "timeAt?"],
+                 "desc": "op=km（Kaplan-Meier）/weibull（完整数据拟合）/logrank（两组比较）"
+                         "/param（删失数据极大似然，family=weibull|exponential|lognormal|loglogistic）"
+                         "/competing（Aalen-Johansen 竞争风险，events 的 0=删失、k=第 k 个原因）"
+                         "/replacement（年龄更换最优策略，costFailure/costPreventive）"
+                         "/mtbf（MTBF 与可用度，可给 mttr；给 timeAt 另求 R(t)）"},
     "geometry": {"domain": "computational_geometry", "engine": "scipy",
                 "params": ["op", "points?", "polygonA?", "polygonB?", "polygonSet?", "queryPoint?", "segmentA?", "segmentB?"],
                 "desc": "op=hull/delaunay/voronoi（points 点集）/intersect（polygonA 与 polygonB 的凸交集）/locate（queryPoint 在 polygonSet 哪块内）/segments（segmentA 与 segmentB 求交）"},
@@ -180,9 +187,12 @@ CAPABILITIES = {
             "desc": "1D 线性元；不带 op 为 −u''=f（Dirichlet，left/right 为边界值）；"
                     "op=mesh（网格生成，grading 为等比）/variational（装配 K/M/F）"
                     "/error（与 exact 比 L2/H1 并给收敛阶）/adaptive（按单元残差二分加密）"},
-    "actuarial": {"domain": "actuarial", "engine": "numpy",
-                  "params": ["op", "qx", "rate?", "age?"],
-                  "desc": "op=life_table/annuity/reserve"},
+    "actuarial": {"domain": "actuarial", "engine": "numpy/scipy",
+                  "params": ["op", "qx?", "rate?", "age?", "assets?", "liabilities?", "liabVol?",
+                             "confidence?", "stateNames?", "transRates?", "timeAt?"],
+                  "desc": "op=life_table/annuity/reserve（生命表与年金，需 qx）"
+                          "/solvency（正态近似 SCR，需 assets/liabilities/liabVol）"
+                          "/multistate（Markov 多状态 P(t)=exp(Q t)，transRates 为方阵）"},
     "crypto": {"domain": "cryptography", "engine": "python/sympy",
                "params": ["op", "p?", "q?", "m?", "e?", "n?", "a?", "b?", "point1?", "point2?"],
                "desc": "op=modpow/rsa/rsa_keygen/ecc_add；ecc_add 的两点用 point1/point2（k 被 combinatorics 占用）；教学级实现"},
@@ -2800,25 +2810,317 @@ def cap_order(args):
 
 # ── 扩展能力（M7，零新依赖：生存/克里金/卡尔曼/敏感度/DOE/MCMC） ──
 
+def _surv_times_events(args):
+    import numpy as np
+
+    raw_times = args.get("times")
+    times = np.array(need_number_list(raw_times, "times"), dtype=float) if raw_times is not None else np.array([], dtype=float)
+    if np.any(times < 0):
+        raise RpcError("DOMAIN_ERROR", "times 不能为负", "生存时间从 0 起算")
+    raw = args.get("events")
+    events = np.array(raw, dtype=int) if isinstance(raw, list) and raw else np.ones(times.size, dtype=int)
+    if events.size != times.size:
+        raise RpcError("ARITY_MISMATCH", "events 长度必须与 times 一致", "每个观测一个状态码；0 表示删失")
+    return times, events
+
+
+def _surv_logpdf_logsf(family, params, times):
+    """给定参数返回 (log f, log S)，均为与 times 等长的数组。"""
+    import numpy as np
+
+    t = np.asarray(times, dtype=float)
+    if family == "weibull":
+        k = float(params[0])
+        lam = float(params[1])
+        u = (t / lam) ** k
+        logf = np.log(k / lam) + (k - 1.0) * np.log(t / lam) - u
+        logS = -u
+    elif family == "exponential":
+        lam = float(params[0])
+        logf = np.log(lam) - lam * t
+        logS = -lam * t
+    elif family == "lognormal":
+        from scipy import stats as _st
+
+        mu = float(params[0])
+        sig = float(params[1])
+        z = (np.log(t) - mu) / sig
+        logf = -np.log(t * sig) - 0.5 * np.log(2.0 * np.pi) - 0.5 * z * z
+        logS = _st.norm.logsf(z)
+    elif family == "loglogistic":
+        a = float(params[0])
+        b = float(params[1])
+        logf = math.log(b / a) + (b - 1.0) * np.log(t / a) - 2.0 * np.log1p((t / a) ** b)
+        logS = -np.log1p((t / a) ** b)
+    else:
+        raise RpcError("NO_CAPABILITY", "未知生存分布：" + str(family),
+                       "可用：weibull/exponential/lognormal/loglogistic")
+    return logf, logS
+
+
+def _surv_family(args):
+    family = str(args.get("family") or args.get("dist") or "weibull").lower()
+    family = {"weib": "weibull", "exp": "exponential", "lnorm": "lognormal",
+              "log-logistic": "loglogistic", "fisk": "loglogistic"}.get(family, family)
+    if family not in ("weibull", "exponential", "lognormal", "loglogistic"):
+        raise RpcError("NO_CAPABILITY", "未知生存分布：" + family,
+                       "可用：weibull/exponential/lognormal/loglogistic")
+    return family
+
+
+def _surv_fit(family, times, events):
+    """删失数据的极大似然拟合，在对数参数空间搜索。返回参数列表。"""
+    import numpy as np
+    from scipy import optimize
+
+    pos = times[times > 0]
+    base = float(np.mean(pos)) if pos.size else 1.0
+    if family == "weibull":
+        start = np.array([math.log(1.5), math.log(base)])
+    elif family == "exponential":
+        start = np.array([math.log(1.0 / base)])
+    elif family == "lognormal":
+        logs = np.log(pos) if pos.size else np.array([0.0])
+        start = np.array([float(np.mean(logs)), math.log(float(np.std(logs)) + 0.5)])
+    else:
+        start = np.array([math.log(float(np.median(pos)) if pos.size else 1.0), math.log(1.5)])
+
+    def unpack(p):
+        if family == "lognormal":
+            return [float(p[0]), float(np.exp(p[1]))]
+        return [float(np.exp(v)) for v in p]
+
+    if np.any(times[events > 0] <= 0):
+        raise RpcError("DOMAIN_ERROR", "事件时刻必须为正", "对数似然在 t=0 处无定义")
+
+    def objective(p):
+        logf, logS = _surv_logpdf_logsf(family, unpack(p), times)
+        ll = float(np.sum(logf[events > 0]) + np.sum(logS[events == 0]))
+        return -ll if np.isfinite(ll) else 1e12
+
+    res = optimize.minimize(objective, start, method="Nelder-Mead",
+                            options={"maxiter": 6000, "xatol": 1e-9, "fatol": 1e-11})
+    if not np.isfinite(res.fun) or res.fun >= 1e11:
+        raise RpcError("NO_CONVERGENCE", "参数拟合未收敛", "检查数据是否全为删失或全为同一时刻")
+    return unpack(res.x), float(-res.fun)
+
+
+def _surv_params_from_args(args, times=None, events=None):
+    family = _surv_family(args)
+    shape = args.get("shape")
+    scale = args.get("scale")
+    if family == "exponential":
+        # 指数分布只有一个率参数 lambda；按 family 的约定用 shape 传
+        if shape is not None:
+            lam = float(shape)
+            if lam <= 0:
+                raise RpcError("DOMAIN_ERROR", "指数分布的率必须为正", "lambda = shape > 0")
+            if scale is not None:
+                raise RpcError("INVALID_ARGUMENT", "指数分布只需一个参数",
+                               "指数分布没有 scale；率由 shape 给（均值 = 1/shape）")
+            return family, [lam]
+        if scale is not None:
+            raise RpcError("INVALID_ARGUMENT", "指数分布只需一个参数",
+                           "指数分布没有 scale；率由 shape 给（均值 = 1/shape）")
+    elif shape is not None and scale is not None:
+        a = float(shape)
+        b = float(scale)
+        if a <= 0 or b <= 0:
+            raise RpcError("DOMAIN_ERROR", "shape 与 scale 必须为正", "Weibull 的 k 与 lambda")
+        return family, [a, b]
+    elif shape is not None or scale is not None:
+        raise RpcError("MISSING_PARAMS", "shape 与 scale 要成对给",
+                       "两参数分布需要 shape 与 scale 都给；只给一个时改传 times 做拟合")
+    if times is None:
+        raise RpcError("MISSING_PARAMS", "缺少参数",
+                       "给 shape 与 scale，或给 times（将先做拟合）")
+    import numpy as np
+
+    ev = events if events is not None else np.ones(times.size, dtype=int)
+    params, _ll = _surv_fit(family, times, ev)
+    return family, params
+
+
+def _surv_mean(family, params):
+    """分布均值；loglogistic 在 shape<=1 时均值为无穷，返回 None。
+
+    exponential 只有 1 个参数（lambda），其余三种是 (a, b) 两参数。
+    """
+    if family == "exponential":
+        lam = float(params[0])
+        return (1.0 / lam) if lam > 0 else None
+    a = float(params[0])
+    b = float(params[1])
+    if family == "weibull":
+        return b * math.gamma(1.0 + 1.0 / a)
+    if family == "lognormal":
+        return math.exp(a + b * b / 2.0)
+    if family == "loglogistic":
+        if b <= 1.0:
+            return None
+        return a * math.pi / b / math.sin(math.pi / b)
+    return None
+
+
+def _surv_sf(family, params, t):
+    import numpy as np
+
+    logf, logS = _surv_logpdf_logsf(family, params, np.atleast_1d(np.asarray(t, dtype=float)))
+    return np.exp(logS)
+
+
+def _surv_param_curve(family, params, t):
+    """生存函数在单点处的值（截断到 [0,1] 防浮点溢出）。"""
+    import numpy as np
+
+    return float(np.clip(_surv_sf(family, params, t)[0], 0.0, 1.0))
+
+
+def _surv_cif(args):
+    """Aalen-Johansen 累积发生率（竞争风险）。"""
+    import numpy as np
+
+    times, events = _surv_times_events(args)
+    cause_count = int(args.get("causeCount") or max(1, int(events.max()) if events.size else 1))
+    if cause_count < 1:
+        raise RpcError("DOMAIN_ERROR", "causeCount 至少为 1", "竞争风险的原因个数")
+    bad = events[(events < 0) | (events > cause_count)]
+    if bad.size:
+        raise RpcError("INVALID_ARGUMENT", "events 取值必须在 0..causeCount",
+                       "0 表示删失，1..causeCount 表示第几个原因")
+    survival = 1.0
+    cif = np.zeros(cause_count, dtype=float)
+    curves = [[] for _ in range(cause_count)]
+    uniq = np.unique(times[events > 0])
+    for t in uniq:
+        at_risk = float(np.sum(times >= t))
+        if at_risk <= 0:
+            continue
+        deaths = np.array([float(np.sum((times == t) & (events == c))) for c in range(1, cause_count + 1)])
+        total = float(deaths.sum())
+        if total <= 0:
+            continue
+        before = survival
+        survival *= 1.0 - total / at_risk
+        cif += before * deaths / at_risk
+        for c in range(cause_count):
+            curves[c].append([float(t), float(cif[c])])
+    sum_cif = float(cif.sum())
+    one_minus_s = 1.0 - float(survival)
+    return {"value": "竞争风险（Aalen-Johansen，{} 个原因，{} 个事件时刻）：末时点 ΣCIF={:.6g}，1-S={:.6g}，差 {:.3g}".format(
+                cause_count, len(uniq), sum_cif, one_minus_s, sum_cif - one_minus_s),
+            "numeric": sum_cif, "precision": "numeric", "engine": "numpy",
+            "causeCount": cause_count, "curves": curves, "cif": [float(v) for v in cif],
+            "sumCif": sum_cif, "survival": float(survival), "oneMinusSurvival": one_minus_s,
+            "identityGap": float(sum_cif - one_minus_s)}
+
+
+def _surv_replacement(args, times, events):
+    """年龄更换策略：单位时间期望成本最小化的更换年龄。"""
+    import numpy as np
+
+    family, params = _surv_params_from_args(args, times, events)
+    cf = float(args.get("costFailure") if args.get("costFailure") is not None else 100.0)
+    cp = float(args.get("costPreventive") if args.get("costPreventive") is not None else 10.0)
+    if cf <= 0 or cp <= 0:
+        raise RpcError("DOMAIN_ERROR", "costFailure 与 costPreventive 必须为正", "更换策略的成本参数")
+    mean = _surv_mean(family, params)
+    upper = float(np.max(times)) * 1.5 if times.size else 1.0
+    if mean is not None:
+        upper = max(upper, mean * 3.0)
+    upper = max(upper, 1e-6)
+    grid = np.linspace(upper / 4000.0, upper, 4000)
+    sf = _surv_sf(family, params, grid)
+    cum = np.concatenate([[0.0], np.cumsum((sf[1:] + sf[:-1]) * 0.5 * np.diff(grid))])
+    cost = (cf * (1.0 - sf) + cp * sf) / np.maximum(cum, 1e-15)
+    idx = int(np.argmin(cost))
+    age = float(grid[idx])
+    best = float(cost[idx])
+    # 局部细化：在相邻两点之间再扫一遍
+    lo = float(grid[max(0, idx - 1)])
+    hi = float(grid[min(grid.size - 1, idx + 1)])
+    if hi > lo:
+        fine = np.linspace(lo, hi, 400)
+        sff = _surv_sf(family, params, fine)
+        cumf = np.concatenate([[0.0], np.cumsum((sff[1:] + sff[:-1]) * 0.5 * np.diff(fine))])
+        costf = (cf * (1.0 - sff) + cp * sff) / np.maximum(cumf, 1e-15)
+        j = int(np.argmin(costf))
+        if float(costf[j]) <= best:
+            age = float(fine[j])
+            best = float(costf[j])
+    keep = np.linspace(0, grid.size - 1, min(40, grid.size)).astype(int)
+    return {"value": "年龄更换（{}，cf={:.4g}，cp={:.4g}）：最优更换年龄 t*={:.6g}，单位时间成本 {:.6g}；无预防性更换时成本 {:.6g}".format(
+                family, cf, cp, age, best, cf / mean if mean else float("nan")),
+            "numeric": age, "precision": "numeric", "engine": "numpy",
+            "family": family, "params": [float(v) for v in params],
+            "optimalAge": age, "unitCost": best,
+            "costIfRunToFailure": (cf / mean) if mean else None,
+            "curve": [[float(grid[i]), float(cost[i])] for i in keep]}
+
+
+def _surv_mtbf(args, times, events):
+    family, params = _surv_params_from_args(args, times, events)
+    mean = _surv_mean(family, params)
+    mttr = float(args.get("mttr") if args.get("mttr") is not None else 0.0)
+    if mttr < 0:
+        raise RpcError("DOMAIN_ERROR", "mttr 不能为负", "平均修复时间")
+    parts = ["可靠性（{}，参数 {}）".format(family, ", ".join("{:.6g}".format(float(v)) for v in params))]
+    if mean is None:
+        parts.append("MTBF 无穷（{} 的 shape<=1，均值不存在）".format(family))
+    else:
+        parts.append("MTBF={:.6g}".format(mean))
+    availability = None
+    if mean is not None and mttr > 0:
+        availability = mean / (mean + mttr)
+        parts.append("可用度 A=MTBF/(MTBF+MTTR)={:.6g}（MTTR={:.4g}）".format(availability, mttr))
+    elif mean is not None:
+        availability = 1.0
+        parts.append("未给 MTTR，视作瞬时修复，可用度 A=1")
+    reliability_at = None
+    at = args.get("timeAt")
+    if at is not None:
+        t = float(at)
+        if t < 0:
+            raise RpcError("DOMAIN_ERROR", "timeAt 不能为负", "求可靠度的时刻")
+        reliability_at = _surv_param_curve(family, params, t)
+        parts.append("R({:.4g})={:.6g}".format(t, reliability_at))
+    numeric = mean if mean is not None else reliability_at
+    return {"value": "；".join(parts), "numeric": float(numeric) if numeric is not None else None,
+            "precision": "numeric", "engine": "numpy",
+            "family": family, "params": [float(v) for v in params],
+            "mtbf": mean, "mttr": mttr, "availability": availability,
+            "reliabilityAt": reliability_at}
+
+
 def cap_survival(args):
     import numpy as np
     from scipy import stats as st
 
     op = (args.get("op") or "km").lower()
-    times = np.array(need_number_list(need(args, "times"), "times"), dtype=float)
-    events = args.get("events")
-    censor = np.array(events, dtype=int) if isinstance(events, list) and events else np.ones(times.size, dtype=int)
-    if censor.size != times.size:
-        raise RpcError("ARITY_MISMATCH", "events 长度必须与 times 一致", "")
+    # op 先校验：未知 op 必须在参数校验之前报错，否则会以「times 不能为空」之类的
+    # 误导性错误落到默认分支，看起来像数据问题而不是拼错 op
+    _surv_ops = ("km", "weibull", "logrank", "param", "parametric", "fit",
+                 "competing", "cif", "competing_risks",
+                 "replacement", "age_replacement", "mtbf", "reliability", "availability")
+    if op not in _surv_ops:
+        raise RpcError("NO_CAPABILITY", "未知 survival op：" + op,
+                       "可用：km/weibull/logrank/param/competing/replacement/mtbf（参数现查 capabilities）")
+    times, events = _surv_times_events(args)
+    _has_params = args.get("shape") is not None or args.get("scale") is not None
+    _times_optional = ("replacement", "age_replacement", "mtbf", "reliability", "availability")
+    _param_direct = _has_params and op in ("param", "parametric", "fit")
+    if times.size == 0 and op not in _times_optional and not _param_direct:
+        raise RpcError("INVALID_ARGUMENT", "times 不能为空",
+                       "km/weibull/logrank/competing 需要观测时间；param 也可改给 shape/scale")
     if op == "km":
         order = np.argsort(times, kind="stable")
         times = times[order]
-        censor = censor[order]
+        events = events[order]
         survival = 1.0
         curve = []
         for t in np.unique(times):
             at_risk = int(np.sum(times >= t))
-            deaths = int(np.sum((times == t) & (censor == 1)))
+            deaths = int(np.sum((times == t) & (events == 1)))
             if at_risk > 0:
                 survival *= 1.0 - deaths / at_risk
             curve.append((float(t), float(survival)))
@@ -2828,10 +3130,11 @@ def cap_survival(args):
                 "curve": [[t, s] for t, s in curve]}
     if op == "weibull":
         shape, _loc, scale = st.weibull_min.fit(times, floc=0)
-        mean = float(scale * np.math.gamma(1.0 + 1.0 / shape)) if hasattr(np, "math") else float(scale)
-        return {"value": "Weibull 拟合：形状 k={:.4g}，尺度 λ={:.4g}".format(float(shape), float(scale)),
+        mean = float(scale * math.gamma(1.0 + 1.0 / shape))
+        return {"value": "Weibull 拟合（完整数据 MLE）：形状 k={:.4g}，尺度 lambda={:.4g}，均值 {:.4g}".format(
+                    float(shape), float(scale), mean),
                 "numeric": float(shape), "precision": "numeric", "engine": "scipy",
-                "shape": float(shape), "scale": float(scale)}
+                "shape": float(shape), "scale": float(scale), "mean": mean}
     if op == "logrank":
         times2 = np.array(need_number_list(need(args, "times2"), "times2"), dtype=float)
         events2_raw = args.get("events2")
@@ -2841,7 +3144,7 @@ def cap_survival(args):
             n1 = float(np.sum(times >= t))
             n2 = float(np.sum(times2 >= t))
             total = n1 + n2
-            d1 = float(np.sum((times == t) & (censor == 1)))
+            d1 = float(np.sum((times == t) & (events == 1)))
             d2 = float(np.sum((times2 == t) & (censor2 == 1)))
             deaths = d1 + d2
             if total > 1 and deaths > 0:
@@ -2852,10 +3155,67 @@ def cap_survival(args):
             raise RpcError("DOMAIN_ERROR", "两组无差异可检验（方差为 0）", "检查事件数与随访时间")
         chi2 = (observed - expected) ** 2 / variance
         p = float(1.0 - st.chi2.cdf(chi2, 1))
-        return {"value": "log-rank χ²={:.4g}，p={:.4g}（观测 {:.4g} / 期望 {:.4g}）".format(chi2, p, observed, expected),
+        return {"value": "log-rank 卡方={:.4g}，p={:.4g}（观测 {:.4g} / 期望 {:.4g}）".format(chi2, p, observed, expected),
                 "numeric": p, "precision": "numeric", "engine": "scipy",
                 "chi2": float(chi2), "p": p}
-    raise RpcError("NO_CAPABILITY", "未知 survival op：" + op, "可用：km/weibull/logrank")
+    if op in ("param", "parametric", "fit"):
+        family = _surv_family(args)
+        given = args.get("shape") is not None or args.get("scale") is not None
+        n = int(times.size)
+        if given:
+            family, params = _surv_params_from_args(args, times, events)
+            if n:
+                _logf, _logS = _surv_logpdf_logsf(family, params, times)
+                ll = float(np.sum(_logf[events > 0]) + np.sum(_logS[events == 0]))
+            else:
+                ll = None
+        else:
+            if n == 0:
+                raise RpcError("MISSING_PARAMS", "缺少参数",
+                               "param 需要 times（做拟合）或 shape/scale（直接用给定参数）")
+            params, ll = _surv_fit(family, times, events)
+        p_count = len(params)
+        aic = (2.0 * p_count - 2.0 * ll) if ll is not None else None
+        bic = (p_count * math.log(n) - 2.0 * ll) if (ll is not None and n > 0) else None
+        mean = _surv_mean(family, params)
+        median = None
+        if family == "weibull":
+            median = params[1] * math.log(2.0) ** (1.0 / params[0])
+        elif family == "exponential":
+            median = math.log(2.0) / params[0]
+        elif family == "lognormal":
+            median = math.exp(params[0])
+        elif family == "loglogistic":
+            median = params[0]
+        events_n = int(np.sum(events > 0))
+
+        def _fmt(v):
+            return "{:.6g}".format(v) if v is not None else "-"
+
+        return {"value": "{} 参数生存模型（{}，n={}，事件 {} / 删失 {}）：参数 {}，logLik={}，AIC={}，BIC={}，中位生存 {}，均值 {}".format(
+                    family,
+                    "参数由 shape/scale 给定（未拟合）" if given else "MLE",
+                    n, events_n, n - events_n,
+                    ", ".join("{:.6g}".format(float(v)) for v in params),
+                    _fmt(ll), _fmt(aic), _fmt(bic),
+                    "{:.6g}".format(median) if median is not None else "无解析式",
+                    "{:.6g}".format(mean) if mean is not None else "无穷"),
+                "numeric": float(params[0]), "precision": "numeric", "engine": "scipy",
+                "family": family, "params": [float(v) for v in params],
+                "logLik": ll, "aic": aic, "bic": bic,
+                "median": median, "mean": mean,
+                "events": events_n, "censored": n - events_n,
+                "note": ("参数由 shape/scale 给定（未拟合），logLik 按给定参数重算，AIC/BIC 仅供参考"
+                         if given else
+                         "参数为删失数据下的极大似然点估计；未给标准误与置信区间")}
+    if op in ("competing", "cif", "competing_risks"):
+        return _surv_cif(args)
+    if op in ("replacement", "age_replacement"):
+        return _surv_replacement(args, times, events)
+    if op in ("mtbf", "reliability", "availability"):
+        return _surv_mtbf(args, times, events)
+    raise RpcError("NO_CAPABILITY", "未知 survival op：" + op,
+                   "可用：km/weibull/logrank/param/competing/replacement/mtbf（参数现查 capabilities）")
 
 
 def _point_set(raw, label, dim=2):
@@ -5125,10 +5485,98 @@ def cap_fem(args):
             "nodes": [float(v) for v in nodes]}
 
 
+def _act_solvency(args):
+    """偿付能力：正态近似下的 99.5% VaR 资本要求（SCR）。"""
+    import numpy as np
+    from scipy import stats as st
+
+    assets = float(need(args, "assets"))
+    liabilities = float(need(args, "liabilities"))
+    vol = float(args.get("liabVol") if args.get("liabVol") is not None else 0.0)
+    conf = float(args.get("confidence") if args.get("confidence") is not None else 0.995)
+    if not (0.5 <= conf < 1.0):
+        raise RpcError("DOMAIN_ERROR", "confidence 必须在 [0.5,1)", "偿付能力常用 0.995")
+    if vol < 0:
+        raise RpcError("DOMAIN_ERROR", "liabVol 不能为负", "负债在一年内的波动标准差")
+    if liabilities < 0:
+        raise RpcError("DOMAIN_ERROR", "liabilities 不能为负", "负债现值")
+    z = float(st.norm.ppf(conf))
+    scr = z * vol
+    own = assets - liabilities
+    ratio = (own / scr) if scr > 0 else None
+    parts = ["偿付能力（正态近似，置信 {:.3g}%）：z={:.6g}，SCR={:.6g}，自有资本 A-L={:.6g}".format(
+        conf * 100.0, z, scr, own)]
+    if ratio is None:
+        parts.append("负债无波动（liabVol=0），SCR=0，覆盖率不适用")
+    else:
+        parts.append("覆盖率={:.6g}{}".format(ratio, "（不足 1，需要补充资本）" if ratio < 1.0 else "（达标）"))
+        if own < 0:
+            parts.append("资产已低于负债")
+    return {"value": "；".join(parts), "numeric": scr, "precision": "numeric", "engine": "scipy",
+            "zScore": z, "confidence": conf, "scr": scr, "ownFunds": own,
+            "solvencyRatio": ratio, "shortfall": max(0.0, scr - own),
+            "assets": assets, "liabilities": liabilities, "liabVol": vol,
+            "note": "正态近似与单一风险模块（未做模块相关系数聚合）；比例尺为示意，不是监管口径"}
+
+
+def _act_multistate(args):
+    """多状态 Markov 模型：P(t)=exp(Q t)，Q 由转移强度矩阵给出。"""
+    import numpy as np
+    from scipy.linalg import expm
+
+    raw = need(args, "transRates")
+    if not isinstance(raw, list) or not raw or not all(isinstance(r, list) for r in raw):
+        raise RpcError("INVALID_ARGUMENT", "transRates 必须是二维数组", "第 i 行第 j 列是从 i 到 j 的转移强度")
+    Q = np.array([[float(v) for v in row] for row in raw], dtype=float)
+    if Q.ndim != 2 or Q.shape[0] != Q.shape[1]:
+        raise RpcError("ARITY_MISMATCH", "transRates 必须是方阵", "状态数 n x n")
+    diag = np.diag(Q).copy()
+    off = Q - np.diag(diag)
+    if np.any(off < 0):
+        raise RpcError("DOMAIN_ERROR", "非对角转移强度不能为负",
+                       "第 i 行第 j 列（i 不等于 j）是从状态 i 到 j 的瞬时强度")
+    if np.any(diag > 0):
+        raise RpcError("DOMAIN_ERROR", "对角线元素必须非正", "Q 的对角线是离开强度之和的相反数")
+    if np.allclose(diag, 0.0):
+        Q = Q - np.diag(off.sum(axis=1))
+    elif not np.allclose(diag + off.sum(axis=1), 0.0, atol=1e-9):
+        raise RpcError("DOMAIN_ERROR", "生成元行和必须为 0",
+                       "对角线若显式给出，须等于该行非对角元素之和的相反数")
+    n = Q.shape[0]
+    names = args.get("stateNames")
+    if isinstance(names, list) and len(names) == n:
+        labels = [str(x) for x in names]
+    else:
+        labels = ["S{}".format(i) for i in range(n)]
+    t = float(args.get("timeAt") if args.get("timeAt") is not None else 1.0)
+    if t < 0:
+        raise RpcError("DOMAIN_ERROR", "timeAt 不能为负", "求转移概率的时刻")
+    P = expm(Q * t)
+    P = np.clip(P, 0.0, 1.0)
+    row_sums = P.sum(axis=1)
+    occ = P[0]
+    text = "，".join("P({}->{})={:.6g}".format(labels[0], labels[j], float(occ[j])) for j in range(n))
+    return {"value": "多状态模型（{} 个状态，t={:.4g}）：从 {} 出发 {}".format(n, t, labels[0], text),
+            "numeric": float(occ[-1]), "precision": "numeric", "engine": "scipy",
+            "states": labels, "matrix": [[float(v) for v in row] for row in P],
+            "occupancy": [float(v) for v in occ], "timeAt": t,
+            "rowSumMaxDeviation": float(np.max(np.abs(row_sums - 1.0))),
+            "generator": [[float(v) for v in row] for row in Q]}
+
+
 def cap_actuarial(args):
     import numpy as np
 
     op = (args.get("op") or "life_table").lower()
+    _act_ops = ("life_table", "table", "annuity", "reserve", "solvency", "scr",
+                "multistate", "multi_state", "markov")
+    if op not in _act_ops:
+        raise RpcError("NO_CAPABILITY", "未知 actuarial op：" + op,
+                       "可用：life_table/annuity/reserve/solvency/multistate（参数现查 capabilities）")
+    if op in ("solvency", "scr"):
+        return _act_solvency(args)
+    if op in ("multistate", "multi_state", "markov"):
+        return _act_multistate(args)
     qx = np.array(need_number_list(need(args, "qx"), "qx"), dtype=float)
     if np.any(qx < 0) or np.any(qx > 1):
         raise RpcError("DOMAIN_ERROR", "qx 必须在 [0,1]", "这是单年死亡概率")
@@ -5167,11 +5615,9 @@ def cap_actuarial(args):
                     total, reserve[1] if len(reserve) > 1 else 0.0),
                 "numeric": float(total), "precision": "numeric", "engine": "numpy",
                 "reserves": [float(v) for v in reserve]}
-    raise RpcError("NO_CAPABILITY", "未知 actuarial op：" + op, "可用：life_table/annuity/reserve")
+    raise RpcError("NO_CAPABILITY", "未知 actuarial op：" + op,
+                   "可用：life_table/annuity/reserve/solvency/multistate")
 
-
-
-# ── 扩展能力（M9：密码学/金融/博弈/动力系统/信息论/信号） ──
 
 def cap_crypto(args):
     op = (args.get("op") or "").lower()
