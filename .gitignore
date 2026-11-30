@@ -41,3 +41,7 @@ dsh-math-calculator-legacy-backup-*/
 
 # ── 外部实践资料（不属于插件）──
 实践文档/
+
+# ── DSH 会话产物（2026-12-01 整理）──
+# Deep PTC 项目卡由会话工具维护，随开发频繁变化，不进版本库
+PROJECT-CARDS.md

@@ -62,6 +62,7 @@
 | 文档 | 状态 |
 |---|---|
 | [world-simulator-design.md](world-simulator-design.md) | 早期方案原文 |
+| [参考/](参考/) | 用户提供的方案原文归档（多工作区与多数据表强绑定方案） |
 | [ui-design-v2.md](ui-design-v2.md) | UI 已移除；数据模型仍有效 |
 | [visualization.md](visualization.md) | 界面已删；布局算法与分级结论仍有效 |
 | [implementation-status.md](implementation-status.md) | 逐项对照，「待在 UI 层做」的项已作废 |
