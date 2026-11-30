@@ -4,6 +4,41 @@
 
 ## [未发布]
 
+### 修：units 的四类缺口（采集报告 84 条失败里的真问题）
+
+**来源**：`D:/0cengxu/5-数学工具测试/使用频率采集结果/04_报告/终极反馈报告.md`
+（17 会话、495 次调用、失败 84 条）。报告把 units 的失败归为「批量序列化」，
+但逐条捞回参数后是四类不同问题；批量那条另有真因。
+
+**① 无量纲比率换不了**：`1200 ppm to percent` 报
+`Unexpected type of argument in function to` —— mathjs 的 `to` 只认带基准单位的 Unit，
+而 ppm / percent 都是「1 个整体」的分数，没有基准单位。改 `src/features/numeric/units.ts`：
+新增比率表（percent / % / 百分比 0.01、‰ 1e-3、ppm 1e-6、ppb 1e-9、ppt 1e-12）与 `ratioScale()`，
+这类换算自己按比率乘除；一边是比率另一边不是时报 `unit_mismatch` 并说明「它没有长度、质量这类量纲」。
+同时 `src/core/cjk-units.ts` 注册 ppm / ppb / percent，让 `evaluate` 里也能乘（`1200 ppm * 5` = 0.006）。
+
+**② unitValue 只认 number**：调用方把 πr³/3 的算式填进 `unitValue`，旧实现静默退回默认值 1 ——
+差三个数量级还不报错。改 `src/dispatch.ts`：字符串按引擎求值，求不出数报 `invalid_argument` 并点名；
+`src/tool.ts` 的参数 schema 从 number 改 json。
+
+**③ 缺别名**：`日`、`yr`、`㎡`、`㎢`。`src/data/units.json` 与 `src/units-data.ts` 同步补 day / year / m² 的别名；
+`src/core/engine.ts` 手写别名表补 U+33xx 兼容符号（`autoCjkAliases` 只认汉字区，符号会被漏掉）
+与两字母 `yr`（低于自动收入的 5 字符门槛）。
+
+**④ 中文量级前缀**：`1 亿吨`、`247.5 亿平方公里`。引擎的量级展开故意要求「量级词后面不是汉字」
+（防「亿万富翁」被误拆），所以 units 侧单独拆：`splitMagnitudePrefix()` 拆出
+万亿 / 千亿 / 百亿 / 十亿 / 亿 / 千万 / 百万 / 十万 / 万，数值乘进去并给 notice；
+目标单位带前缀时明确报错（不猜）。
+
+**⑤ 批量真因（报告①的实质）**：条目写 `op` 而不是 `operation` 时，旧逻辑静默把它当 auto 执行，
+报「auto 需要 expression / matrix」—— 与真实原因无关。改 `src/tool.ts` 的 `runBatchCalls`：
+`operation` 缺失直接计失败并点名第几条。
+
+**锚点**：1200 ppm = 0.12 percent；0.5% = 5000 ppm；1 亿吨 = 100000000 吨；3 万平方公里 = 30000 km²；
+πr³/3（r = 1000 m）= 1.04719755 km³；30 yr = 30 年；1 日 = 24 h；5 ㎡ = 5 m²。
+
+**守护**：新增 `test-v3/r157-units-gaps.mjs`（26 项，含「该拒的拒 / 该放的放」成对断言）。
+
 ### 修：批量求值的条目键，balance 的三张事实源（同一类病：文档与实现对不上）
 
 **来源**：压力测试第六批（7 组真实提问、22 次调用）。
@@ -20,7 +55,7 @@ TypeError 被 catch 成「失败[error]：Cannot read properties of undefined」
 后果有两层：按 help 写 `military` 时单位被按货币校验（填「人」直接报族错）；
 即使单位填对，`checkBalance` 也只认 `BALANCE_ITEMS` 的键，未知键被**静默跳过** ——
 结论少了一项却看着正常，比报错更危险。改 `src/features/graph/balance-op.ts`：
-族表键名改 `army`；未知键直接报 `invalid_argument` 并列出七项真键与单位族；
+族表键名改 `army`；旧键名映射成真键并给提示（`military`→`army`、`finance`→`fiscal`），其余自由命名仍可盘点（`checkBalance` 本就支持扩展项）—— 硬拒会打断这条扩展性；
 help 改成真键名，并写明 `army` 是军费（货币）不是兵员人数 —— 人数的粮耗算进 `grain`。
 
 **锚点**：`[4,4,4,3]` 编制展开 277 节点 / 276 边 / 5 代（末级班 192）；

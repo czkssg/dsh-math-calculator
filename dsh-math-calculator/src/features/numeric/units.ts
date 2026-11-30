@@ -101,6 +101,74 @@ export function parseConversionPhrase(source: string): { value: number; from: st
 }
 
 /**
+ * 无量纲比率单位（percent / ppm 这类）。
+ *
+ * factor 是「1 个该单位 = 多少个整体」：percent = 0.01 就是 1% = 0.01。
+ *
+ * 为什么要单列一张表：mathjs 的 to 只认带基准单位的 Unit。
+ * createUnit("ppm", "1e-6") 之后 1 ppm 能算成 1e-6，但
+ * 1 ppm to percent 会报「Unexpected type of argument in function to」。
+ * 这类换算本来也没有量纲可言，自己按比率乘除更准。
+ */
+const RATIO_UNITS: ReadonlyArray<{ names: readonly string[]; factor: number }> = [
+  { names: ['percent', '%', '百分比', '百分数'], factor: 0.01 },
+  { names: ['permille', '‰', '千分比', '千分数'], factor: 1e-3 },
+  { names: ['ppm', '百万分之'], factor: 1e-6 },
+  { names: ['ppb', '十亿分之'], factor: 1e-9 },
+  { names: ['ppt', '万亿分之'], factor: 1e-12 },
+]
+
+/**
+ * 中文量级前缀（`亿吨`、`万平方公里`）。
+ *
+ * 引擎层的量级展开故意要求「量级词后面不是汉字」——
+ * 否则「亿万富翁」这类词会被误拆，所以 `1 亿吨` 走不到那条规则。
+ * 但 units 的 from 明确是单位，语义无歧义，这里单独拆。
+ */
+const MAGNITUDE_PREFIXES: ReadonlyArray<{ prefix: string; scale: number }> = [
+  { prefix: '万亿', scale: 1e12 },
+  { prefix: '千亿', scale: 1e11 },
+  { prefix: '百亿', scale: 1e10 },
+  { prefix: '十亿', scale: 1e9 },
+  { prefix: '亿', scale: 1e8 },
+  { prefix: '千万', scale: 1e7 },
+  { prefix: '百万', scale: 1e6 },
+  { prefix: '十万', scale: 1e5 },
+  { prefix: '万', scale: 1e4 },
+]
+
+/**
+ * 拆出单位名前面的中文量级前缀。
+ *
+ * @param unit - 单位写法（`亿吨`、`亿平方公里`）
+ * @returns 去掉前缀的单位与倍数；没有量级前缀时返回 null
+ */
+export function splitMagnitudePrefix(unit: string): { unit: string; scale: number; prefix: string } | null {
+  const trimmed = unit.trim()
+  for (const item of MAGNITUDE_PREFIXES) {
+    if (trimmed.length > item.prefix.length && trimmed.startsWith(item.prefix)) {
+      return { unit: trimmed.slice(item.prefix.length).trim(), scale: item.scale, prefix: item.prefix }
+    }
+  }
+  return null
+}
+
+/**
+ * 把一个单位名解析成无量纲比率。
+ *
+ * @param unit - 单位名，如 ppm、%、百分比
+ * @returns 比率定义；不是比率单位时返回 null
+ */
+export function ratioScale(unit: string): { names: readonly string[]; factor: number } | null {
+  const key = unit.trim().toLowerCase()
+  if (key === '') return null
+  for (const item of RATIO_UNITS) {
+    if (item.names.some((name) => name.toLowerCase() === key)) return item
+  }
+  return null
+}
+
+/**
  * 单位换算。
  *
  * @param engine - 引擎
@@ -129,6 +197,77 @@ export function convertUnits(
   if (!Number.isFinite(value)) {
     throw new CalcError('invalid_argument', 'unitValue 必须是有限数（收到 ' + String(value) + '）', '')
   }
+  /**
+   * ## 目标单位不要带量级前缀
+   *
+   * `to:"亿吨"` 想要的是「以亿吨为单位报数」，但把量级塞进结果单位，
+   * 每一步（温度下限检查、代入过程）都要跟着折算，容易只改一半。直接说清楚。
+   */
+  const toMagnitude = splitMagnitudePrefix(to)
+  if (toMagnitude !== null) {
+    throw new CalcError(
+      'invalid_argument',
+      '目标单位不要带量级前缀（「' + to + '」）：换成「' + toMagnitude.unit + '」再按 1e' + String(Math.round(Math.log10(toMagnitude.scale))) + ' 折算',
+      '例如把 `1 亿吨` 换成 `吨`：unitFrom:"亿吨"、unitTo:"吨"。',
+    )
+  }
+  /**
+   * ## 源单位带量级前缀（`亿吨`、`万平方公里`）
+   *
+   * 拆成「数值 × 倍数 + 干净单位」再走正常换算。递归只下探一层 ——
+   * 拆完的 unit 已不含前缀（最长的 `万亿` 也只剩单位名）。
+   */
+  const fromMagnitude = splitMagnitudePrefix(from)
+  if (fromMagnitude !== null) {
+    const amount = value * fromMagnitude.scale
+    const inner = convertUnits(engine, amount, fromMagnitude.unit, to, terse, displayPrecision)
+    const original = value + ' ' + from
+    const expanded = amount + ' ' + fromMagnitude.unit
+    return {
+      ...inner,
+      result: inner.result.split(expanded).join(original),
+      notice: [inner.notice, '「' + fromMagnitude.prefix + '」按 1e' + String(Math.round(Math.log10(fromMagnitude.scale))) + ' 展开成 ' + amount + ' ' + fromMagnitude.unit]
+        .filter((item) => item !== undefined && item !== '')
+        .join('；'),
+    }
+  }
+
+  /**
+   * ## 无量纲比率换算自己算（mathjs 的 to 不肯接）
+   *
+   * 2026-12-01 采集报告实测：调用方要 1200 ppm 换成 percent。
+   * 注册 ppm 之后 1 ppm 能算，但 to 拒绝无量纲 Unit。
+   */
+  const fromRatio = ratioScale(from)
+  const toRatio = ratioScale(to)
+  if (fromRatio !== null || toRatio !== null) {
+    if (fromRatio === null || toRatio === null) {
+      const ratioSide = fromRatio === null ? from : to
+      const otherSide = fromRatio === null ? to : from
+      throw new CalcError(
+        'unit_mismatch',
+        '「' + ratioSide + '」是无量纲比率，不能和「' + otherSide + '」互转 —— 它没有长度、质量这类量纲',
+        '比率类单位：' + RATIO_UNITS.map((item) => item.names[0]).join(' / ') + '。它们之间才能互转（1 percent = 10000 ppm）。',
+      )
+    }
+    const raw = (value * fromRatio.factor) / toRatio.factor
+    const shown = trimDecimal(raw, displayPrecision)
+    const numeric = Number(shown)
+    return {
+      result: terse
+        ? shown
+        : trimDecimal(value, displayPrecision) + ' ' + fromRatio.names[0] + ' = ' + shown + ' ' + toRatio.names[0],
+      value: {
+        numeric,
+        from: fromRatio.names[0],
+        to: toRatio.names[0],
+        dimension: 'ratio',
+        factor: fromRatio.factor / toRatio.factor,
+        note: '无量纲比率：结果 = 数值 × 源比率 ÷ 目标比率',
+      },
+    }
+  }
+
 
   /**
    * 走引擎求值，而不是自己乘除 ——

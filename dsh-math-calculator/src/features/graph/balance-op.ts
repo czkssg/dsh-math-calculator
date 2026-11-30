@@ -32,6 +32,17 @@ const ITEM_FAMILY: Record<string, 'mass' | 'volume' | 'energy' | 'area' | 'power
   grain: 'mass', water: 'volume', energy: 'energy', land: 'area', fiscal: 'currency', army: 'currency', info: 'info',
 }
 
+/**
+ * 旧键名 / 别名 → 内置键。
+ *
+ * 早先 help 把军费写成 `military`，按旧名写的人不该被拒（更不该被静默跳过），
+ * 所以这里换成真键 `army` 并给一句提示，让用户知道该改哪个词。
+ */
+const KEY_ALIASES: Record<string, string> = {
+  military: 'army',
+  finance: 'fiscal',
+}
+
 /** 单位 → 族。 */
 function familyOf(unit: string): string | null {
   /**
@@ -79,19 +90,19 @@ export function runBalance(raw: unknown): BalanceOutcome {
   }
   const inputs: Record<string, { demand: number; supply: number; unit?: string }> = {}
   /**
-   * 键必须是 BALANCE_ITEMS 里的项。
+   * 键名归一 + 自由命名放行。
    *
-   * 原先未知键被静默跳过：写 `military`（help 当年写的就是这个词）不会报错，
-   * 只是那一项**不参与盘点**，结论看起来正常却少了一项 —— 比报错更危险。
+   * 两种历史问题各走各的路：
+   * 1. 旧名（`military`）映射成真键 `army` 并附提示 —— 既算得出，又让人知道该改词；
+   * 2. 内置清单之外的任意键（`fodder`、`a`、`b`）是 `checkBalance` 支持的扩展项，
+   *    按各自单位自动分族，不能一拒了之（早先版本就是硬拒，把合法扩展项也挡了）。
    */
-  const knownKeys = new Set(BALANCE_ITEMS.map((spec) => spec.key))
-  for (const [key, item] of Object.entries(raw as Record<string, unknown>)) {
-    if (!knownKeys.has(key)) {
-      throw new CalcError(
-        'invalid_argument',
-        '收支项「' + key + '」不是可盘的项',
-        '可用：grain（粮）· water（水）· energy（能）· land（耕地）· fiscal（财政）· army（军费，货币）· info（信息）。兵员人数不是收支项，把他们的粮耗算进 grain。',
-      )
+  const notes: string[] = []
+  for (const [rawKey, item] of Object.entries(raw as Record<string, unknown>)) {
+    const aliased = KEY_ALIASES[rawKey]
+    const key = aliased === undefined ? rawKey : aliased
+    if (aliased !== undefined) {
+      notes.push('「' + rawKey + '」是旧键名，已按 ' + aliased + '（' + (ITEM_FAMILY[aliased] === 'currency' ? '货币' : ITEM_FAMILY[aliased] === 'mass' ? '质量' : ITEM_FAMILY[aliased] === 'volume' ? '体积' : ITEM_FAMILY[aliased] === 'energy' ? '能量' : ITEM_FAMILY[aliased] === 'area' ? '面积' : ITEM_FAMILY[aliased] === 'info' ? '信息' : '自由分族') + '）盘点')
     }
     if (!item || typeof item !== 'object' || Array.isArray(item)) {
       throw new CalcError('invalid_argument', '收支项「' + key + '」必须是 { demand, supply } 对象', '例如 grain:{demand:2.7e6,supply:3.1e6}。')
@@ -148,7 +159,11 @@ export function runBalance(raw: unknown): BalanceOutcome {
   const lines: string[] = ['══════ 收支盘点 ══════', '']
   if (report.checks.length === 0) {
     lines.push('  没有可检查的项。')
-    return { result: lines.join('\n'), value: { checks: [], verdict: report.verdict } }
+    return {
+      result: lines.join('\n'),
+      value: { checks: [], verdict: report.verdict },
+      ...(notes.length > 0 ? { notice: notes.join('；') } : {}),
+    }
   }
 
   lines.push('  项目              需求              供给            覆盖    状态')
@@ -179,6 +194,7 @@ export function runBalance(raw: unknown): BalanceOutcome {
 
   return {
     result: lines.join('\n'),
+    ...(notes.length > 0 ? { notice: notes.join('；') } : {}),
     value: {
       checks: report.checks.map((check) => ({ key: check.key, label: check.label, demand: check.demand, supply: check.supply, coverage: check.coverage, status: check.status, gap: check.gap, unit: check.unit })),
       bottleneck: report.bottleneck ? { key: report.bottleneck.key, label: report.bottleneck.label, coverage: report.bottleneck.coverage, gap: report.bottleneck.gap, unit: report.bottleneck.unit } : null,

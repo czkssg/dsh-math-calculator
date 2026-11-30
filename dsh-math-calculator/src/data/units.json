@@ -994,7 +994,8 @@
     "天",
     "昼夜",
     "d",
-    "da"
+    "da",
+    "日"
    ],
    "dimension": "time",
    "factor": 86400
@@ -1110,7 +1111,8 @@
     "m2",
     "m^2",
     "sqm",
-    "sq m"
+    "sq m",
+    "㎡"
    ],
    "dimension": "area",
    "factor": 1,

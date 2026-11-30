@@ -161,6 +161,28 @@ export function registerCjkUnits(math: MathJsInstance): void {
    * 只注册**含中文的别名**（纯 ASCII 别名 mathjs 已认识或另有机制），
    * 定义串直接用基准单位名 + 因子，与 CJK_UNITS 同一机制。
    */
+  /**
+   * ## 无量纲比率单位（ppm / ppb / percent）
+   *
+   * mathjs 内置没有 ppm，percent 也不是单位（% 是运算符）。
+   * 采集报告里调用方两次撞上「Undefined symbol ppm」。
+   * 定义成纯数即可参与乘法：1200 ppm * 5 = 0.006。
+   *
+   * 注意：同量纲互转（1 ppm to percent）走不通 —— mathjs 的 to
+   * 只认带基准单位的 Unit。比率互转由 convertUnits 自己算。
+   */
+  for (const [unit, definition] of [
+    ['ppm', '1e-6'],
+    ['ppb', '1e-9'],
+    ['percent', '0.01'],
+  ] as const) {
+    try {
+      math.createUnit(unit, definition)
+    } catch {
+      // 已存在或名字不合法：单个失败不影响其它单位
+    }
+  }
+
   registerCjkAliases(math)
 }
 

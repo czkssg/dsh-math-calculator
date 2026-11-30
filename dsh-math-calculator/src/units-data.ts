@@ -255,12 +255,12 @@ export const TIME_UNITS: UnitDef[] = [
   { name: '甲子', aliases: ['一甲子'], dimension: 'time', factor: 1.89216e9, note: '干支纪年一轮 = 60 年' },
 
   // ── 日/月/年 ──
-  { name: 'day', aliases: ['天', '昼夜'], dimension: 'time', factor: 86400 },
+  { name: 'day', aliases: ['天', '日', '昼夜'], dimension: 'time', factor: 86400 },
   { name: 'week', aliases: ['周', '星期'], dimension: 'time', factor: 604800 },
   { name: 'fortnight', aliases: ['双周'], dimension: 'time', factor: 1209600, note: '1 双周 = 14 天（英式用法）' },
   { name: 'month', aliases: ['月'], dimension: 'time', factor: 2.629746e6,
     note: '平均月 = 30.4368 天（365.2425/12）。各月不等，硬算时用天数更准' },
-  { name: 'year', aliases: ['年'], dimension: 'time', factor: 3.15576e7, note: '儒略年 = 365.25 天（天文惯用）' },
+  { name: 'year', aliases: ['年', 'yr'], dimension: 'time', factor: 3.15576e7, note: '儒略年 = 365.25 天（天文惯用）' },
   { name: 'year_trop', aliases: ['回归年', '太阳年'], dimension: 'time', factor: 3.1556926e7, note: '回归年 = 365.2422 天（历法用）' },
   { name: 'decade', aliases: ['十年'], dimension: 'time', factor: 3.15576e8 },
   { name: 'century', aliases: ['世纪'], dimension: 'time', factor: 3.15576e9 },
@@ -286,7 +286,7 @@ export const AREA_UNITS: UnitDef[] = [
    * 而工具「对最自然的写法报错、只对需要特殊字符的写法才通过」。
    * 调用方在算树占地时连续踩坑 4 次（km2 → km^2 → 平方米 → 才试 km²）。
    */
-  { name: 'm²', aliases: ['平方米', '平米', 'm2', 'm^2', 'sqm', 'sq m'], dimension: 'area', factor: 1, note: '基准单位' },
+  { name: 'm²', aliases: ['平方米', '平米', 'm2', 'm^2', 'sqm', 'sq m', '㎡'], dimension: 'area', factor: 1, note: '基准单位' },
   { name: 'km²', aliases: ['平方千米', '平方公里', 'km2', 'km^2', 'sqkm', 'sq km'], dimension: 'area', factor: 1e6 },
   { name: 'cm²', aliases: ['平方厘米', 'cm2', 'cm^2'], dimension: 'area', factor: 1e-4 },
   { name: 'mm²', aliases: ['平方毫米', 'mm2', 'mm^2'], dimension: 'area', factor: 1e-6 },

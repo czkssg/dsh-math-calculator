@@ -531,7 +531,7 @@ const PARAMETER_SPEC = {
   layer: { type: 'string', description: '接口卡层（P1—P5）' },
   claims: { type: 'json', description: 'feasibility 用对象 {约束id:值}；units_audit 用数组 [{name,unit}]' },
   listConstraints: { type: 'boolean', description: '只列物理上限' },
-  unitValue: { type: 'number', description: '换算数值' },
+  unitValue: { type: 'json', description: '换算数值（数字，或纯数值算式如 3.14159*1000^3/3）' },
   unitFrom: { type: 'string', description: '源单位' },
   unitTo: { type: 'string', description: '目标单位' },
   customUnits: { type: 'array', items: { type: 'json' }, description: '自定义单位 {name,dimension,factor}' },
@@ -1170,7 +1170,32 @@ async function runBatchCalls(
      * 不查的话未知 op 会落进老入口翻译成 internal（看起来像工具 bug）。
      */
     const declared = typeof item['operation'] === 'string' ? (item['operation'] as string).trim() : ''
-    if (declared !== '' && !(MIGRATED_OPERATIONS as readonly string[]).includes(declared)) {
+    /**
+     * 条目缺 operation：**不再静默落进 auto**。
+     *
+     * 实测反馈：批量里按单条的写法给 `{op:"units",unitValue:…}`。`op` 不是 operation 的别名
+     * （它是内核子动作），于是这一条被当成 auto 执行，报「auto 需要 expression」——
+     * 错误信息与真实原因（没写 operation）毫不相干，调用方只能瞎猜。
+     */
+    if (declared === '') {
+      const message = '第 ' + (index + 1) + ' 条没写 operation'
+      failed += 1
+      records.push({
+        index: index + 1,
+        operation: 'invalid',
+        ok: false,
+        input: '',
+        result: '错误[missing_params]: ' + message,
+        precision: 64,
+        error: {
+          type: 'missing_params',
+          message,
+          hint: '批量条目必须显式写 operation，例如 {operation:"units", unitFrom:"km", unitTo:"m"}；`op` 是内核子动作，不是操作名。',
+        },
+      })
+      continue
+    }
+    if (!(MIGRATED_OPERATIONS as readonly string[]).includes(declared)) {
       const message = '不认识第 ' + (index + 1) + ' 条的 operation「' + declared + '」'
       failed += 1
       records.push({

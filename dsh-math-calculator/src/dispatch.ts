@@ -1611,6 +1611,31 @@ export function dispatchNew(operation: string, rawArgs: Record<string, unknown>)
       let to = typeof args['unitTo'] === 'string' ? args['unitTo'] : ''
       let value = typeof args['unitValue'] === 'number' ? args['unitValue'] : 1
       /**
+       * ## unitValue 允许直接写算式
+       *
+       * 2026-12-01 采集报告实测：换算球体积时把 πr³/3 的算式填进 unitValue，
+       * 旧实现只认 number → 静默用默认值 1，差三个数量级还不报错。
+       * 求不出数值就明说，不要退回 1。
+       */
+      if (typeof args['unitValue'] === 'string' && args['unitValue'].trim() !== '') {
+        const literal = args['unitValue'].trim()
+        let computed: number | null = null
+        try {
+          const result = Number(buildEngine().evaluate(literal))
+          if (Number.isFinite(result)) computed = result
+        } catch {
+          computed = null
+        }
+        if (computed === null) {
+          throw new CalcError(
+            'invalid_argument',
+            'unitValue 的算式「' + literal + '」求不出一个数',
+            'unitValue 可以写数字或纯数值算式（如 3.14159*1000^3/3）；带单位的量请放进 unitFrom。',
+          )
+        }
+        value = computed
+      }
+      /**
        * 自然写法兜底：`expression:"1 tce to GJ"` 也算换算请求。
        *
        * 只认 unitFrom/unitTo 时，这种写法会掉进下面的「概览」分支，
