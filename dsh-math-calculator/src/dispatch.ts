@@ -1865,7 +1865,7 @@ export function dispatchNew(operation: string, rawArgs: Record<string, unknown>)
 
     // ── 对账图谱（features/graph）──
     case 'dependency':
-      return toOutcome(analyzeDependency(args['dependency'] as never, typeof args['traceTarget'] === 'string' ? args['traceTarget'] : (typeof args['start'] === 'string' ? args['start'] : undefined), args['direction'] === 'upstream' ? 'upstream' : 'downstream'))
+      return toOutcome(analyzeDependency(args['dependency'] as never, typeof args['traceTarget'] === 'string' ? args['traceTarget'] : undefined, args['direction'] === 'upstream' ? 'upstream' : 'downstream'))
 
     case 'ledger':
       return toOutcome(checkLedger(args['ledger'] as never))

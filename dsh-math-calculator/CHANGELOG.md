@@ -4,6 +4,30 @@
 
 ## [未发布]
 
+### 修：编制简写与 feasibility 约束 id —— help 承诺了、实现没做的两处
+
+**来源**：压力测试第五批（10 组真实提问、14 次调用，11 通 3 败）。
+
+**缺陷 1（dependency）**：help 教 `{dependency:{levels:["师","团","营","连","班"], tree:[3,3,3,3]}}`
+展开编制，实现只认 `nodes` + `edges` —— 照 help 写必报 `missing_params`。
+编制树是作者最常问的（一个师多少人、几层传导），让他自己拼 121 个节点和 120 条边不现实。
+改 `src/features/graph/dependency.ts`：接口加 `levels?` / `tree?`，新增 `expandHierarchy()`（命名 师1、团1..团3、营1..营9）
+与 `normalizeDependencyInput()`；校验 levels≥2、`tree` 长度 = levels−1、每项 ≥1 整数、末端 >5000 拒绝。
+实测 `[3,3,3,3]` → 121 节点 / 120 边 / 5 代，L0 师1、末级班81。
+
+**缺陷 2（feasibility）**：help 写「键名可自取（英文/拼音都行）」并示例 `soldierCount`，
+实现只认 11 个固定约束 id → 一律 `unknown_symbol`。改 `src/data/help.json` 如实写明「键名必须是约束 id」
+并列出全部 11 个（creatureHeight / flyingCreatureMass / swimmingCreatureMass / buildingHeight / mountainHeight /
+towerAspectRatio / cityPopulation / empireRadius / agriculturalSurplus / flyingVehicleAltitude / dayLength），
+示例改 `{cityPopulation:9.2e10, buildingHeight:3000}`（9.2e10 人 → 超前工业上限 986030 人 = 93303.70×）。
+
+**另删死代码**：`src/dispatch.ts` 里 dependency 的 `typeof args["start"] === "string"` 分支永远走不到
+（`start` 在参数表里登记为 number，tool 层先拒），起点入口只认 `traceTarget` 或 `dependency.node`；
+help 补一句 `direction:"upstream"` 看上游。
+
+**守护**：新增 `test-v3/r155-dependency-feasibility.mjs`（26 项，含 help 文案与实现一致性的 4 项 ——
+这一批的根因就是文档承诺与实现对不上，所以让测试直接读 help 正文判一致性）。
+
 ### 修：压力测试第四批 —— 超越方程解不出、公式必填栏恒为「（无）」、eigen 按 help 写法崩
 
 **来源**：拿 39 份真实对话导出（《战锤 40K 世界观推演》1106 万字）里的原始提问逐条模拟调用，暴露三处真实缺陷。

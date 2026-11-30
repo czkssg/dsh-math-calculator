@@ -880,7 +880,7 @@
    "graph",
    "topology"
   ],
-  "body": "【依赖传导】dependency 有向图的传导查询\n\n  编制简写：{dependency:{levels:[\"师\",\"团\",\"营\",\"连\",\"班\"], tree:[3,3,3,3]}}\n  依赖网：  {dependency:{nodes:[\"G\",\"g\",\"vesc\"],\n             edges:[{from:\"G\",to:\"g\"},{from:\"g\",to:\"vesc\"}], node:\"g\"}}\n\n  查四件事：\n    · 传导  给 node 时报告下游（改它影响谁）与上游（它受谁影响），带跳数\n    · 环    有环说明定义循环（物理不可能/编制死锁），必须先修\n    · 层深  从顶到底要传几级\n    · 体检  孤立节点、跨度 ≥8（超 7±2 管控失效）\n\n  ★ 与 hierarchy 分工：hierarchy 算**人数**，dependency 算**结构**（连着谁、多深）。\n  ★ 与 entity_topology 分工：那是**空间**拓扑（距离/行军/遮蔽），这是**抽象**传导。\n  ★ 与 derivation graph 分工：graph 给坐标（画图用），dependency 给查询（不含坐标）。"
+  "body": "【依赖传导】dependency 有向图的传导查询\n\n  编制简写：{dependency:{levels:[\"师\",\"团\",\"营\",\"连\",\"班\"], tree:[3,3,3,3]}}\n  依赖网：  {dependency:{nodes:[\"G\",\"g\",\"vesc\"],\n             edges:[{from:\"G\",to:\"g\"},{from:\"g\",to:\"vesc\"}], node:\"g\"}}\n  起点也可以放顶层：traceTarget:\"g\"（等价于 dependency.node）；\n  默认查下游（改它影响谁），看上游加 direction:\"upstream\"。\n\n  查四件事：\n    · 传导  给 node 时报告下游（改它影响谁）与上游（它受谁影响），带跳数\n    · 环    有环说明定义循环（物理不可能/编制死锁），必须先修\n    · 层深  从顶到底要传几级\n    · 体检  孤立节点、跨度 ≥8（超 7±2 管控失效）\n\n  ★ 与 hierarchy 分工：hierarchy 算**人数**，dependency 算**结构**（连着谁、多深）。\n  ★ 与 entity_topology 分工：那是**空间**拓扑（距离/行军/遮蔽），这是**抽象**传导。\n  ★ 与 derivation graph 分工：graph 给坐标（画图用），dependency 给查询（不含坐标）。"
  },
  {
   "key": "feasibility",
@@ -899,7 +899,7 @@
    "工程上限",
    "最多能"
   ],
-  "body": "【物理可行域】feasibility 单项所列的上限判定\n\n  ★ 入参是**对象**，不是数组：\n    {operation:\"feasibility\", claims:{cityPopulation:9.2e10, soldierCount:2e6}}\n    键名可自取（英文/拼音都行），值是数字或带单位字符串（\"9.2e10 人\"）。\n\n  ✗ 常见错法：claims:[{claim:\"…\", value:1, unit:\"…\"}]\n    数组形态会被整批丢弃，然后报「自洽 0 项」—— 那是**假通过**。\n    现在传数组会直接报错，不再静默。\n\n  不带 claims 调用 → 列出本世界的物理上限表（11 项固定约束），\n  回答「这个世界最多能容纳多少人/多高的建筑/多大的生物」。\n\n  ★ 单项生理/工程上限用 feasibility，社会收支用 balance，两者不互相替代。\n  社会收支（粮/水/能/财政）见 helpTopic:\"balance\"。"
+  "body": "【物理可行域】feasibility 单项所列的上限判定\n\n  ★ 入参是**对象**，不是数组：\n    {operation:\"feasibility\", claims:{cityPopulation:9.2e10, buildingHeight:3000}}\n    键名必须是约束 id（不带 claims 调一次就列出全部 11 项，第一列就是 id）：\n    creatureHeight / flyingCreatureMass / swimmingCreatureMass / buildingHeight /\n    mountainHeight / towerAspectRatio / cityPopulation / empireRadius /\n    agriculturalSurplus / flyingVehicleAltitude / dayLength\n    值是数字或带单位字符串（\"9.2e10 人\"）。\n\n  ✗ 键名自取（如 soldierCount）会报 unknown_symbol —— 别猜，先看表。\n  ✗ 常见错法：claims:[{claim:\"…\", value:1, unit:\"…\"}]\n    数组形态会被整批丢弃，然后报「自洽 0 项」—— 那是**假通过**。\n    现在传数组会直接报错，不再静默。\n\n  不带 claims 调用 → 列出本世界的物理上限表（11 项固定约束），\n  回答「这个世界最多能容纳多少人/多高的建筑/多大的生物」。\n\n  ★ 单项生理/工程上限用 feasibility，社会收支用 balance，两者不互相替代。\n  社会收支（粮/水/能/财政）见 helpTopic:\"balance\"。"
  },
  {
   "key": "derivation",

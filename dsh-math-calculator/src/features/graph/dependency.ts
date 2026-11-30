@@ -44,8 +44,12 @@ import { CalcError } from '../../core/errors.js'
 export interface DependencyInput {
   /** 节点列表（可为空——那就从 edges 里推断）。 */
   nodes?: Array<string | { id: string; label?: string }>
-  /** 边列表。 */
+  /** 边列表。与 levels+tree 二选一。 */
   edges: Array<{ from: string; to: string; label?: string }>
+  /** 编制简写：层级名，如 ["师","团","营","连","班"]。给了就自动展开成 nodes+edges。 */
+  levels?: string[]
+  /** 编制简写：每层下挂几个子级，如 [3,3,3,3]（长度 = levels-1）。 */
+  tree?: number[]
 }
 
 /** 传导结果。 */
@@ -53,6 +57,86 @@ export interface DependencyOutcome {
   result: string
   value: unknown
   notice?: string
+}
+
+/**
+ * 把编制简写（levels + tree）展开成 nodes + edges。
+ *
+ * help 里教的是 `{dependency:{levels:["师","团","营","连","班"], tree:[3,3,3,3]}}`，
+ * 但早先只实现了 nodes+edges —— 照 help 写会报「需要 nodes 与 edges」。
+ *
+ * 命名：每级带全局序号（师1、团1..团3、营1..营9…），父子按顺序分配，
+ * 与军事编制的直觉一致（团1~团3 归师1，营1~营3 归团1）。
+ *
+ * @param names - 层级名（从高到低）
+ * @param fanout - 每层下挂的子节点数（长度 = names.length - 1）
+ * @returns 展开后的 nodes 与 edges
+ */
+function expandHierarchy(names: string[], fanout: number[]): DependencyInput {
+  if (names.length < 2) {
+    throw new CalcError('invalid_argument', 'levels 至少要两级', '例如 levels:["师","团"]、tree:[3]。')
+  }
+  if (fanout.length !== names.length - 1) {
+    throw new CalcError(
+      'invalid_argument',
+      'tree 的长度必须是 levels 减一（收到 levels ' + names.length + ' 级、tree ' + fanout.length + ' 项）',
+      '例如 levels:["师","团","营"] 配 tree:[3,3]：师下 3 个团、每个团下 3 个营。',
+    )
+  }
+  let total = 1
+  for (const n of fanout) {
+    if (!Number.isInteger(n) || n < 1) {
+      throw new CalcError('invalid_argument', 'tree 的每一项都必须是 ≥1 的整数', '收到：' + JSON.stringify(fanout) + '。')
+    }
+    total *= n
+  }
+  if (total > 5000) {
+    throw new CalcError(
+      'invalid_argument',
+      '编制展开后有 ' + total + ' 个末端节点（超过 5000），先想清楚要不要全展开',
+      '整棵树全展开只是为了看层深与跨度，给 tree 少一层同样能看出问题。',
+    )
+  }
+
+  const nodes: string[] = []
+  const edges: Array<{ from: string; to: string }> = []
+  let level: string[] = [names[0] + '1']
+  nodes.push(level[0])
+  for (let i = 0; i < fanout.length; i += 1) {
+    const next: string[] = []
+    let serial = 1
+    for (const parent of level) {
+      for (let k = 0; k < fanout[i]; k += 1) {
+        const child = names[i + 1] + String(serial)
+        serial += 1
+        next.push(child)
+        nodes.push(child)
+        edges.push({ from: parent, to: child })
+      }
+    }
+    level = next
+  }
+  return { nodes, edges }
+}
+
+/**
+ * 归一输入：带 levels+tree 时展开成 nodes+edges，否则原样返回。
+ *
+ * @param input - 原始输入
+ * @returns 可直接建图的输入
+ */
+function normalizeDependencyInput(input: DependencyInput): DependencyInput {
+  const hasLevels = Array.isArray(input.levels) && input.levels.length > 0
+  const hasTree = Array.isArray(input.tree) && input.tree.length > 0
+  if (!hasLevels && !hasTree) return input
+  if (!hasLevels || !hasTree) {
+    throw new CalcError(
+      'missing_params',
+      'levels 与 tree 要一起给（只给一个没法展开）',
+      '例如 {levels:["师","团","营"], tree:[3,3]}。',
+    )
+  }
+  return expandHierarchy((input.levels as unknown[]).map(String), (input.tree as unknown[]).map(Number))
 }
 
 /** 建图（统一的输入处理）。 */
@@ -151,7 +235,7 @@ export function analyzeDependency(
   start?: string,
   direction: 'downstream' | 'upstream' = 'downstream',
 ): DependencyOutcome {
-  const graph = buildGraph(input)
+  const graph = buildGraph(normalizeDependencyInput(input))
   const nodeCount = graph.order
   const edgeCount = graph.size
 
