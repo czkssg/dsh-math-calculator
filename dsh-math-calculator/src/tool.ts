@@ -348,6 +348,9 @@ const PARAMETER_SPEC = {
   transforms: { type: 'json', description: 'fractal:ifs 的仿射变换数组（每项 a,b,c,d,e,f）' },
   axiom: { type: 'string', description: 'fractal:lsystem 的起始符号串' },
   rules: { type: 'json', description: 'fractal:lsystem 的重写规则，如 {"F":"FF"}' },
+  dist: { type: 'string', description: 'survival:param 的分布名（family 的别名）：weibull/exponential/lognormal/loglogistic' },
+  ultimateGain: { type: 'number', description: 'signalproc:pid 的终极增益 Ku（ku 的别名）' },
+  ultimatePeriod: { type: 'number', description: 'signalproc:pid 的临界振荡周期 Tu（tu 的别名）' },
   // ── W10 机器学习扩 op / 张量分解 / 压缩感知的参数 ──
   folds: { type: 'integer', description: '交叉验证的折数（默认 4）' },
   startPoint: { type: 'json', description: 'ml gradient 的起点（缺省全 0；start 已被区间起点占用）' },

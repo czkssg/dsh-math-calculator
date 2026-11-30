@@ -972,6 +972,8 @@ export function dispatchNew(operation: string, rawArgs: Record<string, unknown>)
         'transforms',
         'axiom',
         'rules',
+  // W19 收尾：survival 的分布名别名、ZN 终极增益/周期别名
+  'dist', 'ultimateGain', 'ultimatePeriod',
         'edges',
 ])
       // degree 不再改写成 order：PCE/doe 需要真.degree（内置 regression 走 non-kernel 分支不受影响）

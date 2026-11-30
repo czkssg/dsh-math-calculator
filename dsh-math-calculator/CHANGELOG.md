@@ -4,6 +4,12 @@
 
 ## [未发布]
 
+### 修复：盒计数边界错位与能力声明漏参数（W19 全量复跑发现）
+
+- **盒计数维数偏低（真缺陷）**：`cap_fractal` 的盒计数拿「点集跨度 ÷ 尺度」当盒边长且不夹边界，末端点正好落到多出来的那一列盒里——100 点直线得 0.8935（应 1.0）、32×32 网格得 0.7471（应 2.0）。改为 `boxes = round(1/scale)` 整数划分、盒号夹到 `[0, boxes-1]`、拟合自变量用 `log(boxes)`，并把「箱数已接近点数」的饱和尺度剔除（默认尺度由 6 档收为 5 档）。实测直线 1.0、网格 2.0、Cantor 与 IFS 锚点不变。
+- **能力声明漏参数（文档漂移）**：`CAPABILITIES` 六条声明补上实现确实读取、但声明里没写的键——`ode_num` 的 nodes/left/right、`survival` 的 dist（family 别名）、`signalproc` 的 ultimateGain/ultimatePeriod（ku/tu 别名）、`operator` 的 regTol、`grouprep` 的 lambda/mu/matrix、`algebra` 的 polynomials；三个新别名同时进 `kernelKeys` 与 `PARAMETER_SPEC`，否则会被静默丢弃。`r124` 复查后只剩已知的 `econometrics.x` 旧名兜底。
+- **测试同步**：`r140` 能力总数 72→73（含 help 文本与 `1/72`→`1/73`）；`r145` 盒计数断言改为实测（counts `[4,5]`、boxes `[2,4]`、维数 `log(5/4)/log2`，并注明真实维数锚点在 `r114` 的 1.0/2.0）。
+
 ### W19：其余小项（misc 新增 + fuzzy / causal / fractal 扩，15 项子能力，19 批收官）
 
 - 新增内核能力 `misc`（3 个 op）：`interval`（区间算术 add/sub/mul/div/pow，乘法取四个端点积的 min/max，偶数次幂跨 0 时把 0 补进候选，除数区间含 0 报 DOMAIN_ERROR）、`base`（2..36 进制互转，支持符号与小数位）、`round`（half_even 缺省 / half_up / floor / ceil / trunc，digits 可为负到百位）。

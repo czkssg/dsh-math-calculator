@@ -76,8 +76,7 @@ CAPABILITIES = {
     "fft": {"domain": "signal", "engine": "numpy", "params": ["data", "inverse?"],
             "desc": "离散傅里叶变换；返回前 16 个非零分量"},
     "ode_num": {"domain": "differential_equations", "engine": "scipy",
-                "params": ["op?", "system", "initial", "var?", "t0?", "t1?", "samples?",
-                           "event?", "bvp?", "sl?", "modeCount?"],
+                "params": ["op?", "system", "initial", "var?", "t0?", "t1?", "samples?", "event?", "bvp?", "sl?", "modeCount?", "nodes?", "left?", "right?"],
                 "desc": "数值 ODE；不带 op 为 solve_ivp RK45 初值问题；op=stiff（Radau+刚度比）"
                         "/events（event 表达式零点，须给 event）/bvp（p,q,r,f 与 left/right 边界）"
                         "/sl（Sturm–Liouville 广义特征值，modeCount 取前几阶）"},
@@ -125,9 +124,7 @@ CAPABILITIES = {
               "params": ["op", "elements?", "relations?", "poset?", "posetA?", "posetB?", "fMap?", "gMap?"],
               "desc": "序与格：verify 偏序性质与极值元 / lattice 交并表 / distributive 分配律 / boolean 布尔代数 / galois 伽罗瓦连接"},
     "survival": {"domain": "survival_analysis", "engine": "numpy/scipy",
-                 "params": ["op", "times", "events?", "times2?", "events2?", "family?", "shape?",
-                            "scale?", "causeCount?", "costFailure?", "costPreventive?", "mttr?",
-                            "timeAt?"],
+                 "params": ["op", "times", "events?", "times2?", "events2?", "family?", "shape?", "scale?", "causeCount?", "costFailure?", "costPreventive?", "mttr?", "timeAt?", "dist?"],
                  "desc": "op=km（Kaplan-Meier）/weibull（完整数据拟合）/logrank（两组比较）"
                          "/param（删失数据极大似然，family=weibull|exponential|lognormal|loglogistic）"
                          "/competing（Aalen-Johansen 竞争风险，events 的 0=删失、k=第 k 个原因）"
@@ -219,8 +216,7 @@ CAPABILITIES = {
                         "bits?", "symbols?", "freqs?", "distortion?", "sourceVar?"],
              "desc": "op=entropy/mutual_info/bsc_capacity/kl/hamming/huffman/ratedistortion；entropy 用 probabilities（p 与工具参数撞类型）；kl 用 probabilities 与 qProbabilities；hamming 用 bits（4 位编码、7 位译码纠单错）；huffman 用 freqs（+symbols）；ratedistortion 用 distortion（+sourceVar 走高斯源，否则二元源）"},
     "signalproc": {"domain": "signal_processing", "engine": "numpy",
-                   "params": ["op", "signal?", "kernel?", "cutoff?", "windowName?", "n?",
-                              "windowParam?", "frequencies?", "a?", "b?", "c?", "d?", "ku?", "tu?", "method?"],
+                   "params": ["op", "signal?", "kernel?", "cutoff?", "windowName?", "n?", "windowParam?", "frequencies?", "a?", "b?", "c?", "d?", "ku?", "tu?", "method?", "ultimateGain?", "ultimatePeriod?"],
                    "desc": "op=convolve/lowpass/moving_average/window/freqresp/pid；前三个需要 signal；window 用 windowName+n（kaiser 另给 windowParam=beta）；freqresp 用 a/b/c/d+frequencies（角频率 rad/s）；pid 用 ku+tu（method=zn/someovershoot/noovershoot）"},
     "lie": {"domain": "lie_algebra", "engine": "sympy",
             "params": ["op", "algebra", "vector?", "matrix?", "j?", "generators?"],
@@ -253,13 +249,13 @@ CAPABILITIES = {
                  "params": ["op", "facets?", "cells?", "boundaryMaps?", "points?", "maxDistance?"],
                  "desc": "同调与持续同调：simplicial 单纯复形的 Betti 数 / cw 胞腔复形 / chain 链复形（校验 d∘d=0）/ persistent Rips 过滤的持续条"},
     "operator": {"domain": "functional_analysis", "engine": "numpy",
-                 "params": ["op", "matrix?", "vectors?", "dualVector?"],
+                 "params": ["op", "matrix?", "vectors?", "dualVector?", "regTol?"],
                  "desc": "算子理论：verify 谱半径与条件数 / hilbert 内积、正交基与投影 / dual 对偶范数 / compact 紧算子 SVD 与 Fredholm 指标 / banach 压缩判据"},
     "proofcheck": {"domain": "formal_proof", "engine": "dpll",
                    "params": ["premises", "proofSteps"],
                    "desc": "命题逻辑证明步骤校验（每步是否由前件推出）"},
     "grouprep": {"domain": "representation_theory", "engine": "sympy",
-                 "params": ["op", "generators?", "symmetricOrder?", "parts?", "colorCount?", "modulus?"],
+                 "params": ["op", "generators?", "symmetricOrder?", "parts?", "colorCount?", "modulus?", "lambda?", "mu?", "matrix?"],
                  "desc": "op=characters（默认：置换群阶/轨道；给 symmetricOrder 或 op=characters 返回 S_n 特征标表）/decompose（χ 在不可约上的重数）/tensor（λ⊗μ 分解）/induced（诱导表示）/schur（Schur 引理：中心化子维数）/polya（Polya 计数）/algebraic（Z_m 是否域/单位群/生成元/零因子）"},
     "numberfield": {"domain": "algebraic_number_theory", "engine": "sympy",
                     "params": ["op", "poly?", "primeP?", "rational?", "seriesLength?", "localDegree?", "character?", "s?", "terms?"],
@@ -284,7 +280,7 @@ CAPABILITIES = {
               "params": ["gridN?", "source?"],
               "desc": "单位正方形二维泊松有限元（Q1 四边形，零 Dirichlet）"},
     "algebra": {"domain": "algebra", "engine": "sympy",
-                "params": ["op", "expr?", "var?", "polyA?", "polyB?", "idealGenerators?", "idealA?", "idealB?", "member?"],
+                "params": ["op", "expr?", "var?", "polyA?", "polyB?", "idealGenerators?", "idealA?", "idealB?", "member?", "polynomials?"],
                 "desc": "多项式与理想代数：factor/gcd/lcm/apart/resultant/discriminant/ratroots/ineq/poly_*/param_solve；ideal/ideal_sum/ideal_intersection/ideal_product/ideal_member（Groebner 基）"},
     "specfun": {"domain": "special_functions", "engine": "sympy",
                   "params": ["op", "expr?", "polyA?", "polyB?", "point?", "modulus?", "phi?", "k?", "m?", "at?"],
@@ -2189,32 +2185,45 @@ def cap_fractal(args):
         if sizes is not None and isinstance(sizes, list) and sizes:
             scales = [float(s) for s in sizes]
         else:
-            scales = [2.0 ** -k for k in range(1, 7)]
+            scales = [2.0 ** -k for k in range(1, 6)]
         cloud = np.array(points, dtype=float)
         if cloud.ndim != 2 or cloud.shape[1] < 2:
             raise RpcError("ARITY_MISMATCH", "points 必须是 [[x,y],...]", "")
         span = float(np.max(cloud[:, :2], axis=0).max() - np.min(cloud[:, :2], axis=0).min())
         if span <= 0:
             raise RpcError("DOMAIN_ERROR", "点集跨度为 0，无法做盒计数", "")
-        counts = []
+        minx = float(np.min(cloud[:, 0]))
+        miny = float(np.min(cloud[:, 1]))
         used = []
+        counts = []
+        boxes = []
         for scale in scales:
             if scale <= 0 or scale > 1:
                 raise RpcError("DOMAIN_ERROR", "sizes 里的尺度必须在 (0,1]", "")
-            step = span * scale
+            side = max(1, int(round(1.0 / scale)))
+            step = span / side
             keys = set()
             for px, py in cloud[:, :2]:
-                keys.add((int(np.floor((px - np.min(cloud[:, 0])) / step)),
-                          int(np.floor((py - np.min(cloud[:, 1])) / step))))
-            if len(keys) > 0:
-                used.append((math.log(1.0 / scale), math.log(len(keys))))
-                counts.append(len(keys))
+                ix = min(side - 1, max(0, int(math.floor((px - minx) / step))))
+                iy = min(side - 1, max(0, int(math.floor((py - miny) / step))))
+                keys.add((ix, iy))
+            used.append((math.log(side), math.log(len(keys))))
+            counts.append(len(keys))
+            boxes.append(side)
         if len(used) < 2:
             raise RpcError("DOMAIN_ERROR", "有效尺度不足 2 个，无法拟合", "")
+        # 饱和剔除：箱数已接近点数（每点独占一盒）时，箱数被点数封顶，斜率必然失真
+        saturation = math.log(max(2.0, 0.9 * cloud.shape[0]))
+        keep = [i for i in range(len(used)) if used[i][1] < saturation]
+        if len(keep) >= 2:
+            used = [used[i] for i in keep]
+            counts = [counts[i] for i in keep]
+            boxes = [boxes[i] for i in keep]
         slope = float(np.polyfit([u[0] for u in used], [u[1] for u in used], 1)[0])
         return {"value": "盒计数维数 = {:.6f}（{} 个尺度）".format(slope, len(used)),
                 "numeric": slope, "precision": "numeric", "engine": "numpy",
-                "dimension": slope, "sizes": [float(s) for s in scales], "counts": counts}
+                "dimension": slope, "sizes": [float(s) for s in scales],
+                "boxes": boxes, "counts": counts}
     if op in ("hausdorff", "similarity", "similarity_dimension"):
         ratios = args.get("ratios")
         if not isinstance(ratios, list) or len(ratios) < 2:

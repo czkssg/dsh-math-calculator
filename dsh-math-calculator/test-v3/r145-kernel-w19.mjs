@@ -156,8 +156,11 @@ try {
   assert('12 次迭代 = 2^12 = 4096 字符', val(ls12, 'fullLength') === 4096, val(ls12, 'fullLength'))
   assert('超长结果标记 truncated', val(ls12, 'truncated') === true, val(ls12, 'truncated'))
   const boxReg = await run(kernel('fractal', { op: 'box_counting', points: [[0, 0], [1, 0], [1, 1], [0, 1], [0.5, 0.5]], sizes: [0.5, 0.25] }))
-  assert('盒计数回归：填充平面点集维数 ≈ 0', Math.abs(val(boxReg, 'dimension')) < 1e-9, val(boxReg, 'dimension'))
-  assert('盒计数 counts 全为 5', eqArr(val(boxReg, 'counts'), [5, 5]), JSON.stringify(val(boxReg, 'counts')))
+  // 5 点属样本不足的接口回归（真实维数锚点见 r114 的直线 1.0 / 平面 2.0）：
+  // 边界点夹到末箱后 counts=[4,5]，两点拟合给出 log(5/4)/log(2)。
+  assert('盒计数回归：counts [4,5]（边界夹紧）', eqArr(val(boxReg, 'counts'), [4, 5]), JSON.stringify(val(boxReg, 'counts')))
+  assert('盒计数回归：boxes [2,4]', eqArr(val(boxReg, 'boxes'), [2, 4]), JSON.stringify(val(boxReg, 'boxes')))
+  assert('盒计数回归：维数 = log(5/4)/log2', near(val(boxReg, 'dimension'), Math.log(1.25) / Math.LN2, 1e-9), val(boxReg, 'dimension'))
   const fractalBad = await run(kernel('fractal', { op: 'zzz' }))
   assert('fractal 未知 op → unknown_subcommand', fractalBad.ok === false && errType(fractalBad) === 'unknown_subcommand', errType(fractalBad))
 
