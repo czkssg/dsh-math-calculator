@@ -124,6 +124,7 @@ export function runWorkspace(input: WorkspaceInput | undefined, dir: string = wo
           Object.keys(data.constants).length > 0 ? '常数 ' + Object.keys(data.constants).length : '',
           Object.keys(data.variables).length > 0 ? '变量 ' + Object.keys(data.variables).length : '',
           data.customConstants.length > 0 ? '自创量 ' + data.customConstants.length : '',
+          Object.keys(data.world).length > 0 ? '世界参数 ' + Object.keys(data.world).length : '',
         ].filter(Boolean)
         detail = counts.length > 0 ? '（' + counts.join('，') + '）' : '（空）'
       } catch {
@@ -133,6 +134,7 @@ export function runWorkspace(input: WorkspaceInput | undefined, dir: string = wo
     }
     lines.push('')
     lines.push('  ★ 不同工作区的常数/变量互相隔离；切世界观用 action2="switch"。')
+    lines.push('  ★ 世界参数会随 world 自动记住（derivation 默认沿用），也可手工 set：{action2:"set", world:{planetMass:1.4}}。')
     return { result: lines.join('\n'), value: { current, workspaces: names } }
   }
 
@@ -162,6 +164,7 @@ export function runWorkspace(input: WorkspaceInput | undefined, dir: string = wo
       Object.keys(data.constants).length > 0 ? '常数 ' + Object.keys(data.constants).length : '',
       Object.keys(data.variables).length > 0 ? '变量 ' + Object.keys(data.variables).length : '',
       data.customConstants.length > 0 ? '自创量 ' + data.customConstants.length : '',
+      Object.keys(data.world).length > 0 ? '世界参数 ' + Object.keys(data.world).length : '',
     ].filter(Boolean)
     return {
       result: '✓ 已切换到工作区「' + target + '」' + (counts.length > 0 ? '（' + counts.join('，') + '）' : '（空）') + '。',

@@ -4,6 +4,19 @@
 
 ## [未发布]
 
+### 新增：世界参数接力（world → 五个下游 op）+ pipeline 跨 op 编排
+
+**修的断点**：以前先跑 `world{planetMass:1.4}` 再跑 `derivation{derivation:"pipeline"}`，后者的「逃逸速度/热速度」恒为 22.5（地球默认），且毫无提示——看起来像接上了，其实是巧合。根因是 `derivation-op.ts` 里 12 处 `input["world"] ?? {}` 各自回退空对象，而 `WorkspaceData.world` 这个槽位早就存在（注释写着「世界参数（可选的当前设定）」）、却从没人写也没人读。
+
+- `world` 的 `value` 新增 `inputs`：只回显作者显式写了的键（不复制 27 个默认值，避免两个事实源），并把它记进当前工作区的 `world` 字段，`notice` 告知记住了哪些键。
+- `derivation` / `impact` / `feasibility` / `quick_feasible` / `topology` 在 `world` 缺省时读工作区那份，并在 `notice` 声明来源；显式 `world:{...}` 永远优先，`world:{}`（空对象）明确表示要回地球参数。`topology` 还会把继承来的 world 并进 `topology.world`。
+- 空 inputs 覆盖有旧记忆的工作区时**不静默**：提示「本次没改任何星球参数，但工作区还记着上次的 X；要用地球参数请显式传 world:{}」。
+- `workspace list` / `switch` 的计数里加「世界参数 N」，让这份记忆可见。
+
+**实测锚点**（`test-v3/r147-world-relay.mjs`，31 项）：同一半径下速比 ∝ √planetMass —— 继承 1.4 得 26.6、显式 1.4 得 26.6、显式 2 得 31.8（地球基准 22.5）；限高 ∝ 1/重力 —— 地球 4903 m、`planetMass=2` 时 2451 m；`feasibility` 报告「地球的 2.00 倍」；新建工作区不继承；pipeline 内 world→derivation 自动接力（planetMass=4 得基准 ×2）。
+
+**SKILL** 补了「世界参数会自动接力」与 `pipeline` 的 `{{步骤.字段}}` 用法，并拆开两处被粘坏的能力表行。
+
 ### 新增：W20 复核 —— 31 个 ✗ 项里 19 个已补上（内核能力 73 → 74）
 
 对 `docs/子能力穷举清单.md` 里剩余 31 个 ✗ 项逐项判定：**19 项用已装的 sympy/scipy/numpy 能做，12 项确实必须 Macaulay2 / Singular / Lean 级外部系统**（自由分解、resolution、Ext/Tor、导出函子 5 项；Noether 环与局部化 2 项；同伦群；Riemann 面；Lean/Coq 交互式证明 2 项）。可行的 19 项全部实现，未引入任何新依赖。

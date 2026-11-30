@@ -76,7 +76,7 @@ import { buildWorldProfile } from './features/deduction/world-build.js'
 import { generateWorldMap } from './features/deduction/world-map.js'
 import { describeTerrain } from './features/topology/terrain.js'
 import { migrateLegacy, queryRecordsCached, putRecord, getRecord, queryRecords, lineage, storeStats, exportRecords, importRecords, readRecordsCached, compact, getRecordVersion, searchRecords, recordId } from './features/data-store/store.js'
-import { loadWorkspaceFile } from './io/workspace-store.js'
+import { loadWorkspaceFile, saveWorkspaceFile } from './io/workspace-store.js'
 import { currentWorkspace } from './features/workspace.js'
 import { runAstro } from './features/deduction/astro.js'
 import { runDocument } from './features/document/pdf.js'
@@ -350,6 +350,86 @@ async function runPipelineSpec(args: Record<string, unknown>): Promise<DispatchO
  * @param rawArgs - 原始参数袋
  * @returns 处理结果；不属于新实现时 null（交给老入口）
  */
+/**
+ * 从工作区取「上次 world 记住的参数」。
+ *
+ * 显式传 world 时一律以调用方为准、不读工作区——避免「我明明传了却被覆盖」。
+ *
+ * @param args - 调用参数
+ * @returns world 为 null 表示没有可继承的
+ */
+function inheritWorkspaceWorld(args: Record<string, unknown>): Record<string, unknown> | null {
+  if (args['world'] !== undefined && args['world'] !== null) return null
+  const saved = loadWorkspaceFile(currentWorkspace()).world
+  if (saved === null || typeof saved !== 'object' || Array.isArray(saved)) return null
+  return Object.keys(saved).length > 0 ? saved : null
+}
+
+/**
+ * 把 world 的显式输入记进当前工作区。
+ *
+ * 落盘失败也返回一段提示而不是静默——否则作者会以为接力生效了。
+ *
+ * @param inputs - profile.inputs
+ * @returns 给作者的提示；没有任何显式参数时返回空串
+ */
+function rememberWorldInputs(inputs: unknown): string {
+  if (inputs === null || typeof inputs !== 'object' || Array.isArray(inputs)) return ''
+  const keys = Object.keys(inputs)
+  try {
+    const data = loadWorkspaceFile(currentWorkspace())
+    /** 本次跑的是地球默认、但工作区还记着旧参数：必须说出来，否则下一步用的是旧世界。 */
+    if (keys.length === 0) {
+      const kept = Object.keys(data.world)
+      if (kept.length === 0) return ''
+      return '本次没改任何星球参数（= 地球默认），但工作区「' + currentWorkspace() + '」还记着上次的 ' + kept.join('、') + '；接着跑 derivation 仍会沿用那份。要用地球参数推演，显式传 world:{}。'
+    }
+    data.world = inputs as Record<string, unknown>
+    saveWorkspaceFile(data)
+    return '世界参数已记进工作区「' + currentWorkspace() + '」（' + keys.join('、') + '）：接着跑 derivation 会自动沿用；要换世界显式传 world:{...}。'
+  } catch (error) {
+    return '世界参数没能记进工作区（' + (error instanceof Error ? error.message : String(error)) + '）；后续 derivation 请显式传 world:{...}。'
+  }
+}
+
+/**
+ * 给「吃世界参数」的 op 补上工作区记忆。
+ *
+ * @param args - 调用参数
+ * @returns 补过 world 的参数 + 提示语（没有可继承的时 note 为空串）
+ */
+function withInheritedWorld(args: Record<string, unknown>): { args: Record<string, unknown>; note: string } {
+  const inherited = inheritWorkspaceWorld(args)
+  if (inherited === null) return { args, note: '' }
+  return {
+    args: { ...args, world: inherited },
+    note: '沿用工作区「' + currentWorkspace() + '」记住的世界参数（' + Object.keys(inherited).join('、') + '）；要换世界显式传 world:{...}。',
+  }
+}
+
+/**
+ * 把提示语并进结果的 notice（不碰 result）。
+ *
+ * @param outcome - 原结果
+ * @param note - 要追加的提示；空串表示不加
+ * @returns 新结果
+ */
+function withNotice<T extends { result: string; value: unknown; notice?: string }>(outcome: T, note: string): T {
+  if (note === '') return outcome
+  return { ...outcome, notice: [outcome.notice, note].filter((line): line is string => typeof line === 'string' && line !== '').join('\n') }
+}
+
+/**
+ * 按 operation 分派到具体实现。
+ *
+ * kernel 分支返回 Promise（内核是常驻子进程），tool 层已 await，能正确等待；
+ * 其余分支同步返回，不属于新实现时返回 null 交给老入口。
+ *
+ * @param operation - 操作名
+ * @param rawArgs - 原始参数袋
+ * @returns 处理结果；不属于新实现时 null（交给老入口）
+ */
+
 export function dispatchNew(operation: string, rawArgs: Record<string, unknown>): DispatchOutcome | null {
   const args = normalizeArgs(rawArgs)
   /**
@@ -437,6 +517,8 @@ export function dispatchNew(operation: string, rawArgs: Record<string, unknown>)
         }
       }
       const outcome = runWorld(args as WorldOpInput, worldDeps)
+      /** 把这次的世界参数记进工作区，供 derivation 等下游默认沿用。 */
+      const remembered = rememberWorldInputs((outcome.value as { inputs?: unknown } | null)?.inputs)
       /**
        * 地球标定提示（W09-T4-11）。
        *
@@ -446,7 +528,7 @@ export function dispatchNew(operation: string, rawArgs: Record<string, unknown>)
       const WORLD_KEYS = ['planetMass', 'planetRadius', 'rotationHours', 'obliquityDeg', 'starMass', 'starRadius', 'starTemp', 'orbitAU', 'eccentricity', 'albedo', 'pressure', 'molarMass', 'world']
       const customized = WORLD_KEYS.some((key) => args[key] !== undefined)
       const earthNotice = customized ? undefined : '地球标定：本次未改任何星球参数，结果即地球默认值；要推演别的世界请改 planetMass / starTemp 等。'
-      const merged = [outcome.notice, earthNotice].filter((item): item is string => typeof item === 'string' && item !== '')
+      const merged = [outcome.notice, earthNotice, remembered].filter((item): item is string => typeof item === 'string' && item !== '')
       /**
        * 局地地形气候（2026-11-17 接入）。
        *
@@ -495,18 +577,29 @@ export function dispatchNew(operation: string, rawArgs: Record<string, unknown>)
       }
     }
 
-    case 'derivation':
-      return runDerivation(args, worldDeps)
+    case 'derivation': {
+      /**
+       * 世界参数接力：没显式传 world 时沿用工作区记住的那份。
+       *
+       * 以前这里直接用默认地球——先跑 world{planetMass:1.4} 再跑 derivation，
+       * 拿到的是地球量级的结果且毫无提示。现在继承 + 声明来源，显式传参优先。
+       */
+      const inherit = withInheritedWorld(args)
+      return withNotice(runDerivation(inherit.args, worldDeps), inherit.note)
+    }
 
     case 'topology': {
-      const topologyBase = rec(args, 'topology')
-      if (topologyBase === undefined) return runTopology(args as never)
+      /** world 没显式给时沿用工作区记住的那份（承重/连接性等约束要用到它）。 */
+      const inherit = withInheritedWorld(args)
+      const topologyBase = rec(inherit.args, 'topology')
+      if (topologyBase === undefined) return withNotice(runTopology(inherit.args as never), inherit.note)
       /** 顶层别名并进 topology 对象（schema 声明了 area/massKg/fromPoint 等别名）。 */
       const mergedTopology = { ...topologyBase }
       for (const key of ['area', 'massKg', 'speedKph', 'energyJ', 'energyPerKmJ', 'fromPoint', 'toPoint', 'obstacles', 'gridKm', 'safetyKm']) {
-        if (mergedTopology[key] === undefined && args[key] !== undefined) mergedTopology[key] = args[key]
+        if (mergedTopology[key] === undefined && inherit.args[key] !== undefined) mergedTopology[key] = inherit.args[key]
       }
-      return runTopology(mergedTopology as never)
+      if (mergedTopology['world'] === undefined && inherit.args['world'] !== undefined) mergedTopology['world'] = inherit.args['world']
+      return withNotice(runTopology(mergedTopology as never), inherit.note)
     }
 
     case 'world-map': {
@@ -1243,7 +1336,8 @@ export function dispatchNew(operation: string, rawArgs: Record<string, unknown>)
       if (target === '') {
         throw new CalcError('missing_params', 'impact 需要 traceTarget（要查影响的量）', '例如 {operation:"impact", traceTarget:"建筑高度上限"}。')
       }
-      return runDerivation({ derivation: 'impact', traceTarget: target, ...(args['world'] !== undefined ? { world: args['world'] } : {}) }, worldDeps)
+      const inherit = withInheritedWorld(args)
+      return withNotice(runDerivation({ derivation: 'impact', traceTarget: target, ...(inherit.args['world'] !== undefined ? { world: inherit.args['world'] } : {}) }, worldDeps), inherit.note)
     }
 
     case 'bodies': {
@@ -1252,17 +1346,23 @@ export function dispatchNew(operation: string, rawArgs: Record<string, unknown>)
       return runBodies(args as never, { bodies: bodies as never, taxonomy: taxonomy as never })
     }
 
-    case 'feasibility':
-      /** 合并：quick:true 走快速判定（原 quick_feasible）。 */
-      if (bool(args, 'quick') === true) {
-        const input = asRecord(args['quickFeasible'] ?? args['feasibility']) ?? {}
-        return runQuickFeasible({ ...input, world: rec(args, 'world') })
+    case 'feasibility': {
+      /**
+       * 合并：quick:true 走快速判定（原 quick_feasible）。
+       * world 没显式给时沿用工作区记住的那份（与 derivation 同一口径）。
+       */
+      const inherit = withInheritedWorld(args)
+      if (bool(inherit.args, 'quick') === true) {
+        const input = asRecord(inherit.args['quickFeasible'] ?? inherit.args['feasibility']) ?? {}
+        return withNotice(runQuickFeasible({ ...input, world: rec(inherit.args, 'world') }), inherit.note)
       }
-      return runFeasibility(args as never)
+      return withNotice(runFeasibility(inherit.args as never), inherit.note)
+    }
 
     case 'quick_feasible': {
-      const input = rec(args, 'quickFeasible') ?? {}
-      return runQuickFeasible({ ...input, world: rec(args, 'world') })
+      const inherit = withInheritedWorld(args)
+      const input = rec(inherit.args, 'quickFeasible') ?? {}
+      return withNotice(runQuickFeasible({ ...input, world: rec(inherit.args, 'world') }), inherit.note)
     }
 
     case 'hierarchy':

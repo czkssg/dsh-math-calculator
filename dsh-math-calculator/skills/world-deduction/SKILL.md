@@ -98,9 +98,10 @@ whenToUse: 用户提到世界观、架空设定、推演、星球参数、重力
 | **公式调用带上下游** | `formula` | 默认返回 `value.web`（上游/下游）+ notice；`webContext:false` 关闭 |
 | **架空常数可改** | formulas | 物理常数是参数（c、G、h_planck、NA、Lsun、rayleigh_factor…），默认现实值，params 里直接覆盖 |
 | **常数联动** | constants | 改基础旋钮会自动重算派生量（hbar/R/mu0/sigma/alpha_fs/g/Lsun…）；不带参调用看「→ 派生」；调和办法见 docs/常数关系网.md |
-| **随机数/行为映射** | random | randomSeed + count/min/max/integer；或 randomActors + randomTraits（子流，顺序无关） || **货币符号库** | currency | list/get（中文名/符号/缩写；不做汇率与购买力） |
+| **随机数/行为映射** | random | randomSeed + count/min/max/integer；或 randomActors + randomTraits（子流，顺序无关） |
+| **货币符号库** | currency | list/get（中文名/符号/缩写；不做汇率与购买力） |
 | **入口路由** | （自动） | 用 evaluate 算别的需求时，结果里会提示该换哪个 operation（solve/topology/balance…） |
-| **分诊与编排** | `route` / `verify` / `pipeline` | 域与类型分诊、双解互验、DAG 编排 |
+| **分诊与编排** | `route` / `verify` / `pipeline` | 域与类型分诊、双解互验、DAG 编排；`workflow:[{as,op,args}]` 里用 `{{步骤.字段}}` 取上一步输出（如 `{{w.value.planet.surfaceGravity}}`） |
 | **先分诊** | （自动） | 直答/对账/推演/查证四条路；直答跳过全部 11 步，推演才走完整流程 |
 
 ### astro：天文与历法
@@ -182,6 +183,11 @@ formula         要具体数值时调公式（872 条，params/overrides 改参�
 
 **关键**：`world` 只给「这个世界长什么样」，不给「所以会怎样」。后者要接 `derivation` 与 `formula`。
 
+**世界参数会自动接力**：`world` 成功后把它记进当前工作区，此后 `derivation` / `impact` / `feasibility` / `quick_feasible` / `topology` 不带 `world` 就自动沿用，并在 `notice` 里声明来源。三条要记牢：
+- 显式传 `world:{...}` 永远优先；要回地球参数就显式传 `world:{}`（空对象也算显式）；
+- 换工作区不继承，`workspace list` 会标出「世界参数 N」；
+- 多步连跑不必手工接力：`pipeline` 的 `workflow` 里前一步跑 `world`，后一步直接跑 `derivation` 就接上了。
+
 ### ② 检查一份既有设定文档（对账）
 
 ```
@@ -257,6 +263,10 @@ world_state check 悬空引用 / 引用已废弃 / 同主题多版本
 `{label, expr, sanity:{max,min,expect,note}}`（只在批量 `expressions` 里生效）：
 超限输出 `⚠ 超出锚点上限 … 达 N 倍`，`value.items[].sanityStatus` 为 passed/violated。
 判据由你给，工具只比对不猜；不声明就零提示。
+
+### ⑧ 别指望跨工作区记得世界参数
+
+接力只发生在**同一个工作区**：新建或切到别的 `workspace` 后记忆为空，`derivation` 会回到地球默认。换工作区后先重跑 `world`，或显式传 `world:{...}`。`world:{}` 是「我要地球参数」的明确表态。
 
 ## 按需查详细说明
 

@@ -194,6 +194,13 @@ export interface WorldProfile {
   warnings: string[]
   highlights: string[]
   starNotes: string[]
+  /**
+   * 本次生效的「作者显式输入」（只含作者真的写了的键，不含默认填充值）。
+   *
+   * 用途：接力——把这块原样传给 `derivation` 的 `world` 参数，下游就沿同一个世界推演；
+   * 不复制默认值，是为了避免「默认值两处各写一份」日后漂移。
+   */
+  inputs: WorldParams
 }
 
 /** 注入的数据。 */
@@ -202,6 +209,35 @@ export interface WorldDeps {
   constants?: Record<string, number>
   /** 光谱型表（通常来自 `src/data/stars.json`）。 */
   starClasses?: StarClass[]
+}
+
+/** WorldParams 的键（快照以此为准；增删字段只改这里）。 */
+const WORLD_PARAM_KEYS = [
+  'starMass', 'starRadius', 'starTemp', 'orbitAU', 'eccentricity',
+  'planetMass', 'planetRadius', 'rotationHours', 'obliquityDeg',
+  'albedo', 'pressure', 'molarMass', 'gamma', 'greenhouse',
+  'materialStrength', 'materialDensity', 'hasLiquid', 'starClass',
+  'moonCount', 'moonMass', 'moonDistance', 'moons',
+  'lightPollution', 'galaxyBand', 'dayDefinition',
+] as const
+
+/**
+ * 快照「作者真的写了的参数」。
+ *
+ * 只保留非 undefined / 非 null 的键：默认值由 generateWorld 内部逐处填，
+ * 在这里再抄一份就成了两个事实源（改一处忘另一处）。
+ *
+ * @param params - 作者给的设定
+ * @returns 只含显式键的新对象
+ */
+export function snapshotWorldInputs(params: WorldParams): WorldParams {
+  const source = params as Record<string, unknown>
+  const out: Record<string, unknown> = {}
+  for (const key of WORLD_PARAM_KEYS) {
+    const value = source[key]
+    if (value !== undefined && value !== null) out[key] = value
+  }
+  return out as WorldParams
 }
 
 /** 地球基准。 */
@@ -235,6 +271,8 @@ function pick(K: Record<string, number>, name: string, fallback: number): number
  * 但"参数非法"（如负质量）由调用方（op 层）先行校验。
  */
 export function generateWorld(params: WorldParams, deps: WorldDeps = {}): WorldProfile {
+  /** 先快照再计算：快照只留作者写的键，供下游接力。 */
+  const inputs = snapshotWorldInputs(params)
   const warnings: string[] = []
   const highlights: string[] = []
   const K = deps.constants ?? {}
@@ -712,6 +750,7 @@ export function generateWorld(params: WorldParams, deps: WorldDeps = {}): WorldP
     warnings,
     highlights,
     starNotes,
+    inputs,
   }
 }
 
