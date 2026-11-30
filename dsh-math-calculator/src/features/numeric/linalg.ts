@@ -45,7 +45,7 @@ export function toRows(matrix: unknown): number[][] {
     throw new CalcError(
       'invalid_argument',
       'matrix 要二维数组，例如 [[1,2],[3,4]]',
-      '收到：' + JSON.stringify(matrix).slice(0, 60),
+      '收到：' + String(JSON.stringify(matrix) ?? 'undefined').slice(0, 60),
     )
   }
   const rows = matrix as unknown[]

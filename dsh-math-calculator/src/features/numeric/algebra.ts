@@ -32,7 +32,16 @@
 
 import Algebrite from 'algebrite'
 import type { Engine } from '../../core/engine.js'
+import { create, all, type MathJsInstance } from 'mathjs'
 import { CalcError } from '../../core/errors.js'
+
+/**
+ * 浮点实例：数值扫描专用。
+ *
+ * 为什么不能用主引擎：主引擎是 BigNumber 配置，`2^x` 在 x=3800 时列宽爆炸，
+ * 单点求值就要几十毫秒；而扫描要打 6000 个点。浮点数足够（只用来判断符号变化）。
+ */
+const scanMath = create(all, { number: 'number', precision: 64 }) as MathJsInstance
 
 /** 代数结果。 */
 export interface AlgebraOutcome {
@@ -67,6 +76,40 @@ export function toAlgebrite(source: string): string {
  */
 export function fromAlgebrite(source: string): string {
   return source.replace(/\bpi\b/g, 'π').trim()
+}
+
+/**
+ * 把十进制小数常量转成分数表达式（`0.3` → `(3/10)`）。
+ *
+ * ## 为什么必须转
+ *
+ * algebrite 的 `roots` 是**精确**引擎，遇到浮点系数直接抛：
+ *
+ * ```
+ *   Algebrite.roots('0.3*x-200000', 'x')
+ *   → Stop: floating point numbers in polynomial
+ *   Algebrite.roots('(3/10)*x-200000', 'x')
+ *   → 2000000/3                                   ✅
+ * ```
+ *
+ * 不转的后果（2026-12-01 压力测试实测）：`solve "200000 = 0.3*x"`
+ * 走 nroots 兜底，nroots 输出 `666666.666667...`（尾部省略号），
+ * 解析失败 → 报 **no_solution**。真实需求「每公里 0.3 元，20 万够跑多少公里」
+ * 就这么算不出来。
+ *
+ * 转成分数后走精确路径，结果是干净的 `2000000/3`。
+ *
+ * @param source - 表达式
+ * @returns 小数已转成分数的表达式
+ */
+export function decimalConstantsToFractions(source: string): string {
+  return source.replace(/(?<![\w.])(\d+)\.(\d+)(?![\w.])/g, (_m, intPart: string, digits: string) => {
+    const denominator = 10n ** BigInt(digits.length)
+    const numerator = BigInt(intPart + digits)
+    const gcd = (a: bigint, b: bigint): bigint => (b === 0n ? a : gcd(b, a % b))
+    const g = gcd(numerator, denominator)
+    return '(' + String(numerator / g) + '/' + String(denominator / g) + ')'
+  })
 }
 
 /**
@@ -111,8 +154,13 @@ export function classifyEquation(
     'log', 'log10', 'log2', 'exp', 'sqrt', 'cbrt', 'abs', 'sign',
     'floor', 'ceil', 'round', 'max', 'min', 'pow', 'mod',
   ])
+  /**
+   * 科学计数法里的 `e8` 不是变量：`1.2e8` 曾被扫成一个未知数 `e8`，
+   * 于是 `50000*p = 0.5*1.2e8` 报「2 个未知数」。先抹掉指数部分再扫。
+   */
+  const symbolScan = equation.replace(/(?<=\d)[eE][+-]?\d+/g, '')
   const symbols: string[] = []
-  for (const match of equation.matchAll(/[A-Za-z_][A-Za-z0-9_]*/g)) {
+  for (const match of symbolScan.matchAll(/[A-Za-z_][A-Za-z0-9_]*/g)) {
     const name = match[0]
     if (!KNOWN.has(name) && !symbols.includes(name)) symbols.push(name)
   }
@@ -200,7 +248,8 @@ export function solveEquation(engine: Engine, equation: string): AlgebraOutcome 
    * 报「没有找到实数解」——**这个诊断是错的**。
    */
   const freeSymbols = new Set<string>()
-  for (const match of equation.matchAll(/[A-Za-z_][A-Za-z0-9_]*/g)) {
+  const symbolScan = equation.replace(/(?<=\d)[eE][+-]?\d+/g, '')
+  for (const match of symbolScan.matchAll(/[A-Za-z_][A-Za-z0-9_]*/g)) {
     const name = match[0]
     if (['pi', 'e', 'i', 'PI', 'E', 'tau', 'sin', 'cos', 'tan', 'asin', 'acos', 'atan', 'atan2', 'sinh', 'cosh', 'tanh', 'asinh', 'acosh', 'atanh', 'log', 'log10', 'log2', 'exp', 'sqrt', 'cbrt', 'abs', 'sign', 'floor', 'ceil', 'round', 'max', 'min', 'pow', 'mod'].includes(name)) continue
     if (/\./.test(name)) continue
@@ -216,30 +265,47 @@ export function solveEquation(engine: Engine, equation: string): AlgebraOutcome 
   const variable = classified.variable
   const source = toAlgebrite(classified.residual)
 
+  /**
+   * 精确引擎不吃浮点系数：转成分数再求根（见 `decimalConstantsToFractions`）。
+   * 转不了（如含函数调用）也无妨——原样交给 `roots`，失败再退 `nroots`。
+   */
+  const exactSource = decimalConstantsToFractions(source)
+
   /** 先试精确根。 */
   let text = ''
   try {
-    text = Algebrite.roots(source, variable).toString()
+    text = Algebrite.roots(exactSource, variable).toString()
   } catch {
     text = ''
   }
 
   /** 精确根失败或结果为空时，退回数值根。 */
+  let values: Array<number | { re: number; im: number }> = []
+  let numericNotice: string | undefined
   if (text === '' || text === '[]') {
     try {
       text = Algebrite.nroots(source, variable).toString()
+      values = parseRootList(text)
     } catch (error) {
-      throw new CalcError(
-        'invalid_argument',
-        '这个方程解不出来：' + equation + '（' +
-          (error instanceof Error ? error.message.slice(0, 60) : '未知原因') + '）',
-        '本实现支持多项式与线性方程。超越方程（含 sin/log/exp）请改用数值迭代。',
-      )
+      /**
+       * nroots 只认多项式：超越方程（exp/log/sin）会抛 "nroots: polynomial?"。
+       * 改走数值扫描 —— 真实问题里「故障率 0.5%/年，几年报废一半」全在这一类。
+       */
+      const scanned = scanNumericRoots(engine, source, variable)
+      if (scanned.length === 0) {
+        throw new CalcError(
+          'invalid_argument',
+          '这个方程解不出来：' + equation + '（' +
+            (error instanceof Error ? error.message.slice(0, 60) : '未知原因') + '）',
+          '超越方程在 ±1e4 内没扫到实根。确认变量是 ' + variable + '，且根落在这个范围里。',
+        )
+      }
+      values = scanned
+      numericNotice = '这是超越方程：用数值扫描求的实根（范围 ±1e4，精度约 1e-9）。'
     }
+  } else {
+    values = parseRootList(text)
   }
-
-  /** 解析 algebrite 的输出（`[-2,2]` 或 `2`）。 */
-  const values = parseRootList(text)
 
   if (values.length === 0) {
     throw new CalcError(
@@ -252,12 +318,140 @@ export function solveEquation(engine: Engine, equation: string): AlgebraOutcome 
   const isComplex = values.some((v) => typeof v !== 'number')
   const shown = values.map((v) => (typeof v === 'number' ? String(v) : formatComplex(v)))
 
+  const complexNotice = isComplex ? '解含复数根 —— 实数域内该方程无解。' : undefined
+  const notice = numericNotice === undefined
+    ? complexNotice
+    : complexNotice === undefined ? numericNotice : complexNotice + ' ' + numericNotice
+  const label = isComplex
+    ? '多项式精确解（含复数根，共 ' + values.length + ' 个）：'
+    : numericNotice === undefined ? '多项式精确解：' : '数值解（共 ' + values.length + ' 个）：'
+
   return {
-    result: (isComplex ? '多项式精确解（含复数根，共 ' + values.length + ' 个）：' : '多项式精确解：') +
-      variable + ' = ' + shown.join('，' + variable + ' = '),
+    result: label + variable + ' = ' + shown.join('，' + variable + ' = '),
     value: values,
-    notice: isComplex ? '解含复数根 —— 实数域内该方程无解。' : undefined,
+    notice,
   }
+}
+
+/**
+ * 扫描数值实根（超越方程兜底）。
+ *
+ * 为什么要有它：Algebrite 的 nroots 只认多项式，遇到 exp/log/sin 直接抛
+ * "nroots: polynomial?"。而真实问题里「0.5%/年故障率，几年报废一半」全是超越方程
+ * —— 报「解不出来」等于把最常见的一类需求挡在门外。
+ *
+ * 做法：分三档区间扫描符号变化，再二分到机器精度；根按相对误差去重。
+ * 只找实根（复根仍走 roots），最宽到 ±1e4。
+ *
+ * @param engine - 引擎
+ * @param residual - 已移项到一侧的表达式（求它等于 0 的点）
+ * @param variable - 变量名
+ * @returns 实根（升序、去重，最多 20 个）
+ */
+export function scanNumericRoots(engine: Engine, residual: string, variable: string): number[] {
+  /** 一次编译、多次求值：扫描 6000 个点，逐次 parse 会慢一个量级。 */
+  let compiled: { evaluate: (scope: Record<string, number>) => unknown } | null = null
+  try {
+    compiled = scanMath.parse(residual).compile() as { evaluate: (scope: Record<string, number>) => unknown }
+  } catch {
+    compiled = null
+  }
+
+  const evaluateAt = (x: number): number => {
+    try {
+      const raw = compiled !== null
+        ? compiled.evaluate({ [variable]: x })
+        : scanMath.evaluate(residual, { [variable]: x })
+      const n = typeof raw === 'number' ? raw : Number(raw)
+      return Number.isFinite(n) ? n : Number.NaN
+    } catch {
+      return Number.NaN
+    }
+  }
+
+  /**
+   * 真穿越才算根：exp 类函数在大自变量处下溢成 0，左右两边都是 0，
+   * 会被误判为「根」。要求根的两侧异号（单侧恰为 0 也收，那是精确零点）。
+   */
+  const isCrossing = (root: number): boolean => {
+    const delta = Math.max(1e-6, Math.abs(root) * 1e-6)
+    const left = evaluateAt(root - delta)
+    const right = evaluateAt(root + delta)
+    if (Number.isNaN(left) || Number.isNaN(right)) return false
+    if (left === 0 && right === 0) return false
+    return left === 0 || right === 0 || (left < 0) !== (right < 0)
+  }
+
+  const roots: number[] = []
+  /**
+   * 四档窗口从细到粗：细窗口保证小数根不漏，粗窗口保证慢衰减（t 上千）不漏。
+   * 最宽一档到 ±1e4 —— 与提示语文案一致（早先只扫到 ±1e3，文案却写 ±1e4）。
+   */
+  const windows = [
+    { from: -10, to: 10, step: 0.01 },
+    { from: -100, to: 100, step: 0.1 },
+    { from: -1e3, to: 1e3, step: 1 },
+    { from: -1e4, to: 1e4, step: 10 },
+  ]
+
+  for (const window of windows) {
+    let left = window.from
+    let leftValue = evaluateAt(left)
+    for (let x = window.from + window.step; x <= window.to + window.step / 2; x += window.step) {
+      const rightValue = evaluateAt(x)
+      if (!Number.isNaN(leftValue) && !Number.isNaN(rightValue)) {
+        if ((leftValue < 0) !== (rightValue < 0) || leftValue === 0 || rightValue === 0) {
+          let low = left
+          let high = x
+          let lowValue = leftValue
+          for (let i = 0; i < 80; i += 1) {
+            const middle = (low + high) / 2
+            if (middle === low || middle === high) break
+            const middleValue = evaluateAt(middle)
+            if (Number.isNaN(middleValue)) break
+            if (middleValue === 0) {
+              low = middle
+              high = middle
+              break
+            }
+            if ((lowValue < 0) === (middleValue < 0)) {
+              low = middle
+              lowValue = middleValue
+            } else {
+              high = middle
+            }
+          }
+          const found = (low + high) / 2
+          if (isCrossing(found)) roots.push(found)
+        }
+      }
+      left = x
+      leftValue = rightValue
+    }
+  }
+
+  /** 去重：相对误差 1e-6 内算同一个根。 */
+  const sorted = roots.filter((v) => Number.isFinite(v)).sort((a, b) => a - b)
+  const unique: number[] = []
+  for (const value of sorted) {
+    const last = unique[unique.length - 1]
+    if (last === undefined || Math.abs(value - last) > 1e-6 * Math.max(1, Math.abs(last))) {
+      unique.push(Number(value.toFixed(10)))
+    }
+  }
+  /**
+   * 上限 20：超过它说明根太密 —— 周期方程（sin(x)=0.5）在 ±1e4 内有上千个根，
+   * 截断出一段清单会让调用方以为「解就这些」。宁可明确拒绝，也不给假完整。
+   */
+  const MAX_ROOTS = 20
+  if (unique.length > MAX_ROOTS) {
+    throw new CalcError(
+      'invalid_argument',
+      '这个方程在 ±1e4 内找到 ' + unique.length + ' 个实根，根太密（像周期方程）',
+      'sin(x)=0.5 这类方程有无穷多解，列一段截断的根会误导。请把定义域写进方程（如 0<x<10），或改用 operation:"roots"。',
+    )
+  }
+  return unique
 }
 
 /**
@@ -308,7 +502,12 @@ function parseRootList(text: string): Array<number | { re: number; im: number }>
       out.push(Number(frac[1]) / Number(frac[2]))
       continue
     }
-    const n = Number(chunk)
+    /**
+     * `nroots` 会输出 `666666.666667...` 这种带尾部省略号的近似值，
+     * 直接 `Number()` 得 NaN 会让整条解被丢掉（看起来像「没有实数解」）。
+     */
+    const cleaned = chunk.replace(/\.\.\.$/, '')
+    const n = Number(cleaned)
     if (Number.isFinite(n)) out.push(Number(n.toFixed(10)))
   }
   return out

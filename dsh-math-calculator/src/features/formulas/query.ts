@@ -277,6 +277,12 @@ export function queryFormulas(
   const hits = index.search(trimmed).slice(0, limit)
 
   /**
+   * 命中对象只带 storeFields（id/name/expr/unit/desc/cat），params 不在其中。
+   * 不回查原表的话，「必填」一栏永远是「（无）」—— 与调用时报「缺必填参数」自相矛盾。
+   */
+  const byId = new Map(formulas.map((entry) => [entry.id, entry]))
+
+  /**
    * ## ★ 零命中的真正判据：**过滤后还有没有有效 token**
    *
    * 实测（2026-11-13）：查「zzzz不存在」时 minisearch 仍返回 3 条 ——
@@ -382,7 +388,7 @@ export function queryFormulas(
   lines.push('')
 
   for (const hit of hits) {
-    const entry = hit as unknown as FormulaEntry & { score: number }
+    const entry = byId.get(String((hit as unknown as { id: string }).id)) ?? (hit as unknown as FormulaEntry & { score: number })
     const marker = isExact(entry) ? '' : '  （近似）'
     lines.push('  ' + entry.id + '  —— ' + entry.name + marker)
     lines.push('     ' + entry.expr)
@@ -406,7 +412,7 @@ export function queryFormulas(
       count: hits.length,
       exactCount: exact.length,
       results: hits.map((h) => {
-        const entry = h as unknown as FormulaEntry & { score: number }
+        const entry = byId.get(String((h as unknown as { id: string }).id)) ?? (h as unknown as FormulaEntry)
         return {
           id: entry.id,
           name: entry.name,
@@ -441,12 +447,14 @@ export interface SearchHit {
 export function searchFormulas(formulas: FormulaEntry[], query: string): SearchHit[] {
   const index = getIndex(formulas)
   const hits = index.search(query)
+  const byId = new Map(formulas.map((entry) => [entry.id, entry]))
   /** 与 `queryFormulas` 用**同一套** token 归一与判据。 */
   const segmented = tokenizeChinese(query)
   const onlySegmented = segmented.filter((t) => t !== query.toLowerCase())
   const tokens = onlySegmented.length > 0 ? onlySegmented : [query.toLowerCase()]
   return hits.map((h) => {
-    const entry = h as unknown as FormulaEntry
+    /** 命中对象不带 params，回查原表才有「必填」信息（与 queryFormulas 同一处理）。 */
+    const entry = byId.get(String((h as unknown as { id: string }).id)) ?? (h as unknown as FormulaEntry)
     return {
       entry,
       score: (h as unknown as { score: number }).score,

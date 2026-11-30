@@ -4,6 +4,40 @@
 
 ## [未发布]
 
+### 修：压力测试第四批 —— 超越方程解不出、公式必填栏恒为「（无）」、eigen 按 help 写法崩
+
+**来源**：拿 39 份真实对话导出（《战锤 40K 世界观推演》1106 万字）里的原始提问逐条模拟调用，暴露三处真实缺陷。
+
+**缺陷① 超越方程一律「解不出来」**：真实需求「合金在大气里衰减到一半要多久」→ `solve 'exp(-0.005*t) = 0.5'` 报 `invalid_argument: 这个方程解不出来（Stop: nroots: polynomial?）`。`x^2 = 2^x`、`100*e^(-t/5) - 20*t*e^(-t/5) = 0` 同样全灭 —— 而衰减、饱和、交点这类方程在工程推演里比多项式多得多。
+
+改法：`nroots` 失败后回落到数值扫描求根（`scanNumericRoots`：三档窗口 ±10 / ±100 / ±1e3 逐段判符号 + 二分 80 次 + 下溢伪根过滤 + 去重），并用浮点引擎做扫描（BigNumber 下 `2^3800` 单点求值几十毫秒，扫 6000 点要 16 秒）。结果带 notice「这是超越方程：用数值扫描求的实根」。
+
+锚点：`exp(-0.005t) = 0.5` → 138.629436（= ln2/0.005）；`x^2 = 2^x` → −0.7666647 / 2 / 4；极值方程 → 5（220ms 首调、34ms 后续）。精确解不受影响：`2x+4=10` → 3、「x^2−5x+6=0」→ 2、3。
+
+**缺陷② 公式检索的「必填」栏永远是「（无）」**：`formulas query="逃逸速度"` 说 escape_velocity 无必填，真调用却报「缺必填参数：M、r」。根因是检索用 MiniSearch 的命中对象，而 `storeFields` 只有 id/name/expr/unit/desc/cat，不含 params。改法：命中后按 id 回查原表（`queryFormulas` 与 `searchFormulas` 都改）。现在显示「必填: M, r | 可选: G=6.6743e-11」。
+
+**缺陷③ eigen 按 help 教的写法调用直接崩**：help 的线性代数主题示例写 `{expression:"eigen([[2,0],[0,3]])"}`，而 dispatch 的 eigen 只读 `matrix` —— undefined 走进错误消息构造，碰 `JSON.stringify(undefined).slice`，抛 `TypeError: Cannot read properties of undefined (reading 'slice')`。这是本项目第四次踩「JSON.stringify(undefined) 没有 .slice」这个坑，前三次都在测试里，这次进了产品代码。
+
+改法：eigen 同时接受 `matrix` 与 `expression`（新增私有 `matrixFromExpression`，取第一个括号配平段再 JSON.parse）；缺参报 `missing_params`；`toRows` 的错误消息对 undefined 兜底。
+
+顺带记一笔容易踩的入口错：线性代数**没有** `operation:"linalg"` —— help 的主题名是 linalg，但 operation 是 `matrix`（矩阵画像）/ `system`（解方程组）/ `eigen`。help 已能按 matrix、eigen 别名反查到同一主题。
+
+**守护**：`test-v3/r153-solve-transcendental-eigen.mjs` 25 项全绿（超越方程 4 例含「无实根要明确报错」、精确解不退化 3 例、公式必填栏 5 例含「零命中仍零命中」、eigen 两种写法与缺参 5 例、矩阵入口 3 例）。
+
+
+### 修：压力测试第三批 —— 小数系数解不出、科学计数法被当未知数、单位换算短语不识别
+
+**缺陷① 小数系数的方程一律 `no_solution`**：真实提问「每公里 0.3 元，20 万够跑多少公里」→ `solve '200000 = 0.3*x'` 报「这个方程没有找到实数解」。根因两层：algebrite 的 `roots()` 是精确引擎，遇浮点系数直接抛 `Stop: floating point numbers in polynomial`；退到 `nroots` 后输出 `666666.666667...`（尾部省略号），`Number(chunk)` 得 NaN，整条解被丢掉。
+
+改法：`decimalConstantsToFractions()` 在交给 `roots` 前把小数常量转成分数表达式（`0.3` → `(3/10)`），走精确路径；`parseRootList` 再剥掉尾部省略号兜底。锚点：`0.3x = 200000` → 666666.666…（精确 2000000/3）。
+
+**缺陷② 科学计数法的 `e8` 被当成未知数**：`solve '50000*p = 0.5*1.2e8'` 报 `singular: 2 个未知数`。变量扫描的标识符规则把 `1.2e8` 里的 `e8` 匹配成变量名，跳过列表只有 `e`。改法：扫符号前先抹掉指数部分。锚点 → 1200。
+
+**缺陷③ `units` 收到「1 tce to GJ」静默回 469 条单位族目录**：问题在于 `unitFrom` / `unitTo` 皆空就判成「概览」，而句中明明写了换算 —— 调用方拿到一屏目录却没有数。同一个表达式交给 `evaluate` 却能算对（29.3076 GJ），两个入口行为不一致。
+
+改法：`units` 新增 `parseConversionPhrase()` 解析「<数值> <源> to/in/->/→/换算成/换算为 <目标>」（非贪婪，保证 `1 in to cm` 的 from 解析成英寸）；解析不出而 expression 非空时在概览里带 notice 说明「这不是换算结果」。锚点：`1 tce to GJ` → 29.3076、`1 bbl to L` → 158.98729493、`1 in to cm` → 2.54、`2 km to m` → 2000。
+
+**守护**：`test-v3/r154-solve-decimal-units-phrase.mjs` 20 项全绿（含成对断言：`gallon` 有口径提示、`gallonus` 无提示；`unitValue` 优先于 expression）。
 
 ### 新增：四个「写了没接线」的模块接上真实入口
 

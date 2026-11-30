@@ -72,6 +72,35 @@ export interface UnitsOutcome {
 }
 
 /**
+ * 从自然写法里解析换算对（`1 tce to GJ`、`1 bbl in L`、`2 km -> m`）。
+ *
+ * ## 为什么 `units` 要认这种写法
+ *
+ * 2026-12-01 压力测试实测：传 `{operation:"units", expression:"1 tce to GJ"}`，
+ * 旧实现只看 `unitFrom`/`unitTo`，两者皆空 → 判定「没给换算」→ 回 469 条单位族目录。
+ * 调用方以为拿到了答案，实际拿到一坨清单。
+ *
+ * 而同样写法交给 `evaluate` 能算对（`1 tce to GJ` → 29.3076 GJ）——
+ * 两个 operation 行为不一致，调用方无从预判。这里补上解析。
+ *
+ * 注意 `in` 兼作英寸：`1 in to cm` 里 `from` 必须解析成 `in`（英寸），
+ * 正则用非贪婪并把介词单独匹配，正是为此。
+ *
+ * @param source - 表达式（`1 tce to GJ`）
+ * @returns 数值与源/目标单位；不像换算写法时返回 null
+ */
+export function parseConversionPhrase(source: string): { value: number; from: string; to: string } | null {
+  const match = /^\s*(-?\d*\.?\d+(?:[eE][+-]?\d+)?)?\s*(.+?)\s+(?:to|in|->|→|换算成|换算为)\s+(.+?)\s*$/.exec(source)
+  if (match === null) return null
+  const from = (match[2] ?? '').trim()
+  const to = (match[3] ?? '').trim()
+  if (from === '' || to === '') return null
+  const value = match[1] === undefined ? 1 : Number(match[1])
+  if (!Number.isFinite(value)) return null
+  return { value, from, to }
+}
+
+/**
  * 单位换算。
  *
  * @param engine - 引擎

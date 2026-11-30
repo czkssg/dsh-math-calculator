@@ -55,7 +55,7 @@ import { findRoots, solveEquation, symbolicOperation } from './features/numeric/
 import { eigenValues, matrixProfile, solveLinearSystem } from './features/numeric/linalg.js'
 import { describe, distribution, regression } from './features/numeric/stats.js'
 import { solveOde, solveRecurrence } from './features/numeric/ode.js'
-import { convertUnits, describeUnit } from './features/numeric/units.js'
+import { convertUnits, describeUnit, parseConversionPhrase } from './features/numeric/units.js'
 import { evaluateFormula } from './features/formulas/evaluate.js'
 import { solveFor } from './features/formulas/solve-for.js'
 import { buildRelationIndex, relationReason, type RelationIndex } from './features/formulas/relations.js'
@@ -1526,8 +1526,17 @@ export function dispatchNew(operation: string, rawArgs: Record<string, unknown>)
     case 'matrix':
       return toOutcome(matrixProfile(buildEngine(), args['matrix'], displayPrecisionOf(args)))
 
-    case 'eigen':
-      return toOutcome(eigenValues(buildEngine(), args['matrix']))
+    case 'eigen': {
+      /**
+       * 两种写法都收：matrix 直接给方阵，或按 help 教的 expression:"eigen([[...]])"。
+       * 以前只读 matrix —— 照 help 写会拿 undefined 进去，崩在内部 JSON.stringify(undefined).slice。
+       */
+      const eigenMatrix = args['matrix'] ?? matrixFromExpression(args['expression'])
+      if (eigenMatrix === undefined) {
+        throw new CalcError('missing_params', 'eigen 需要方阵 matrix', '例如 {operation:"eigen", matrix:[[2,0],[0,3]]}。')
+      }
+      return toOutcome(eigenValues(buildEngine(), eigenMatrix))
+    }
 
     case 'system':
       /**
@@ -1598,8 +1607,23 @@ export function dispatchNew(operation: string, rawArgs: Record<string, unknown>)
     }
 
     case 'units': {
-      const from = typeof args['unitFrom'] === 'string' ? args['unitFrom'] : ''
-      const to = typeof args['unitTo'] === 'string' ? args['unitTo'] : ''
+      let from = typeof args['unitFrom'] === 'string' ? args['unitFrom'] : ''
+      let to = typeof args['unitTo'] === 'string' ? args['unitTo'] : ''
+      let value = typeof args['unitValue'] === 'number' ? args['unitValue'] : 1
+      /**
+       * 自然写法兜底：`expression:"1 tce to GJ"` 也算换算请求。
+       *
+       * 只认 unitFrom/unitTo 时，这种写法会掉进下面的「概览」分支，
+       * 回一坨单位目录——看着像结果，其实什么都没算。
+       */
+      if (from === '' && typeof args['expression'] === 'string') {
+        const phrase = parseConversionPhrase(args['expression'])
+        if (phrase !== null) {
+          from = phrase.from
+          to = phrase.to
+          if (args['unitValue'] === undefined) value = phrase.value
+        }
+      }
       /** 不带参数 → 单位族概览（help 承诺过；此前报错）。 */
       if (from === '') {
         const data = dataOf<{ ALL_UNITS?: Array<Record<string, unknown>> }>('units', 'units.json', { ALL_UNITS: [] })
@@ -1616,10 +1640,17 @@ export function dispatchNew(operation: string, rawArgs: Record<string, unknown>)
           lines.push('  ' + dimension.padEnd(18) + String(names.length).padEnd(6) + names.slice(0, 6).join(' / ') + (names.length > 6 ? ' …' : ''))
         }
         lines.push('', '  ★ 换算：unitValue + unitFrom + unitTo；只给 unitFrom（不给 unitTo）→ 看该单位信息。')
-        return { result: lines.join('\n'), value: { families: sorted.map(([dimension, names]) => ({ dimension, count: names.length, examples: names.slice(0, 6) })) } } as never
+        /**
+         * expression 里显然在问一个数（写了东西却没解析出换算对）时，必须说清楚
+         * 「目录不是结果」，否则调用方会把单位清单误当换算答案。
+         */
+        const literal = typeof args['expression'] === 'string' ? args['expression'].trim() : ''
+        const notice = literal === ''
+          ? undefined
+          : 'expression「' + literal + '」里没有识别到换算对。换算请写 `<数值> <源单位> to <目标单位>`（如 `1 tce to GJ`），或直接给 unitFrom + unitTo。下面的单位族概览不是换算结果。'
+        return { result: lines.join('\n'), notice, value: { families: sorted.map(([dimension, names]) => ({ dimension, count: names.length, examples: names.slice(0, 6) })) } } as never
       }
       if (to === '') return toOutcome(describeUnit(buildEngine(), from))
-      const value = typeof args['unitValue'] === 'number' ? args['unitValue'] : 1
       return toOutcome(convertUnits(buildEngine(), value, from, to, bool(args, 'terse') === true, displayPrecisionOf(args)))
     }
 
@@ -2001,6 +2032,40 @@ function normalizeArgs(raw: Record<string, unknown>): Record<string, unknown> {
 }
 
 /** 把新实现的 {result,value,notice,ok?} 转成统一返回。 */
+/**
+ * 从 `eigen([[...]])` 或 `[[...]]` 这类文本里取出矩阵字面量。
+ *
+ * help 里对 eigen 的示例写的是 expression 形式；dispatch 只读 matrix 时，
+ * 照示例写就会把 undefined 送进求值函数（真崩过）。这里把两种写法统一。
+ *
+ * @param value - 可能是 expression 文本的入参
+ * @returns 解析出的矩阵；不像矩阵时返回 undefined
+ */
+function matrixFromExpression(value: unknown): unknown {
+  if (typeof value !== 'string') return undefined
+  const text = value.trim()
+  const start = text.indexOf('[')
+  if (start < 0) return undefined
+  let depth = 0
+  let end = -1
+  for (let i = start; i < text.length; i += 1) {
+    if (text[i] === '[') depth += 1
+    else if (text[i] === ']') {
+      depth -= 1
+      if (depth === 0) {
+        end = i
+        break
+      }
+    }
+  }
+  if (end < 0) return undefined
+  try {
+    return JSON.parse(text.slice(start, end + 1))
+  } catch {
+    return undefined
+  }
+}
+
 function toOutcome(outcome: { result: string; value: unknown; notice?: string; ok?: boolean }): DispatchOutcome {
   return {
     result: outcome.result,
