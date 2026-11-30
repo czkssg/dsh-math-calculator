@@ -1,12 +1,12 @@
 /** 56 领域「子能力穷举清单与工作流」文档的机器守护。
  *
- * docs/子能力穷举清单.md 把 56 个一级领域拆到 411 个二级子能力，逐项标状态与所属批次，
+ * docs/子能力穷举清单.md 把 56 个一级领域拆到 412 个二级子能力，逐项标状态与所属批次，
  * 再排成 19 批工作流。它是后续开发的排期表——批次项数、状态计数、锚点都不能随口改。
  * 腐坏方式很具体：做了一批却忘了把 ✗ 改 ✓，或改了统计数字没改表格，或批次少一行。
  *
  * 本套件只读文件、不启动内核（毫秒级），断言八件事：
  *   1. 逐域表 56 行齐全、编号 1..56 连续；
- *   2. 三列计数合计 = 411 / 341 / 7 / 63，且与开头口径表一致；
+ *   2. 三列计数合计 = 412 / 348 / 6 / 58，且与开头口径表一致；
  *   3. 状态标记只取 ✓ / ◐ / ✗ 三种；
  *   4. 批次表 19 行、W1..W19 齐全、项数合计 244；
  *   5. 不自相矛盾：无批号项（✓ + ◐ + ✗）之和 = 总数 - 批次合计；
@@ -46,10 +46,10 @@ for (const l of domRows) {
   if (subs.length < 2) thin += 1
 }
 assert('编号 1..56 连续', nums.every((n, i) => n === i + 1), nums.slice(0, 5).join(','))
-assert('已实现合计 341', c0 === 341, 'got ' + c0)
-assert('部分实现合计 7', c1 === 7, 'got ' + c1)
-assert('缺失合计 63', c2 === 63, 'got ' + c2)
-assert('三列合计 411', c0 + c1 + c2 === 411, 'got ' + (c0 + c1 + c2))
+assert('已实现合计 348', c0 === 348, 'got ' + c0)
+assert('部分实现合计 6', c1 === 6, 'got ' + c1)
+assert('缺失合计 58', c2 === 58, 'got ' + c2)
+assert('三列合计 412', c0 + c1 + c2 === 412, 'got ' + (c0 + c1 + c2))
 assert('每个领域至少 2 个子能力', thin === 0, 'thin=' + thin)
 
 // ---- 口径表数字必须与表格一致 ----
@@ -58,12 +58,12 @@ function stat(name) {
   for (const l of lines) { const m = l.match(re); if (m) return Number(m[1]) }
   return null
 }
-assert('口径表总数 = 411', stat('子能力总数') === 411, stat('子能力总数'))
-assert('口径表已实现 = 341', stat('已实现 ✓') === 341, stat('已实现 ✓'))
-assert('口径表部分 = 7', stat('部分实现 ◐') === 7, stat('部分实现 ◐'))
-assert('口径表缺失 = 63', stat('缺失 ✗') === 63, stat('缺失 ✗'))
-assert('口径表进入批次 = 39', stat('进入 19 批') === 39, stat('进入 19 批'))
-assert('口径表不进入批次 = 31', stat('不进入批次') === 31, stat('不进入批次'))
+assert('口径表总数 = 412', stat('子能力总数') === 412, stat('子能力总数'))
+assert('口径表已实现 = 348', stat('已实现 ✓') === 348, stat('已实现 ✓'))
+assert('口径表部分 = 6', stat('部分实现 ◐') === 6, stat('部分实现 ◐'))
+assert('口径表缺失 = 58', stat('缺失 ✗') === 58, stat('缺失 ✗'))
+assert('口径表进入批次 = 32', stat('进入 19 批') === 32, stat('进入 19 批'))
+assert('口径表不进入批次 = 32', stat('不进入批次') === 32, stat('不进入批次'))
 assert('口径表需外部库 = 20', stat('需外部库') === 20, stat('需外部库'))
 assert('口径表不做 = 10', stat('明确不做') === 10, stat('明确不做'))
 
@@ -90,10 +90,10 @@ for (const l of domRows) {
     noBatch[m] += (txt.match(re) || []).length
   }
 }
-assert('无批号 ✓ = 341（已完成项都不需批次）', noBatch['✓'] === 341, 'got ' + noBatch['✓'])
+assert('无批号 ✓ = 348（已完成项都不需批次）', noBatch['✓'] === 348, 'got ' + noBatch['✓'])
 assert('无批号 ◐ = 1（表格输出）', noBatch['◐'] === 1, 'got ' + noBatch['◐'])
-assert('无批号 ✗ = 30（需库 20 + 不做 10）', noBatch['✗'] === 30, 'got ' + noBatch['✗'])
-assert('无批号合计 = 411 - 39', noBatch['✓'] + noBatch['◐'] + noBatch['✗'] === 411 - 39, String(noBatch['✓'] + noBatch['◐'] + noBatch['✗']))
+assert('无批号 ✗ = 31（需库 20 + 不做 10 + RS 码）', noBatch['✗'] === 31, 'got ' + noBatch['✗'])
+assert('无批号合计 = 412 - 32', noBatch['✓'] + noBatch['◐'] + noBatch['✗'] === 412 - 32, String(noBatch['✓'] + noBatch['◐'] + noBatch['✗']))
 
 // ---- 第四节声明 ----
 assert('第四节写明需外部库 20 项', doc.includes('需外部库（20 项）'))

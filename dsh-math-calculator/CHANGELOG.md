@@ -4,6 +4,26 @@
 
 ## [未发布]
 
+### W17：信号与信息论（signalproc 扩 + info 扩，7 项子能力）
+
+- `signalproc` 扩 3 个 op：`window`（hann/hamming/blackman/kaiser/rectangular，给权重、相干增益、ENBW）、
+  `freqresp`（状态空间 a/b/c/d 在给定角频率点上的幅值/相位/dB、极点与稳定判据）、
+  `pid`（Ziegler-Nichols 三档：classic / someovershoot / noovershoot，给 Kp/Ti/Td 与 Ki/Kd）；不带 op 仍是原三个。
+  结构缺陷同批修：原函数第一行无条件解析 `signal`，window/freqresp/pid 即便传了参数也报缺参 —— 改为分支内按需解析。
+- `info` 扩 4 个 op：`kl`（KL 散度，q 分量取 0 而 p 为正时明确报 DOMAIN_ERROR 而不是给 Infinity）、
+  `hamming`（Hamming(7,4) 编码/译码，给 syndrome 与纠正位）、`huffman`（最优前缀码：码字/码长/平均码长/熵/冗余/Kraft 和）、
+  `ratedistortion`（二元等概源 1−H(D)、高斯源 0.5·log2(sigma^2/D)）。
+- 修一处语义陷阱：`huffman` 原用 `optimal` 表示「冗余为 0」，经典例会显示 false（Huffman 恒为最优前缀码）→
+  拆成 `optimalPrefixCode`（恒 true）与 `zeroRedundancy`（冗余为 0 才 true）。
+- 实测锚点：Hamming 数据 1011 → 码字 0110011，翻转第 3 位后 syndrome=3 并还原；
+  Huffman 经典频率（45/13/12/16/9/5）平均码长 2.24、熵 2.21988、Kraft 和 1；KL(p||q)=0.207519；
+  Hann 窗 n=4 的 ENBW 是 2 bin（n=256 时趋近 1.5，短窗离散 ENBW 不等于解析值）；
+  一阶 1/(s+1) 在 omega=1 幅值 0.70711、相位 −45 度；ZN(Ku=2,Tu=4) → Kp 1.2 / Ti 2 / Td 0.5；二元源 R(0.1)=0.531004。
+- 接线：`kernelKeys` 与 `PARAMETER_SPEC` 各补 12 / 11 个参数
+  （windowName / windowParam / frequencies / d / ku / tu / qProbabilities / bits / symbols / freqs / distortion / sourceVar），
+  `n` 与 `method` 的说明补上 window 点数与 pid 整定法的用途；两项能力自述同步 op 清单。
+- 测试：新增 `test-v3/r143-kernel-w17.mjs`（51 项全绿，含未知 op、未知窗名、未知整定法必须报错）；
+  `r126` 口径同步 ✓348 / ◐6 / ✗58（总数 412：Hamming 与 RS 码拆成两项后 +1）、进入批次 32。
 ### W16：拓扑、范畴与格论（homology / category / order 扩，operator / algebra / numberfield 顺带，23 项子能力）
 
 - `homology` 扩 4 个 op：`simplicial`（单纯复形，给极大面自动算所有面与边界算子）、`cw`（只给各维胞腔个数，按维度反推 Betti 与 Euler 数）、

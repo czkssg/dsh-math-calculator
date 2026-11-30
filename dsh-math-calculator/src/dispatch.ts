@@ -911,6 +911,19 @@ export function dispatchNew(operation: string, rawArgs: Record<string, unknown>)
         'terms',
         'seriesLength',
         'localDegree',
+        // W17 信号与信息论：窗函数参数、频响频率点、KL/码字/信源符号/失真与 ZN 整定
+        'windowName',
+        'windowParam',
+        'frequencies',
+        'qProbabilities',
+        'bits',
+        'symbols',
+        'freqs',
+        'distortion',
+        'sourceVar',
+        'ku',
+        'tu',
+        'd',
 ])
       // degree 不再改写成 order：PCE/doe 需要真.degree（内置 regression 走 non-kernel 分支不受影响）
       const aliases: Record<string, string> = { expression: 'expr', variable: 'var' }

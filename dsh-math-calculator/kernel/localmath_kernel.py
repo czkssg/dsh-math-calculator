@@ -206,11 +206,13 @@ CAPABILITIES = {
                  "params": ["op", "map", "x0?", "steps?", "parameter?"],
                  "desc": "op=lyapunov/bifurcation；map 为一维映射表达式（用 x 与 r）"},
     "info": {"domain": "information_theory", "engine": "numpy",
-             "params": ["op", "joint?", "probabilities?", "error_rate?"],
-             "desc": "op=entropy/mutual_info/bsc_capacity；entropy 用 probabilities（p 与工具参数撞类型）"},
+             "params": ["op", "joint?", "probabilities?", "qProbabilities?", "error_rate?",
+                        "bits?", "symbols?", "freqs?", "distortion?", "sourceVar?"],
+             "desc": "op=entropy/mutual_info/bsc_capacity/kl/hamming/huffman/ratedistortion；entropy 用 probabilities（p 与工具参数撞类型）；kl 用 probabilities 与 qProbabilities；hamming 用 bits（4 位编码、7 位译码纠单错）；huffman 用 freqs（+symbols）；ratedistortion 用 distortion（+sourceVar 走高斯源，否则二元源）"},
     "signalproc": {"domain": "signal_processing", "engine": "numpy",
-                   "params": ["op", "signal", "kernel?", "cutoff?"],
-                   "desc": "op=convolve/lowpass/moving_average"},
+                   "params": ["op", "signal?", "kernel?", "cutoff?", "windowName?", "n?",
+                              "windowParam?", "frequencies?", "a?", "b?", "c?", "d?", "ku?", "tu?", "method?"],
+                   "desc": "op=convolve/lowpass/moving_average/window/freqresp/pid；前三个需要 signal；window 用 windowName+n（kaiser 另给 windowParam=beta）；freqresp 用 a/b/c/d+frequencies（角频率 rad/s）；pid 用 ku+tu（method=zn/someovershoot/noovershoot）"},
 "lie": {"domain": "lie_algebra", "engine": "sympy",
             "params": ["op", "algebra", "vector?", "matrix?", "j?", "generators?"],
             "desc": "op=cartan（默认：Cartan 矩阵）/roots（正根坐标）/weyl（Weyl 群阶）/expmap（vector→so(3) Rodrigues，matrix→expm）/casimir（A1 给 j → j(j+1)；或给 generators 算 sum T_a^2 本征值）"},
@@ -6004,9 +6006,24 @@ def cap_dynamics(args):
 
 
 def cap_info(args):
+    """信息论与编码：熵、互信息、信道容量、KL 散度、Hamming 码、Huffman 编码、率失真。"""
+
     import numpy as np
+    import math
 
     op = (args.get("op") or "entropy").lower()
+
+    def probabilities(raw, label):
+        if not isinstance(raw, list) or not raw:
+            raise RpcError("ARITY_MISMATCH", label + " 需要非空概率数组", "")
+        prob = np.array(need_number_list(raw, label), dtype=float)
+        if np.any(prob < 0):
+            raise RpcError("DOMAIN_ERROR", label + " 概率不能为负", "")
+        total = float(prob.sum())
+        if total <= 0:
+            raise RpcError("DOMAIN_ERROR", label + " 概率之和必须为正", "")
+        return prob / total
+
     if op == "bsc_capacity":
         error = float(args.get("error_rate") if args.get("error_rate") is not None else 0.1)
         if not 0 <= error <= 1:
@@ -6018,6 +6035,7 @@ def cap_info(args):
             capacity = 1.0 - h
         return {"value": "BSC 信道容量 = {:.6g} bit/符号（误码率 {}）".format(float(capacity), error),
                 "numeric": float(capacity), "precision": "numeric", "engine": "numpy"}
+
     if op in ("entropy", "mutual_info"):
         joint = args.get("joint")
         if op == "mutual_info":
@@ -6035,30 +6053,217 @@ def cap_info(args):
             value = float(terms.sum())
             return {"value": "互信息 = {:.6g} bit".format(value), "numeric": value,
                     "precision": "numeric", "engine": "numpy"}
-        distribution = args.get("probabilities")
-        if not isinstance(distribution, list):
-            raise RpcError("ARITY_MISMATCH", "entropy 需要 p（概率分布）", "")
-        prob = np.array(need_number_list(distribution, "p"), dtype=float)
-        if np.any(prob < 0):
-            raise RpcError("DOMAIN_ERROR", "概率不能为负", "")
-        total = prob.sum()
-        if total <= 0:
-            raise RpcError("DOMAIN_ERROR", "概率之和必须为正", "")
-        prob = prob / total
+        prob = probabilities(args.get("probabilities"), "p")
         with np.errstate(divide="ignore", invalid="ignore"):
             value = float(-np.where(prob > 0, prob * np.log2(prob), 0.0).sum())
         return {"value": "熵 = {:.6g} bit（{} 个取值）".format(value, prob.size),
                 "numeric": value, "precision": "numeric", "engine": "numpy"}
-    raise RpcError("NO_CAPABILITY", "未知 info op：" + op, "可用：entropy/mutual_info/bsc_capacity")
+
+    if op in ("kl", "kld", "kl_divergence"):
+        p = probabilities(args.get("probabilities"), "p")
+        q = probabilities(args.get("qProbabilities"), "q")
+        if p.size != q.size:
+            raise RpcError("ARITY_MISMATCH", "p 与 q 长度必须一致",
+                           "{} vs {}；KL 只在同一支撑集上定义".format(p.size, q.size))
+        # q 为 0 而 p>0 时 KL = +∞。返回 Infinity 会被 _json_safe 变成 null，
+        # 调用方拿到的是「没有值」而不是「发散」，所以这里明确报错。
+        divergent = [i for i in range(p.size) if q[i] <= 0 and p[i] > 0]
+        if divergent:
+            raise RpcError("DOMAIN_ERROR",
+                           "q 在第 {} 项为 0 而 p 为正，KL 散度发散（+∞）".format(divergent[0] + 1),
+                           "q 必须在 p 的支撑集上严格为正；绝对连续的近似请给一个很小的正数")
+        with np.errstate(divide="ignore", invalid="ignore"):
+            value = float(np.where(p > 0, p * np.log2(p / q), 0.0).sum())
+        if abs(value) < 1e-15:
+            value = 0.0  # 浮点残差：p=q 时 KL 应精确为 0
+        return {"value": "KL 散度 D(p||q) = {:.6g} bit（{} 个取值，非负）".format(value, p.size),
+                "numeric": value, "precision": "numeric", "engine": "numpy",
+                "unit": "bit", "sampleSpace": int(p.size),
+                "note": "D(p||q) 非负且一般不对称；bit 单位（底 2）"}
+
+    if op in ("hamming", "hamming74"):
+        raw = args.get("bits")
+        if not isinstance(raw, list) or not raw:
+            raise RpcError("ARITY_MISMATCH", "hamming 需要 bits 数组",
+                           "4 位当数据做编码，7 位当码字做译码")
+        bits = [1 if int(v) & 1 else 0 for v in need_number_list(raw, "bits")]
+        if any(int(v) not in (0, 1) for v in need_number_list(raw, "bits")):
+            raise RpcError("DOMAIN_ERROR", "bits 只能取 0 或 1", "")
+        if len(bits) == 4:
+            d1, d2, d3, d4 = bits
+            # 排列 [p1, p2, d1, p4, d2, d3, d4]：syndrome 位权 1/2/4 正好等于位置号
+            p1 = d1 ^ d2 ^ d4
+            p2 = d1 ^ d3 ^ d4
+            p4 = d2 ^ d3 ^ d4
+            code = [p1, p2, d1, p4, d2, d3, d4]
+            return {"value": "Hamming(7,4) 编码：数据 {} → 码字 {}".format(
+                        "".join(str(v) for v in bits), "".join(str(v) for v in code)),
+                    "numeric": float(sum(code)), "precision": "exact",
+                    "engine": "closed-form", "code": code, "data": bits,
+                    "parityPositions": [1, 2, 4], "dataPositions": [3, 5, 6, 7]}
+        if len(bits) == 7:
+            s1 = bits[0] ^ bits[2] ^ bits[4] ^ bits[6]
+            s2 = bits[1] ^ bits[2] ^ bits[5] ^ bits[6]
+            s4 = bits[3] ^ bits[4] ^ bits[5] ^ bits[6]
+            position = s1 + 2 * s2 + 4 * s4
+            corrected = list(bits)
+            if 1 <= position <= 7:
+                corrected[position - 1] ^= 1
+            data = [corrected[2], corrected[4], corrected[5], corrected[6]]
+            recount = (corrected[0] ^ corrected[2] ^ corrected[4] ^ corrected[6],
+                       corrected[1] ^ corrected[2] ^ corrected[5] ^ corrected[6],
+                       corrected[3] ^ corrected[4] ^ corrected[5] ^ corrected[6])
+            if position == 0:
+                summary = "码字无错"
+            elif any(recount):
+                summary = "校验位仍有残留错误（第 {} 位纠不了，可能发生双位错）".format(position)
+            else:
+                summary = "第 {} 位出错，已纠正".format(position)
+            return {"value": "Hamming(7,4) 译码：syndrome={}，{}；数据 {}".format(
+                        position, summary, "".join(str(v) for v in data)),
+                    "numeric": float(position), "precision": "exact",
+                    "engine": "closed-form", "syndrome": position,
+                    "errorPosition": position if position else None,
+                    "correctedCode": corrected, "data": data,
+                    "note": "Hamming 距离 3：保证纠正 1 位、检出 2 位；双位错会被当成另一个单错纠正"}
+        raise RpcError("ARITY_MISMATCH", "bits 长度必须是 4（编码）或 7（译码）",
+                       "收到 {}".format(len(bits)))
+
+    if op in ("huffman", "huff"):
+        freq_raw = args.get("freqs")
+        if not isinstance(freq_raw, list) or not freq_raw:
+            raise RpcError("ARITY_MISMATCH", "huffman 需要 freqs（频率或计数数组）", "")
+        weights = [float(v) for v in need_number_list(freq_raw, "freqs")]
+        if any(v < 0 for v in weights):
+            raise RpcError("DOMAIN_ERROR", "freqs 不能为负", "")
+        total = sum(weights)
+        if total <= 0:
+            raise RpcError("DOMAIN_ERROR", "freqs 之和必须为正", "")
+        # 只保留正频率符号：零频率符号不消耗码字（否则会让 Kraft 和小于 1 却看似合法）
+        pairs = []
+        symbol_raw = args.get("symbols")
+        labels = None
+        if isinstance(symbol_raw, list) and symbol_raw:
+            if len(symbol_raw) != len(weights):
+                raise RpcError("ARITY_MISMATCH", "symbols 与 freqs 必须等长", "")
+            labels = [str(v) for v in symbol_raw]
+        for index, weight in enumerate(weights):
+            if weight <= 0:
+                continue
+            pairs.append((labels[index] if labels else "s" + str(index + 1), weight))
+        if not pairs:
+            raise RpcError("DOMAIN_ERROR", "freqs 至少需要一个正频率符号", "")
+        codes = _huffman_build(pairs)
+        probabilities_ = [w / total for _, w in pairs]
+        entropy = float(-sum(p * math.log2(p) for p in probabilities_))
+        lengths = [len(codes[name]) for name, _ in pairs]
+        average = float(sum(p * length for p, length in zip(probabilities_, lengths)))
+        kraft = float(sum(2.0 ** (-length) for length in lengths))
+        redundancy = average - entropy
+        detail = sorted(({"symbol": name, "frequency": float(w),
+                          "code": codes[name], "length": len(codes[name])}
+                         for name, w in pairs), key=lambda item: (-item["frequency"], item["symbol"]))
+        return {"value": "Huffman 编码（{} 个符号）：平均码长 {:.6g} bit/符号，熵 {:.6g}，冗余 {:.6g}，Kraft 和 {:.6g}".format(
+                    len(pairs), average, entropy, redundancy, kraft),
+                "numeric": average, "precision": "exact", "engine": "closed-form",
+                "codes": {item["symbol"]: item["code"] for item in detail},
+                "lengths": {item["symbol"]: item["length"] for item in detail},
+                "averageLength": average, "entropy": entropy,
+                "redundancy": redundancy, "kraftSum": kraft,
+                "optimalPrefixCode": True,
+                "zeroRedundancy": abs(redundancy) < 1e-12,
+                "note": "Huffman 码对给定符号频率最优（平均码长最小）；冗余为 0 表示码长恰好等于熵（概率都是 2 的幂）"}
+
+    if op in ("ratedistortion", "rate_distortion"):
+        distortion = float(need(args, "distortion"))
+        if distortion < 0:
+            raise RpcError("DOMAIN_ERROR", "distortion 不能为负", "")
+        source_var = args.get("sourceVar")
+        if source_var is not None:
+            variance = float(source_var)
+            if variance <= 0:
+                raise RpcError("DOMAIN_ERROR", "sourceVar 必须为正", "")
+            if distortion == 0:
+                raise RpcError("DOMAIN_ERROR", "高斯源在 D=0 处速率无穷（需要无限精度）",
+                               "给一个正失真，例如 sourceVar/100")
+            if distortion >= variance:
+                rate = 0.0
+            else:
+                rate = 0.5 * math.log2(variance / distortion)
+            kind = "gaussian"
+            summary = "高斯源（方差 {:.6g}）率失真 R(D) = {:.6g} bit/样本（D={:.6g}）".format(
+                variance, rate, distortion)
+        else:
+            if distortion > 0.5:
+                raise RpcError("DOMAIN_ERROR", "二元等概源 + Hamming 失真的 D 上限是 0.5",
+                               "更高的失真等价于随机猜测，速率取 0")
+            if distortion == 0:
+                rate = 1.0
+            elif distortion == 0.5:
+                rate = 0.0
+            else:
+                h = -(distortion * math.log2(distortion) + (1 - distortion) * math.log2(1 - distortion))
+                rate = 1.0 - h
+            kind = "binary"
+            summary = "二元等概源（Hamming 失真）率失真 R(D) = 1 − H(D) = {:.6g} bit/样本（D={:.6g}）".format(
+                rate, distortion)
+        return {"value": summary, "numeric": float(rate), "precision": "numeric",
+                "engine": "closed-form", "rate": float(rate), "distortion": distortion,
+                "sourceKind": kind,
+                "note": "这是率失真函数的下界（信息论极限）；实际编码器只会更高"}
+
+    raise RpcError("NO_CAPABILITY", "未知 info op：" + op,
+                   "可用：entropy/mutual_info/bsc_capacity/kl/hamming/huffman/ratedistortion")
+
+
+def _huffman_build(pairs):
+    """Huffman 树：返回 {符号: 码字}。用 (权重, 递增序号) 保证同权重时结果确定。"""
+
+    import heapq
+
+    nodes = []
+    heap = []
+    tie = 0
+    for symbol, weight in pairs:
+        nodes.append({"symbol": symbol, "weight": float(weight), "left": None, "right": None})
+        heapq.heappush(heap, (nodes[-1]["weight"], tie, len(nodes) - 1))
+        tie += 1
+    while len(heap) > 1:
+        weight_a, _, index_a = heapq.heappop(heap)
+        weight_b, _, index_b = heapq.heappop(heap)
+        nodes.append({"symbol": None, "weight": weight_a + weight_b,
+                      "left": index_a, "right": index_b})
+        heapq.heappush(heap, (nodes[-1]["weight"], tie, len(nodes) - 1))
+        tie += 1
+    root = heap[0][2]
+    codes = {}
+
+    def walk(index, prefix):
+        node = nodes[index]
+        if node["symbol"] is not None:
+            codes[node["symbol"]] = prefix or "0"
+            return
+        walk(node["left"], prefix + "0")
+        walk(node["right"], prefix + "1")
+
+    walk(root, "")
+    return codes
 
 
 def cap_signalproc(args):
+    """信号处理：卷积、低通、移动平均、窗函数、频响、PID 整定。"""
+
     import numpy as np
     from scipy import signal as sps
+    import math
 
     op = (args.get("op") or "convolve").lower()
-    data = np.array(need_number_list(need(args, "signal"), "signal"), dtype=float)
+
+    def series():
+        return np.array(need_number_list(need(args, "signal"), "signal"), dtype=float)
+
     if op == "convolve":
+        data = series()
         kernel_raw = args.get("kernel")
         if not isinstance(kernel_raw, list) or not kernel_raw:
             raise RpcError("ARITY_MISMATCH", "convolve 需要 kernel 数组", "")
@@ -6069,6 +6274,7 @@ def cap_signalproc(args):
                 "numeric": float(result.sum()), "precision": "numeric", "engine": "numpy",
                 "result": [float(v) for v in result]}
     if op == "lowpass":
+        data = series()
         cutoff = float(args.get("cutoff") if args.get("cutoff") is not None else 0.3)
         if not 0 < cutoff < 1:
             raise RpcError("DOMAIN_ERROR", "cutoff 必须在 (0,1)（归一化频率）", "")
@@ -6079,6 +6285,7 @@ def cap_signalproc(args):
                 "numeric": float(filtered.std()), "precision": "numeric", "engine": "scipy",
                 "filtered": [float(v) for v in filtered]}
     if op == "moving_average":
+        data = series()
         window = int(args.get("kernel") if isinstance(args.get("kernel"), int) else 3)
         if window < 1 or window > data.size:
             raise RpcError("ARITY_MISMATCH", "窗口长度必须在 1..样本数", "")
@@ -6087,8 +6294,150 @@ def cap_signalproc(args):
                     window, ", ".join("{:.4g}".format(float(v)) for v in smoothed[:8])),
                 "numeric": float(smoothed.mean()), "precision": "numeric", "engine": "numpy",
                 "smoothed": [float(v) for v in smoothed]}
-    raise RpcError("NO_CAPABILITY", "未知 signalproc op：" + op, "可用：convolve/lowpass/moving_average")
 
+    if op in ("window", "window_function", "taper"):
+        name = str(args.get("windowName") or "hann").lower()
+        count = int(args.get("n") if args.get("n") is not None else 8)
+        if count < 2:
+            raise RpcError("ARITY_MISMATCH", "n（窗长度）至少为 2", "单个点没有窗的意义")
+        param = args.get("windowParam")
+        if name in ("hann", "hanning"):
+            weights = sps.windows.hann(count)
+            family = "hann"
+        elif name in ("hamming", "ham"):
+            weights = sps.windows.hamming(count)
+            family = "hamming"
+        elif name in ("blackman", "blk"):
+            weights = sps.windows.blackman(count)
+            family = "blackman"
+        elif name in ("bartlett", "triangular", "triangle"):
+            weights = sps.windows.bartlett(count)
+            family = "bartlett"
+        elif name in ("rectangular", "boxcar", "rect", "none"):
+            weights = np.ones(count)
+            family = "rectangular"
+        elif name in ("kaiser", "kais"):
+            beta = float(param) if param is not None else 8.6
+            weights = sps.windows.kaiser(count, beta)
+            family = "kaiser"
+        else:
+            raise RpcError("NO_CAPABILITY", "未知窗名：" + name,
+                           "可用：hann/hamming/blackman/bartlett/rectangular/kaiser")
+        total_weight = float(weights.sum())
+        if total_weight <= 0:
+            raise RpcError("DOMAIN_ERROR", "窗全为 0（n={} 太小）".format(count), "")
+        coherent_gain = total_weight / count
+        # 等效噪声带宽（ENBW）：M * sum(w^2) / (sum w)^2，单位是 bin
+        enbw = count * float(np.sum(weights ** 2)) / (total_weight ** 2)
+        return {"value": "{} 窗（n={}）：相干增益 {:.6g}，ENBW {:.6g} bin；前 8 个 {}".format(
+                    family, count, coherent_gain, enbw,
+                    ", ".join("{:.4g}".format(float(v)) for v in weights[:8])),
+                "numeric": enbw, "precision": "numeric", "engine": "scipy",
+                "windowName": family, "weights": [float(v) for v in weights],
+                "coherentGain": coherent_gain, "enbw": enbw,
+                "enbwBins": enbw,
+                "note": "ENBW 是白噪声通过该窗后的等效噪声带宽（bin）；样本读数需除以相干增益"}
+
+    if op in ("freqresp", "bode", "frequency_response", "freq_response"):
+        matrix_a = args.get("a")
+        if not isinstance(matrix_a, list) or not matrix_a:
+            raise RpcError("ARITY_MISMATCH", "freqresp 需要 a（状态矩阵）", "先用 state-space 形式建模")
+        a = np.array(need_matrix(matrix_a), dtype=float)
+        if a.ndim != 2 or a.shape[0] != a.shape[1]:
+            raise RpcError("ARITY_MISMATCH", "a 必须是方阵", "shape {}".format(list(a.shape)))
+        size = a.shape[0]
+        b_raw = args.get("b")
+        b = np.array(need_matrix(b_raw), dtype=float) if isinstance(b_raw, list) else np.ones((size, 1))
+        if b.ndim == 1:
+            b = b.reshape(-1, 1)
+        if b.shape[0] != size:
+            raise RpcError("ARITY_MISMATCH", "b 行数必须等于 a 的阶数", "{} vs {}".format(b.shape[0], size))
+        c_raw = args.get("c")
+        c = np.array(need_matrix(c_raw), dtype=float) if isinstance(c_raw, list) else np.eye(size)[:1]
+        if c.shape[1] != size:
+            raise RpcError("ARITY_MISMATCH", "c 列数必须等于 a 的阶数", "{} vs {}".format(c.shape[1], size))
+        d_raw = args.get("d")
+        if isinstance(d_raw, list):
+            d = np.array(need_matrix(d_raw), dtype=float)
+        elif d_raw is not None:
+            d = np.array([[float(d_raw)]])
+        else:
+            d = np.zeros((c.shape[0], b.shape[1]))
+        if d.shape != (c.shape[0], b.shape[1]):
+            raise RpcError("ARITY_MISMATCH", "d 形状必须是 c 行数 × b 列数",
+                           "期望 {}，收到 {}".format([c.shape[0], b.shape[1]], list(d.shape)))
+        frequencies = args.get("frequencies")
+        if not isinstance(frequencies, list) or not frequencies:
+            raise RpcError("ARITY_MISMATCH", "freqresp 需要 frequencies（角频率 ω，rad/s）", "例如 [0.1, 1, 10]")
+        omega = np.array(need_number_list(frequencies, "frequencies"), dtype=float)
+        if np.any(omega < 0):
+            raise RpcError("DOMAIN_ERROR", "frequencies 不能为负", "负频率与正频率共轭，请只给正频率")
+        system = sps.StateSpace(a, b, c, d)
+        _, response = sps.freqresp(system, w=omega)
+        magnitude = np.abs(response).reshape(len(omega), -1)
+        phase = np.angle(response, deg=True).reshape(len(omega), -1)
+        poles = np.linalg.eigvals(a)
+        entries = []
+        for index in range(len(omega)):
+            entries.append({"frequency": float(omega[index]),
+                            "magnitude": [float(v) for v in magnitude[index]],
+                            "phaseDeg": [float(v) for v in phase[index]],
+                            "magnitudeDb": [float(20.0 * math.log10(v)) if v > 0 else None
+                                            for v in magnitude[index]]})
+        first = {"frequency": entries[0]["frequency"], "magnitude": entries[0]["magnitude"],
+                 "phaseDeg": entries[0]["phaseDeg"]}
+        return {"value": "频响（{} 阶，{} 个频点）：ω={:.6g} 处 |H|={:.6g}，相位 {:.6g}°".format(
+                    size, len(omega), first["frequency"], first["magnitude"][0], first["phaseDeg"][0]),
+                "numeric": float(first["magnitude"][0]), "precision": "numeric",
+                "engine": "scipy", "frequencies": [float(v) for v in omega],
+                "magnitude": [entry["magnitude"] for entry in entries],
+                "phaseDeg": [entry["phaseDeg"] for entry in entries],
+                "magnitudeDb": [entry["magnitudeDb"] for entry in entries],
+                "poles": [[float(np.real(v)), float(np.imag(v))] for v in poles],
+                "stable": bool(np.all(np.real(poles) < 0)),
+                "note": "a/b/c/d 缺省时 b=全 1 列、c=首行单位、d=0；多输入多输出时 magnitude/phase 为二维数组"}
+
+    if op in ("pid", "pid_tune", "tune_pid"):
+        ku = args.get("ku") if args.get("ku") is not None else args.get("ultimateGain")
+        tu = args.get("tu") if args.get("tu") is not None else args.get("ultimatePeriod")
+        if ku is None or tu is None:
+            raise RpcError("ARITY_MISMATCH", "pid 需要 ku（临界增益）与 tu（临界周期）",
+                           "用 Ziegler-Nichols 临界比例度法：先关掉 I/D 加 P 到等幅振荡，读 Ku 与 Tu")
+        ku = float(ku)
+        tu = float(tu)
+        if ku <= 0 or tu <= 0:
+            raise RpcError("DOMAIN_ERROR", "ku 与 tu 必须为正", "")
+        method = str(args.get("method") or "zn").lower()
+        # Ziegler-Nichols 临界比例度法的三档整定表（Ku 为临界增益、Tu 为临界周期）
+        table = {
+            "zn": ("classic", 0.6, 0.5, 0.125),
+            "classic": ("classic", 0.6, 0.5, 0.125),
+            "ziegler_nichols": ("classic", 0.6, 0.5, 0.125),
+            "someovershoot": ("some-overshoot", 0.33, 0.5, 0.33),
+            "some_overshoot": ("some-overshoot", 0.33, 0.5, 0.33),
+            "noovershoot": ("no-overshoot", 0.2, 0.5, 0.33),
+            "no_overshoot": ("no-overshoot", 0.2, 0.5, 0.33),
+        }
+        row = table.get(method)
+        if row is None:
+            raise RpcError("NO_CAPABILITY", "未知 pid 整定法：" + method,
+                           "可用：zn（经典）/ someovershoot / noovershoot")
+        label, factor_p, factor_i, factor_d = row
+        kp = factor_p * ku
+        ti = factor_i * tu
+        td = factor_d * tu
+        ki = kp / ti
+        kd = kp * td
+        return {"value": "PID 整定（{}，Ku={:.6g}, Tu={:.6g}）：Kp={:.6g}，Ti={:.6g}，Td={:.6g}（Ki={:.6g}，Kd={:.6g}）".format(
+                    label, ku, tu, kp, ti, td, ki, kd),
+                "numeric": float(kp), "precision": "exact", "engine": "closed-form",
+                "method": label, "ku": ku, "tu": tu,
+                "kp": float(kp), "ki": float(ki), "kd": float(kd),
+                "ti": float(ti), "td": float(td),
+                "note": "Ziegler-Nichols 是经验整定：经典档超调约 25%，someovershoot 约 10%，noovershoot 基本无超调但更慢"}
+
+    raise RpcError("NO_CAPABILITY", "未知 signalproc op：" + op,
+                   "可用：convolve/lowpass/moving_average/window/freqresp/pid")
 
 
 # ── 扩展能力（M10：李代数/微分几何/复分析/计量/定理证明） ──
