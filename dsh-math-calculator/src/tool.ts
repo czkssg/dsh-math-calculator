@@ -746,6 +746,16 @@ const PARAMETER_SPEC = {
   confidence: { type: 'number', description: 'actuarial solvency：置信水平（默认 0.995）' },
   stateNames: { type: 'json', description: 'actuarial multistate：状态名数组（默认 S0..Sn）' },
   transRates: { type: 'json', description: 'actuarial multistate：转移强度方阵，对角线可省（按行和 0 自动补）' },
+  // W15 表示论/李理论/微分几何：特征标表阶数、表示分拆、自旋、测地线初速、向量场分量、1-形式
+  symmetricOrder: { type: 'integer', description: 'grouprep characters：对称群阶数 n（2..8）' },
+  parts: { type: 'json', description: 'grouprep decompose/induced/schur：表示的分拆（如 [2,1]）' },
+  lambda: { type: 'json', description: 'grouprep tensor：第一个表示的分拆' },
+  mu: { type: 'json', description: 'grouprep tensor：第二个表示的分拆' },
+  j: { type: 'number', description: 'lie casimir：su(2) 自旋，可给 0.5 这类半整数' },
+  velocity: { type: 'json', description: 'diffgeom geodesic：初始速度分量（与 point 同维）' },
+  fieldX: { type: 'json', description: 'diffgeom liederiv/tensorfield：向量场 X 的分量表达式' },
+  fieldY: { type: 'json', description: 'diffgeom liederiv/tensorfield：向量场 Y 的分量表达式' },
+  form: { type: 'json', description: 'diffgeom forms：1-形式的分量表达式' },
 } as const
 
 /** 插件名。 */

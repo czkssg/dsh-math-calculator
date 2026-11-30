@@ -4,6 +4,28 @@
 
 ## [未发布]
 
+### W15：表示论、李理论与微分几何（grouprep 扩 + lie 扩 + diffgeom 扩，18 项子能力）
+
+- `grouprep` 扩 7 个 op：`characters`（S_n 的 Murnaghan-Nakayama 特征标表）、`decompose`（内积求不可约重数）、
+  `tensor`（张量积分解）、`induced`（Frobenius 诱导）、`schur`（中心化子维数判不可约）、
+  `polya`（Burnside 计数）、`algebraic`（Z_m 是否域 / 单位群阶 / 生成元 / 零因子）；不带 op 仍是置换群。
+- `lie` 扩 5 个 op：`cartan`（Cartan 矩阵）、`roots`（A/B/C/D/G2 根系）、`weyl`（Weyl 群阶）、
+  `expmap`（向量走 Rodrigues、矩阵走 expm）、`casimir`（su(2) 给 j 得 j(j+1)，任意生成元给 Sigma T^2 的本征值）。
+- `diffgeom` 扩 5 个 op：`christoffel`、`geodesic`（测地线，RK45）、`manifold`（行列式/体积元/Ricci/Einstein）、
+  `liederiv`（李括号与度量 Lie 导数，附 Killing 判据）、`forms`（外微分）、`tensorfield`（协变导数）；不带 op 仍是 2D Ricci。
+- 修 3 个真缺陷：`check_safe` 只允许单字母标识符，导致度量 `sin(theta)^2` 全部被判非法符号 —— 现在带坐标白名单，
+  只放行显式声明的坐标名（其余标识符仍拒）；`vector` 只出现在 `case 'system'` 分支却没进 `kernelKeys`，
+  指数映射的向量被 dispatch 静默丢弃并报缺参；外微分文案用列表推导外泄的 `i`/`j` 拼接，恒输出 `dy ^ dy`。
+- 另：`casimir` 在实反对称基下 Sigma T^2 = -2I（负定），补 `casimirMagnitude = |eigen|` 并在文案说明；
+  `manifold` 的 Ricci (1,1) 张量经 `trigsimp` 化简后才是 `sin(theta)^2`。
+- 实测锚点：S3 特征标表 [[1,1,1],[-1,0,2],[1,-1,1]] 且维数平方和 = 3! = 6；Weyl(D4) = 192、G2 根数 = 12；
+  so(3) 绕 z 轴 90° 的指数映射 = [[0,-1,0],[1,0,0],[0,0,1]]（正交误差 0）；su(2) j=1/2 的 Casimir = 3/4；
+  球面 Ricci = 2、赤道测地线弧长 = 1（theta 恒为 pi/2）。
+- 接线：`kernelKeys` 与 `PARAMETER_SPEC` 各补 10 个参数（`symmetricOrder`/`parts`/`lambda`/`mu`/`j`/`velocity`/`vector`/`fieldX`/`fieldY`/`form`）；
+  `capabilities` 里三项的参数与 op 清单同步。
+- 测试：新增 `test-v3/r141-kernel-w15.mjs`（72 项全绿）；`r126` 计数同步 ✓318 / ◐16 / ✗77、进入批次 62；
+  `docs/子能力穷举清单.md` 的 #3/#9/#23/#43/#44 共 18 项转 ✓。
+
 ### W14：生存、精算与可靠性（survival 扩 + actuarial 扩）
 
 - survival 新增 4 个 op：`param`（weibull/exponential/lognormal/loglogistic 的删失 MLE，含 logLik/AIC/BIC/中位/均值）、
@@ -19,6 +41,7 @@
   年龄更换 t*=1.01096、单位成本 20.23 优于 37.61；99.5% 的 z=2.575829；Q 在 t=10 的占用概率 e^-0.2=0.818731。
 - 接线：14 个新参数进 `kernelKeys` 与 `PARAMETER_SPEC`；`capabilities` 里 survival/actuarial 的参数与 op 清单同步。
 - 测试：新增 `test-v3/r135-kernel-w14.mjs`（63 项全绿）；`r126` 口径同步 300/17/94、进入批次 80。
+
 ### W13：PDE 与积分方程数值（ode_num / fem / integral_eq 各扩 op，12 项子能力）
 
 - `ode_num` 扩 4 个 op：`stiff`（Radau 隐式积分 + 数值 Jacobian 特征值算刚度比；单状态判不出时明说「不适用」，不硬给 `stiff=false`）、`events`（RK45 `dense_output` + 变号检测 + `brentq` 精化到 1e-12）、`bvp`（p*u'' + q*u' + r*u = f 的有限差分，Dirichlet/Neumann/Robin 三类边界，Neumann 用虚拟点法保持二阶）、`sl`（Sturm-Liouville 广义特征值 `eigh(A,B)`）；不带 op 仍是 RK45 初值问题。

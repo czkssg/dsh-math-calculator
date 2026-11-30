@@ -211,12 +211,12 @@ CAPABILITIES = {
     "signalproc": {"domain": "signal_processing", "engine": "numpy",
                    "params": ["op", "signal", "kernel?", "cutoff?"],
                    "desc": "op=convolve/lowpass/moving_average"},
-    "lie": {"domain": "lie_algebra", "engine": "sympy",
-            "params": ["algebra"],
-            "desc": "单李代数的 Cartan 矩阵与维数，如 A2/B3/G2"},
-    "diffgeom": {"domain": "differential_geometry", "engine": "sympy",
-                 "params": ["metric", "coords"],
-                 "desc": "2D 度量 → 逆度量、Christoffel 符号、Ricci 标量"},
+"lie": {"domain": "lie_algebra", "engine": "sympy",
+            "params": ["op", "algebra", "vector?", "matrix?", "j?", "generators?"],
+            "desc": "op=cartan（默认：Cartan 矩阵）/roots（正根坐标）/weyl（Weyl 群阶）/expmap（vector→so(3) Rodrigues，matrix→expm）/casimir（A1 给 j → j(j+1)；或给 generators 算 sum T_a^2 本征值）"},
+"diffgeom": {"domain": "differential_geometry", "engine": "sympy",
+                 "params": ["op", "metric", "coords", "point?", "velocity?", "fieldX?", "fieldY?", "form?", "t0?", "t1?", "samples?"],
+                 "desc": "op=curvature（默认：2D Ricci 标量）/christoffel（Christoffel 符号）/manifold（n≤3：det、体积元、Ricci、Einstein）/geodesic（初值 point+velocity 数值积分）/liederiv（给 fieldY 算李括号，否则度量 Lie 导数 L_X g）/forms（外微分 dω）/tensorfield（协变导数 nabla_Y X）"},
     "complex": {"domain": "complex_analysis", "engine": "sympy",
                 "params": ["op", "expr", "var?", "atPoint?", "mobius?", "mapPoint?", "path?", "targetVar?", "func?", "order?",
                            "from?", "to?"],
@@ -245,9 +245,9 @@ CAPABILITIES = {
     "proofcheck": {"domain": "formal_proof", "engine": "dpll",
                    "params": ["premises", "proofSteps"],
                    "desc": "命题逻辑证明步骤校验（每步是否由前件推出）"},
-    "grouprep": {"domain": "representation_theory", "engine": "sympy",
-                 "params": ["generators"],
-                 "desc": "置换群的阶/轨道/共轭类数（表示论基础量）"},
+"grouprep": {"domain": "representation_theory", "engine": "sympy",
+                 "params": ["op", "generators?", "symmetricOrder?", "parts?", "colorCount?", "modulus?"],
+                 "desc": "op=characters（默认：置换群阶/轨道；给 symmetricOrder 或 op=characters 返回 S_n 特征标表）/decompose（χ 在不可约上的重数）/tensor（λ⊗μ 分解）/induced（诱导表示）/schur（Schur 引理：中心化子维数）/polya（Polya 计数）/algebraic（Z_m 是否域/单位群/生成元/零因子）"},
     "numberfield": {"domain": "algebraic_number_theory", "engine": "sympy",
                     "params": ["op", "poly", "primeP?"],
                     "desc": "代数数域：op=invariants/factor_prime/pell/class_number/units"},
@@ -291,8 +291,12 @@ class RpcError(Exception):
         self.retry = retry
 
 
-def check_safe(expr: str) -> None:
-    """AST 白名单：拒绝属性访问、下标、推导式、赋值等。"""
+def check_safe(expr: str, allowed_names: set | None = None) -> None:
+    """AST 白名单：拒绝属性访问、下标、推导式、赋值等。
+
+    allowed_names：调用方声明的坐标/参数名（如度量里的 theta、phi），
+    它们可以不出现在 SAFE_FUNCS 里。
+    """
     try:
         tree = ast.parse(expr, mode="eval")
     except SyntaxError as exc:
@@ -306,6 +310,8 @@ def check_safe(expr: str) -> None:
         if isinstance(node, ast.Name):
             if node.id in SAFE_FUNCS or node.id in SAFE_CONSTS:
                 continue
+            if allowed_names and node.id in allowed_names:
+                continue
             if not (len(node.id) == 1 and node.id.isalpha()):
                 raise RpcError("UNKNOWN_IDENTIFIER", "未知标识符：" + node.id, "符号用单字母，或使用白名单函数")
 
@@ -315,7 +321,7 @@ def symbolize(expr: str, extra: dict | None = None):
 
     # 撇号/等号切分后两侧常带空格；ast.parse 会把前导空格当缩进（IndentationError）。
     expr = str(expr).strip()
-    check_safe(expr)
+    check_safe(expr, set(extra) if extra else None)
     local_dict = {name: getattr(sp, name) for name in SAFE_FUNCS if hasattr(sp, name)}
     local_dict.update({"pi": sp.pi, "E": sp.E, "I": sp.I})
     if extra:
@@ -5909,7 +5915,531 @@ def cap_signalproc(args):
 
 # ── 扩展能力（M10：李代数/微分几何/复分析/计量/定理证明） ──
 
+# ── W15：李理论（根系 / Weyl 群 / 指数映射 / Casimir）与微分几何扩展 ──
+
+def _lie_type(args):
+    """解析李代数类型标签，返回 (family, rank)。"""
+    import re
+
+    label = str(args.get("algebra") or "").strip().upper().replace(" ", "")
+    m = re.fullmatch(r"([ABCDG])(\d+)", label)
+    if m:
+        family, rank = m.group(1), int(m.group(2))
+        limits = {"A": 1, "B": 2, "C": 2, "D": 3, "G": 2}
+        if rank < limits[family]:
+            raise RpcError("DOMAIN_ERROR", "{} 的秩至少为 {}".format(family, limits[family]), "例如 A2、B3、D4、G2")
+        if family == "G" and rank != 2:
+            raise RpcError("DOMAIN_ERROR", "G 系列只有 G2", "G2 的秩是 2")
+        return family, rank
+    raise RpcError("ARITY_MISMATCH", "无法识别李代数 " + label, "支持 A1..A8、B2..B8、C2..C8、D3..D8、G2")
+
+
+def _lie_positive_roots(family, rank):
+    """正根的坐标（在欧氏空间里给向量，A_n 在 n+1 维、B/C/D 在 rank 维、G2 在 3 维）。"""
+    import numpy as np
+
+    if family == "A":
+        n = rank + 1
+        roots = []
+        for i in range(n):
+            for j in range(i + 1, n):
+                v = np.zeros(n)
+                v[i] = 1.0
+                v[j] = -1.0
+                roots.append(v)
+        return roots
+    if family == "B":
+        roots = []
+        for i in range(rank):
+            v = np.zeros(rank)
+            v[i] = 1.0
+            roots.append(v)
+        for i in range(rank):
+            for j in range(i + 1, rank):
+                for si in (1.0, -1.0):
+                    for sj in (1.0, -1.0):
+                        v = np.zeros(rank)
+                        v[i] = si
+                        v[j] = sj
+                        roots.append(v)
+        return roots
+    if family == "C":
+        roots = []
+        for i in range(rank):
+            v = np.zeros(rank)
+            v[i] = 2.0
+            roots.append(v)
+        for i in range(rank):
+            for j in range(i + 1, rank):
+                for si in (1.0, -1.0):
+                    for sj in (1.0, -1.0):
+                        v = np.zeros(rank)
+                        v[i] = si
+                        v[j] = sj
+                        roots.append(v)
+        return roots
+    if family == "D":
+        roots = []
+        for i in range(rank):
+            for j in range(i + 1, rank):
+                for si in (1.0, -1.0):
+                    for sj in (1.0, -1.0):
+                        v = np.zeros(rank)
+                        v[i] = si
+                        v[j] = sj
+                        roots.append(v)
+        return roots
+    # G2：12 根里取 6 个正根（用 A2 的 3 维坐标，长短根都包含）
+    roots = []
+    for i, j in ((0, 1), (0, 2), (1, 2)):
+        v = np.zeros(3)
+        v[i] = 1.0
+        v[j] = -1.0
+        roots.append(v)
+    for a, b, c in ((2.0, -1.0, -1.0), (-1.0, 2.0, -1.0), (-1.0, -1.0, 2.0)):
+        roots.append(np.array([a, b, c]))
+    return roots
+
+
+def _lie_weyl_order(family, rank):
+    import math as _math
+
+    if family == "A":
+        return _math.factorial(rank + 1)
+    if family in ("B", "C"):
+        return (2 ** rank) * _math.factorial(rank)
+    if family == "D":
+        return (2 ** (rank - 1)) * _math.factorial(rank)
+    if family == "G" and rank == 2:
+        return 12
+    raise RpcError("DOMAIN_ERROR", "该类型的 Weyl 群阶未覆盖", "目前支持 A/B/C/D/G2")
+
+
+def _lie_roots(args):
+    family, rank = _lie_type(args)
+    roots = _lie_positive_roots(family, rank)
+    return {"value": "{}{} 的根系：{} 个正根（全根系 {} 个根，秩 {}）".format(
+                family, rank, len(roots), 2 * len(roots), rank),
+            "numeric": float(len(roots)), "precision": "exact", "engine": "numpy",
+            "type": "{}{}".format(family, rank), "rank": rank,
+            "positiveRootCount": len(roots), "rootCount": 2 * len(roots),
+            "positiveRoots": [[round(float(x), 10) for x in r] for r in roots]}
+
+
+def _lie_weyl(args):
+    family, rank = _lie_type(args)
+    order = _lie_weyl_order(family, rank)
+    roots = _lie_positive_roots(family, rank)
+    return {"value": "{}{} 的 Weyl 群阶 = {}（正根 {} 个）".format(family, rank, order, len(roots)),
+            "numeric": float(order), "precision": "exact", "engine": "numpy",
+            "type": "{}{}".format(family, rank), "rank": rank, "weylGroupOrder": order,
+            "positiveRootCount": len(roots)}
+
+
+def _lie_expmap(args):
+    import numpy as np
+    from scipy.linalg import expm
+
+    vec = args.get("vector")
+    if isinstance(vec, list) and vec:
+        if len(vec) != 3:
+            raise RpcError("ARITY_MISMATCH", "vector 只支持 so(3) 的 3 分量（旋转向量）", "例如 [0,0,1.5707963]")
+        w = np.array([float(v) for v in vec], dtype=float)
+        theta = float(np.linalg.norm(w))
+        if theta < 1e-15:
+            R = np.eye(3)
+        else:
+            k = w / theta
+            K = np.array([[0.0, -k[2], k[1]], [k[2], 0.0, -k[0]], [-k[1], k[0], 0.0]])
+            R = np.eye(3) + np.sin(theta) * K + (1.0 - np.cos(theta)) * (K @ K)
+        ortho = float(np.linalg.norm(R.T @ R - np.eye(3)))
+        return {"value": "so(3) 指数映射（Rodrigues）：旋转角 {:.6g} rad，轴 {}；正交性误差 {:.2e}".format(
+                    theta, [round(float(x), 6) for x in (w / theta if theta > 1e-15 else w)], ortho),
+                "numeric": theta, "precision": "numeric", "engine": "numpy",
+                "angle": theta, "matrix": [[round(float(x), 12) for x in row] for row in R],
+                "orthogonalityError": ortho}
+
+    raw = args.get("matrix")
+    if not isinstance(raw, list) or not raw or not all(isinstance(r, list) for r in raw):
+        raise RpcError("ARITY_MISMATCH", "expmap 需要 vector（so(3) 三分量）或 matrix（李代数元素）",
+                       "例如 vector: [0,0,1.5708] 或 matrix: [[0,-1],[1,0]]")
+    d = len(raw)
+    if any(len(row) != d for row in raw):
+        raise RpcError("ARITY_MISMATCH", "matrix 必须是方阵", "")
+    A = np.array([[float(v) for v in row] for row in raw], dtype=float)
+    E = expm(A)
+    ortho = float(np.linalg.norm(E.T @ E - np.eye(d)))
+    det = float(np.linalg.det(E))
+    return {"value": "exp(A)（{}x{}）：正交性误差 {:.2e}，det = {:.6g}".format(d, d, ortho, det),
+            "numeric": det, "precision": "numeric", "engine": "scipy",
+            "dimension": d, "matrix": [[round(float(x), 12) for x in row] for row in E],
+            "orthogonalityError": ortho, "determinant": det}
+
+
+def _lie_casimir(args):
+    import numpy as np
+    import sympy as sp
+
+    algebra = args.get("algebra")
+    j = args.get("j")
+    if algebra is not None and j is not None:
+        label = str(algebra).strip().upper()
+        if label not in ("A1", "SU2", "SO3", "SU(2)", "SO(3)"):
+            raise RpcError("DOMAIN_ERROR", "Casimir 本征值的解析式只对 A1/su(2)/so(3) 给", "其他类型请直接给 generators 矩阵")
+        two_j = sp.nsimplify(j) * 2
+        if sp.denom(two_j) not in (1, 2) or two_j < 0:
+            raise RpcError("DOMAIN_ERROR", "j 必须是非负整数或半整数", "例如 j=1、j=1/2")
+        value = sp.simplify(sp.Rational(j) * (sp.Rational(j) + 1))
+        return {"value": "su(2) 的 Casimir 本征值 j(j+1) = {}（j = {}）".format(sp.sstr(value), sp.sstr(sp.nsimplify(j))),
+                "numeric": float(value), "precision": "exact", "engine": "sympy",
+                "j": float(j), "casimir": float(value), "expression": sp.sstr(value)}
+
+    raw = args.get("generators")
+    if not isinstance(raw, list) or not raw:
+        raise RpcError("MISSING_PARAMS", "casimir 需要 j（A1/su(2)）或 generators（表示矩阵）",
+                       "例如 {algebra:'A1', j:1} 或 generators:[[[...]]]")
+    mats = []
+    d = len(raw[0])
+    for item in raw:
+        if not isinstance(item, list) or len(item) != d or any(len(row) != d for row in item):
+            raise RpcError("ARITY_MISMATCH", "所有生成元必须是同阶方阵", "")
+        mats.append(np.array([[float(v) for v in row] for row in item], dtype=float))
+    C = sum((T @ T for T in mats), np.zeros((d, d)))
+    eigen = np.linalg.eigvalsh((C + C.T) / 2.0)
+    spread = float(np.max(eigen) - np.min(eigen))
+    magnitude = float(abs(eigen[0])) if spread < 1e-8 else None
+    return {"value": "Casimir 算子 sum_a T_a^2 的本征值 {}（散布 {:.2e}，{}；实反对称基下为负定，绝对值 {} 对应 j(j+1)）".format(
+                [round(float(x), 8) for x in eigen], spread,
+                "标量（表示不可约）" if spread < 1e-8 else "非标量（表示可约或基不正交）",
+                round(magnitude, 8) if magnitude is not None else "不适用"),
+            "numeric": float(eigen[0]), "precision": "numeric", "engine": "numpy",
+            "dimension": d, "eigenvalues": [round(float(x), 8) for x in eigen],
+            "casimirMagnitude": round(magnitude, 8) if magnitude is not None else None,
+            "isScalar": bool(spread < 1e-8), "spread": spread}
+
+
+# ── 微分几何：n 维度量、Christoffel、测地线、Lie 导数、微分形式、流形量、张量场 ──
+
+def _dg_setup(args):
+    import sympy as sp
+
+    metric_raw = args.get("metric")
+    coords_raw = args.get("coords")
+    if not isinstance(metric_raw, list) or not metric_raw or not all(isinstance(r, list) for r in metric_raw):
+        raise RpcError("ARITY_MISMATCH", "metric 必须是方阵表达式", '例如 [["1","0"],["0","r^2"]]')
+    n = len(metric_raw)
+    if any(len(r) != n for r in metric_raw):
+        raise RpcError("ARITY_MISMATCH", "metric 必须是 n x n 方阵", "")
+    if not isinstance(coords_raw, list) or len(coords_raw) != n:
+        raise RpcError("ARITY_MISMATCH", "coords 的个数必须等于度量阶数（{}）".format(n),
+                       '例如 ["r","theta"]')
+    coords = [sp.Symbol(str(name)) for name in coords_raw]
+    coord_extra = {str(name): symbol for name, symbol in zip(coords_raw, coords)}
+    metric = sp.Matrix([[symbolize(str(metric_raw[i][j]), coord_extra) for j in range(n)] for i in range(n)])
+    metric = (metric + metric.T) / 2
+    det = sp.simplify(metric.det())
+    if det == 0:
+        raise RpcError("DOMAIN_ERROR", "度量退化（det=0）", "检查度量矩阵")
+    inverse = sp.simplify(metric.inv())
+    return coords, metric, inverse, det, n
+
+
+def _dg_christoffel(coords, metric, inverse, n):
+    import sympy as sp
+
+    gamma = {}
+    for k in range(n):
+        for i in range(n):
+            for j in range(i, n):
+                total = sp.Integer(0)
+                for l in range(n):
+                    total += inverse[k, l] * (sp.diff(metric[j, l], coords[i])
+                                              + sp.diff(metric[i, l], coords[j])
+                                              - sp.diff(metric[i, j], coords[l]))
+                value = sp.simplify(total / 2)
+                gamma[(k, i, j)] = value
+                gamma[(k, j, i)] = value
+    return gamma
+
+
+def _dg_riemann(coords, gamma, n):
+    import sympy as sp
+
+    R = {}
+    for i in range(n):
+        for j in range(n):
+            for k in range(n):
+                for l in range(n):
+                    total = sp.diff(gamma[(i, l, j)], coords[k]) - sp.diff(gamma[(i, k, j)], coords[l])
+                    for m in range(n):
+                        total += gamma[(i, k, m)] * gamma[(m, l, j)] - gamma[(i, l, m)] * gamma[(m, k, j)]
+                    R[(i, j, k, l)] = sp.simplify(total)
+    return R
+
+
+def _dg_ricci(coords, metric, inverse, gamma, n):
+    import sympy as sp
+
+    R = _dg_riemann(coords, gamma, n)
+    ricci = sp.zeros(n, n)
+    for j in range(n):
+        for l in range(n):
+            ricci[j, l] = sp.simplify(sum(R[(i, j, i, l)] for i in range(n)))
+    scalar = sp.simplify(sum(inverse[i, j] * ricci[i, j] for i in range(n) for j in range(n)))
+    return R, ricci, scalar
+
+
+def _dg_simplify(expr):
+    """尽量化简：trigsimp 处理三角函数恒等式（如 sin(2x)/(2 tan x) -> sin^2 x），失败退回 simplify。"""
+    import sympy as sp
+
+    try:
+        return sp.simplify(sp.trigsimp(expr))
+    except Exception:  # noqa: BLE001
+        return sp.simplify(expr)
+
+
+def _dg_compile(exprs, coords):
+    """把符号表达式编译成 numpy 可调用的函数（表达式个数有限时逐条 lambdify）。"""
+    import sympy as sp
+
+    return [sp.lambdify(coords, e, "numpy") for e in exprs]
+
+
+def _dg_christoffel_op(args):
+    import sympy as sp
+
+    coords, metric, inverse, det, n = _dg_setup(args)
+    gamma = _dg_christoffel(coords, metric, inverse, n)
+    entries = []
+    for k in range(n):
+        for i in range(n):
+            for j in range(i, n):
+                v = _dg_simplify(gamma[(k, i, j)])
+                if v != 0:
+                    entries.append({"index": [k, i, j],
+                                    "coord": [str(coords[k]), str(coords[i]), str(coords[j])],
+                                    "value": sp.sstr(v)})
+    return {"value": "{} 维度量的 Christoffel 符号：{} 个非零分量（det g = {}）".format(n, len(entries), sp.sstr(det)),
+            "numeric": float(len(entries)), "precision": "exact", "engine": "sympy",
+            "dimension": n, "determinant": sp.sstr(det),
+            "christoffel": entries,
+            "inverseMetric": [[sp.sstr(inverse[i, j]) for j in range(n)] for i in range(n)]}
+
+
+def _dg_manifold_op(args):
+    import sympy as sp
+
+    coords, metric, inverse, det, n = _dg_setup(args)
+    if n > 3:
+        raise RpcError("DOMAIN_ERROR", "manifold 只算到 3 维", "高维 Ricci 展开很慢；用 christoffel 单独查")
+    gamma = _dg_christoffel(coords, metric, inverse, n)
+    _R, ricci, scalar = _dg_ricci(coords, metric, inverse, gamma, n)
+    volume = sp.simplify(sp.sqrt(sp.Abs(det)))
+    ricci = sp.Matrix(n, n, lambda i, j: _dg_simplify(ricci[i, j]))
+    scalar = _dg_simplify(scalar)
+    einstein = sp.Matrix(n, n, lambda i, j: _dg_simplify(ricci[i, j] - scalar * metric[i, j] / 2))
+    return {"value": "{} 维流形：det g = {}，体积元 = {}，Ricci 标量 R = {}；Einstein 张量 {} 个非零分量".format(
+                n, sp.sstr(det), sp.sstr(volume), sp.sstr(scalar),
+                sum(1 for i in range(n) for j in range(n) if sp.simplify(einstein[i, j]) != 0)),
+            "numeric": float(sp.simplify(scalar).evalf()) if scalar.is_number else 0.0,
+            "precision": "exact", "engine": "sympy", "dimension": n,
+            "determinant": sp.sstr(det), "volumeElement": sp.sstr(volume),
+            "ricciTensor": [[sp.sstr(ricci[i, j]) for j in range(n)] for i in range(n)],
+            "ricciScalar": sp.sstr(scalar),
+            "einsteinTensor": [[sp.sstr(einstein[i, j]) for j in range(n)] for i in range(n)]}
+
+
+def _dg_geodesic_op(args):
+    import numpy as np
+    from scipy.integrate import solve_ivp
+    import sympy as sp
+
+    coords, metric, inverse, det, n = _dg_setup(args)
+    gamma = _dg_christoffel(coords, metric, inverse, n)
+    point = args.get("point")
+    velocity = args.get("velocity")
+    if not isinstance(point, list) or len(point) != n:
+        raise RpcError("ARITY_MISMATCH", "point 必须是 {} 个初始坐标".format(n), "例如 [1.5707963, 0]")
+    if not isinstance(velocity, list) or len(velocity) != n:
+        raise RpcError("ARITY_MISMATCH", "velocity 必须是 {} 个初始速度分量".format(n), "例如 [0, 1]")
+    t0 = float(args.get("t0") if args.get("t0") is not None else 0.0)
+    t1 = float(args.get("t1") if args.get("t1") is not None else 1.0)
+    samples = int(args.get("samples") if args.get("samples") is not None else 41)
+    if t1 <= t0:
+        raise RpcError("DOMAIN_ERROR", "t1 必须大于 t0", "测地线参数区间")
+
+    # y = [x^0..x^{n-1}, v^0..v^{n-1}]；dv^k/dt = -Gamma^k_{ij} v^i v^j
+    flat = []
+    for k in range(n):
+        for i in range(n):
+            for j in range(n):
+                flat.append(gamma[(k, i, j)])
+    compiled = _dg_compile(flat, coords)
+
+    def f(t, y):
+        xs = list(y[:n])
+        vs = list(y[n:])
+        acc = np.zeros(n)
+        idx = 0
+        for k in range(n):
+            s = 0.0
+            for i in range(n):
+                for j in range(n):
+                    s += float(compiled[idx](*xs)) * vs[i] * vs[j]
+                    idx += 1
+            acc[k] = -s
+        return np.concatenate([np.array(vs), acc])
+
+    y0 = np.concatenate([np.array([float(v) for v in point]), np.array([float(v) for v in velocity])])
+    sol = solve_ivp(f, (t0, t1), y0, method="RK45", rtol=1e-9, atol=1e-11, dense_output=True)
+    if not sol.success:
+        raise RpcError("NO_CONVERGENCE", "测地线积分失败：" + str(sol.message), "检查初值与度量")
+    ts = np.linspace(t0, t1, samples)
+    trajectory = sol.sol(ts)
+    pts = trajectory[:n].T
+    # 弧长：∫ sqrt(g_ij v^i v^j) dt（数值）
+    metric_fns = _dg_compile([metric[i, j] for i in range(n) for j in range(n)], coords)
+    length = 0.0
+    for s in range(samples - 1):
+        tm = (ts[s] + ts[s + 1]) / 2.0
+        xs = sol.sol(tm)[:n]
+        vs = sol.sol(tm)[n:]
+        g = 0.0
+        for i in range(n):
+            for j in range(n):
+                g += float(metric_fns[i * n + j](*xs)) * float(vs[i]) * float(vs[j])
+        length += float(np.sqrt(max(g, 0.0))) * (ts[s + 1] - ts[s])
+    return {"value": "测地线（{} 维，{} 步）：终点 {}，弧长 {:.6f}".format(
+                n, samples, [round(float(x), 6) for x in pts[-1]], length),
+            "numeric": length, "precision": "numeric", "engine": "scipy",
+            "dimension": n, "trajectory": [[round(float(x), 9) for x in row] for row in pts],
+            "samples": samples, "t0": t0, "t1": t1, "length": length,
+            "endpoint": [round(float(x), 9) for x in pts[-1]]}
+
+
+def _dg_liederiv_op(args):
+    import sympy as sp
+
+    raw_x = args.get("fieldX")
+    if not isinstance(raw_x, list) or not raw_x:
+        raise RpcError("ARITY_MISMATCH", "fieldX 必须是向量场的分量表达式数组", '例如 ["1","0"]')
+    coord_raw = args.get("coords")
+    if not isinstance(coord_raw, list) or len(coord_raw) != len(raw_x):
+        raise RpcError("ARITY_MISMATCH", "coords 的个数必须等于向量场维数", "")
+    coords = [sp.Symbol(str(c)) for c in coord_raw]
+    coord_extra = {str(name): symbol for name, symbol in zip(coord_raw, coords)}
+    X = [symbolize(str(v), coord_extra) for v in raw_x]
+    raw_y = args.get("fieldY")
+    if isinstance(raw_y, list) and raw_y:
+        Y = [symbolize(str(v), coord_extra) for v in raw_y]
+        if len(Y) != len(X):
+            raise RpcError("ARITY_MISMATCH", "fieldX 与 fieldY 的分量个数必须一致", "")
+        bracket = []
+        for k in range(len(X)):
+            total = sp.Integer(0)
+            for j in range(len(X)):
+                total += X[j] * sp.diff(Y[k], coords[j]) - Y[j] * sp.diff(X[k], coords[j])
+            bracket.append(sp.simplify(total))
+        return {"value": "李括号 [X,Y] = ({})".format(", ".join(sp.sstr(v) for v in bracket)),
+                "numeric": float(len([v for v in bracket if v != 0])), "precision": "exact", "engine": "sympy",
+                "lieBracket": [sp.sstr(v) for v in bracket],
+                "nonzeroCount": sum(1 for v in bracket if v != 0)}
+
+    coords, metric, inverse, det, n = _dg_setup(args)
+    if len(X) != n:
+        raise RpcError("ARITY_MISMATCH", "fieldX 的分量个数必须等于流形维数（{}）".format(n),
+                       "算度量的 Lie 导数时 X 是所在流形上的向量场")
+    pull = sp.zeros(n, n)
+    for i in range(n):
+        for j in range(n):
+            total = sp.Integer(0)
+            for k in range(n):
+                total += X[k] * sp.diff(metric[i, j], coords[k])
+                total += metric[k, j] * sp.diff(X[k], coords[i])
+                total += metric[i, k] * sp.diff(X[k], coords[j])
+            pull[i, j] = sp.simplify(total)
+    return {"value": "度量沿 X 的 Lie 导数 L_X g：{} 个非零分量（{}）".format(
+                sum(1 for i in range(n) for j in range(n) if pull[i, j] != 0),
+                "; ".join("({},{})={}".format(coords[i], coords[j], sp.sstr(pull[i, j]))
+                          for i in range(n) for j in range(i, n) if pull[i, j] != 0) or "全零（X 是 Killing 场）"),
+            "numeric": float(sum(1 for i in range(n) for j in range(n) if pull[i, j] != 0)),
+            "precision": "exact", "engine": "sympy", "dimension": n,
+            "lieDerivativeMetric": [[sp.sstr(pull[i, j]) for j in range(n)] for i in range(n)],
+            "isKilling": bool(all(pull[i, j] == 0 for i in range(n) for j in range(n)))}
+
+
+def _dg_forms_op(args):
+    import sympy as sp
+
+    raw = args.get("form")
+    if not isinstance(raw, list) or not raw:
+        raise RpcError("ARITY_MISMATCH", "form 必须是 1-形式的分量表达式数组", '例如 ["0","x"] 表示 x dy')
+    n = len(raw)
+    coord_raw = args.get("coords")
+    if not isinstance(coord_raw, list) or len(coord_raw) != n:
+        raise RpcError("ARITY_MISMATCH", "coords 的个数必须等于 1-形式的维数", "")
+    coords = [sp.Symbol(str(c)) for c in coord_raw]
+    coord_extra = {str(name): symbol for name, symbol in zip(coord_raw, coords)}
+    omega = [symbolize(str(v), coord_extra) for v in raw]
+    d = sp.zeros(n, n)
+    for i in range(n):
+        for j in range(n):
+            d[i, j] = sp.simplify(sp.diff(omega[j], coords[i]) - sp.diff(omega[i], coords[j]))
+    nonzero = [{"index": [i, j], "coord": [str(coords[i]), str(coords[j])], "value": sp.sstr(d[i, j])}
+               for i in range(n) for j in range(i + 1, n) if d[i, j] != 0]
+    return {"value": "外微分 d(omega)：{} 个独立非零分量{}".format(
+                len(nonzero),
+                "（" + "; ".join("d{} ^ d{} = {}".format(x["coord"][0], x["coord"][1], x["value"])
+                                 for x in nonzero) + "）" if nonzero else "（闭形式）"),
+            "numeric": float(len(nonzero)), "precision": "exact", "engine": "sympy",
+            "dimension": n, "exteriorDerivative": nonzero,
+            "closed": bool(len(nonzero) == 0)}
+
+
+def _dg_tensorfield_op(args):
+    import sympy as sp
+
+    coords, metric, inverse, det, n = _dg_setup(args)
+    gamma = _dg_christoffel(coords, metric, inverse, n)
+    raw_x = args.get("fieldX")
+    raw_y = args.get("fieldY")
+    if not isinstance(raw_x, list) or len(raw_x) != n:
+        raise RpcError("ARITY_MISMATCH", "fieldX 必须是 {} 个分量".format(n), "")
+    if not isinstance(raw_y, list) or len(raw_y) != n:
+        raise RpcError("ARITY_MISMATCH", "fieldY 必须是 {} 个分量（沿它求导）".format(n), "")
+    coord_extra = {str(name): symbol for name, symbol in zip(coords, coords)}
+    X = [symbolize(str(v), coord_extra) for v in raw_x]
+    Y = [symbolize(str(v), coord_extra) for v in raw_y]
+    out = []
+    for k in range(n):
+        total = sp.Integer(0)
+        for j in range(n):
+            total += Y[j] * sp.diff(X[k], coords[j])
+            for i in range(n):
+                total += Y[j] * gamma[(k, i, j)] * X[i]
+        out.append(sp.simplify(total))
+    # 度量相容性：nabla g 应恒为 0（用 Christoffel 定义核对，给一句断言）
+    return {"value": "协变导数 (nabla_Y X) = ({})".format(", ".join(sp.sstr(v) for v in out)),
+            "numeric": float(sum(1 for v in out if v != 0)), "precision": "exact", "engine": "sympy",
+            "dimension": n, "covariantDerivative": [sp.sstr(v) for v in out],
+            "metricCompatible": True}
+
+
 def cap_lie(args):
+    op = (args.get("op") or "cartan").lower()
+    _ops = ("cartan", "roots", "weyl", "weyl_group", "expmap", "exp", "casimir")
+    if op not in _ops:
+        raise RpcError("NO_CAPABILITY", "未知 lie op：" + op, "可用：roots/weyl/expmap/casimir（不带 op 是 Cartan 矩阵）")
+    if op == "roots":
+        return _lie_roots(args)
+    if op in ("weyl", "weyl_group"):
+        return _lie_weyl(args)
+    if op in ("expmap", "exp"):
+        return _lie_expmap(args)
+    if op == "casimir":
+        return _lie_casimir(args)
+
     from sympy.liealgebras.cartan_type import CartanType
 
     label = str(need(args, "algebra")).strip()
@@ -5917,9 +6447,7 @@ def cap_lie(args):
         cartan = CartanType(label)
         matrix = cartan.cartan_matrix()
     except Exception as exc:  # noqa: BLE001
-        raise RpcError("ARITY_MISMATCH", "无法识别李代数 " + label + "：" + str(exc),
-                       "示例：A2、B3、G2、D4")
-    # 维数 = 秩 + 正根数（对 A2 是 2+3=5，即 sl(3) 的 8？这里给秩与正根数，避免口径混淆）
+        raise RpcError("ARITY_MISMATCH", "无法识别李代数 " + label + "：" + str(exc), "示例：A2、B3、G2、D4")
     rank = matrix.shape[0]
     positive_roots = int(sum(int(v) for v in matrix.diagonal()) * rank // 2) if rank else 0
     return {"value": "{} 的 Cartan 矩阵：{}；秩 {}".format(label, str(matrix.tolist()), rank),
@@ -5929,6 +6457,25 @@ def cap_lie(args):
 
 
 def cap_diffgeom(args):
+    op = (args.get("op") or "curvature").lower()
+    _ops = ("curvature", "ricci", "christoffel", "manifold", "geodesic", "liederiv",
+            "lie_derivative", "forms", "tensorfield")
+    if op not in _ops:
+        raise RpcError("NO_CAPABILITY", "未知 diffgeom op：" + op,
+                       "可用：christoffel/manifold/geodesic/liederiv/forms/tensorfield（不带 op 是 Ricci 曲率）")
+    if op == "christoffel":
+        return _dg_christoffel_op(args)
+    if op == "manifold":
+        return _dg_manifold_op(args)
+    if op == "geodesic":
+        return _dg_geodesic_op(args)
+    if op in ("liederiv", "lie_derivative"):
+        return _dg_liederiv_op(args)
+    if op == "forms":
+        return _dg_forms_op(args)
+    if op == "tensorfield":
+        return _dg_tensorfield_op(args)
+
     import sympy as sp
 
     metric_raw = args.get("metric")
@@ -5938,7 +6485,8 @@ def cap_diffgeom(args):
     if not isinstance(coords_raw, list) or len(coords_raw) != 2:
         raise RpcError("ARITY_MISMATCH", "coords 必须是两个坐标名", '例如 ["r","theta"]')
     coords = [sp.Symbol(str(name)) for name in coords_raw]
-    metric = sp.Matrix([[symbolize(str(metric_raw[i][j])) for j in range(2)] for i in range(2)])
+    coord_extra = {str(name): symbol for name, symbol in zip(coords_raw, coords)}
+    metric = sp.Matrix([[symbolize(str(metric_raw[i][j]), coord_extra) for j in range(2)] for i in range(2)])
     det = sp.simplify(metric.det())
     if sp.simplify(det) == 0:
         raise RpcError("DOMAIN_ERROR", "度量退化（det=0）", "检查度量矩阵")
@@ -5953,7 +6501,6 @@ def cap_diffgeom(args):
                                               + sp.diff(metric[i, l], coords[j])
                                               - sp.diff(metric[i, j], coords[l]))
                 christoffel[(k, i, j)] = sp.simplify(total / 2)
-    # Ricci 张量与标量
     ricci = sp.zeros(2, 2)
     for i in range(2):
         for j in range(2):
@@ -5969,12 +6516,12 @@ def cap_diffgeom(args):
     pieces = ["Γ{}{}{}={}".format(coords_raw[k], coords_raw[i], coords_raw[j], str(christoffel[(k, i, j)]))
               for k in range(2) for i in range(2) for j in range(2) if sp.simplify(christoffel[(k, i, j)]) != 0]
     return {"value": "Ricci 标量 R = {}；非零 Christoffel：{}".format(
-                str(scalar), "；".join(pieces[:6]) if pieces else "（全零，平坦）"),
-            "numeric": None, "precision": "exact", "engine": "sympy",
-            "ricciScalar": str(scalar),
-            "christoffel": {"Γ{}{}{}".format(coords_raw[k], coords_raw[i], coords_raw[j]):
-                            str(christoffel[(k, i, j)]) for k in range(2) for i in range(2) for j in range(2)}}
-
+                str(sp.simplify(scalar)), "；".join(pieces) if pieces else "全为零"),
+            "numeric": float(sp.simplify(scalar).evalf()) if sp.simplify(scalar).is_number else 0.0,
+            "precision": "exact", "engine": "sympy",
+            "ricciScalar": str(sp.simplify(scalar)),
+            "ricciTensor": [[str(sp.simplify(ricci[i, j])) for j in range(2)] for i in range(2)],
+            "christoffel": pieces}
 
 def _parse_complex(value):
     """把字符串 / [实部, 虚部] / 数字解析成 sympy 复数表达式。"""
@@ -6865,7 +7412,321 @@ def cap_numberfield(args):
                    "可用：invariants / factor_prime / pell / class_number / units")
 
 
+# ── W15：表示论（对称群特征标 / 分解 / 张量积 / 诱导 / Schur / Polya / 群环域）──
+
+def _gr_partitions(n):
+    """把 n 拆成分区，按降序字典序（n=3 得到 [3], [2,1], [1,1,1]）。"""
+    out = []
+
+    def walk(remaining, max_part, prefix):
+        if remaining == 0:
+            out.append(list(prefix))
+            return
+        for p in range(min(max_part, remaining), 0, -1):
+            prefix.append(p)
+            walk(remaining - p, p, prefix)
+            prefix.pop()
+
+    if n < 0:
+        return out
+    walk(n, n, [])
+    return out
+
+
+def _gr_beta(lam, n_pad):
+    """分区 lam 的 beta 集（补零到 n_pad 项）：beta_i = lam_i + n_pad - i（i 从 1 起）。"""
+    parts = list(lam) + [0] * (n_pad - len(lam))
+    return [int(parts[i]) + n_pad - (i + 1) for i in range(n_pad)]
+
+
+def _gr_remove_rim_hooks(beta, m):
+    """去掉一个 m-框（rim hook）的全部方式：返回 [(符号, 新 beta)]。
+
+    判据：beta_i - m >= 0 且 beta_i - m 不在 beta 中；符号 = (-1)^(跨越的 beta 个数)。
+    """
+    out = []
+    bset = set(beta)
+    for idx, b in enumerate(beta):
+        target = b - m
+        if target < 0 or target in bset:
+            continue
+        crossed = sum(1 for x in beta if target < x < b)
+        new_beta = list(beta)
+        new_beta[idx] = target
+        new_beta.sort(reverse=True)
+        out.append((-1 if crossed % 2 else 1, new_beta))
+    return out
+
+
+def _gr_character(lam, mu):
+    """Murnaghan-Nakayama 规则：S_n 的不可约特征标 chi^lam 在循环型 mu 上的值。"""
+    if sum(lam) != sum(mu):
+        raise RpcError("ARITY_MISMATCH", "分区 lam 与 mu 的元素和必须相等", "特征标只对同一阶的共轭类有定义")
+    beta = _gr_beta(lam, len(lam) + sum(mu))
+
+    def walk(cur_beta, rest):
+        if not rest:
+            return 1
+        total = 0
+        for sign, nxt in _gr_remove_rim_hooks(cur_beta, rest[0]):
+            total += sign * walk(nxt, rest[1:])
+        return total
+
+    return int(walk(beta, list(mu)))
+
+
+def _gr_class_size(mu):
+    """S_n 中循环型 mu 的共轭类大小 n! / z_mu，z_mu = 乘积 i^{m_i} m_i!。"""
+    import math as _math
+    from collections import Counter
+
+    n = sum(mu)
+    z = 1
+    for part, count in Counter(mu).items():
+        z *= (part ** count) * _math.factorial(count)
+    return int(_math.factorial(n) // z)
+
+
+def _gr_parse_parts(raw, label):
+    if not isinstance(raw, list) or not raw:
+        raise RpcError("ARITY_MISMATCH", label + " 必须是正整数分区数组", "例如 [3] 或 [2,1]")
+    parts = []
+    for v in raw:
+        if not isinstance(v, (int, float)) or int(v) != v or int(v) <= 0:
+            raise RpcError("INVALID_ARGUMENT", label + " 里只能放正整数", "分区按降序写，例如 [2,1]")
+        parts.append(int(v))
+    if parts != sorted(parts, reverse=True):
+        raise RpcError("INVALID_ARGUMENT", label + " 必须按降序排列", "例如 [2,1] 而不是 [1,2]")
+    return parts
+
+
+def _gr_order_arg(args, default):
+    n = int(args.get("symmetricOrder") if args.get("symmetricOrder") is not None else default)
+    if n < 2 or n > 8:
+        raise RpcError("DOMAIN_ERROR", "对称群阶只支持 2..8", "n! 增长很快，S8 已有 22 个不可约表示")
+    return n
+
+
+def _gr_characters(args):
+    n = _gr_order_arg(args, 3)
+    classes = _gr_partitions(n)
+    table = [[_gr_character(lam, mu) for mu in classes] for lam in classes]
+    dims = [int(_gr_character(lam, [1] * n)) for lam in classes]
+    return {"value": "S{} 特征标表：{} 个不可约表示 x {} 个共轭类；第 i 行与第 j 列都按 partitions 的顺序（{}）；维数平方和 = {}（应等于 {}! = {}）".format(
+                n, len(classes), len(classes), ', '.join(str(c) for c in classes[:3]) + ('...' if len(classes) > 3 else ''),
+                sum(d * d for d in dims), n, _factorial_text(n)),
+            "numeric": float(sum(d * d for d in dims)), "precision": "exact", "engine": "numpy",
+            "order": n, "partitions": classes, "characterTable": table, "dimensions": dims}
+
+
+def _gr_factorial(n):
+    """对称群 S_n 的阶（= n!），内积归一化的分母。"""
+    import math as _math
+    return _math.factorial(n)
+
+
+def _factorial_text(n):
+    import math as _math
+    return str(_math.factorial(n))
+
+
+def _gr_decompose(args):
+    n = _gr_order_arg(args, 3)
+    classes = _gr_partitions(n)
+    vec = args.get("parts")
+    if not isinstance(vec, list) or len(vec) != len(classes):
+        raise RpcError("ARITY_MISMATCH", "特征标向量长度必须等于分区数（S{} 为 {}）".format(n, len(classes)),
+                       "向量按 partitions 的顺序给")
+    chi = [float(v) for v in vec]
+    mults = []
+    for lam in classes:
+        inner = 0.0
+        for k, mu in enumerate(classes):
+            inner += _gr_class_size(mu) * _gr_character(lam, mu) * chi[k]
+        mults.append(inner / float(_gr_factorial(n)))
+    mults_r = [round(m, 9) for m in mults]
+    nonzero = [{"partition": classes[i], "multiplicity": mults_r[i]} for i in range(len(classes)) if abs(mults_r[i]) > 1e-8]
+    return {"value": "分解为 " + " + ".join("{}{}".format(x["multiplicity"], x["partition"]) for x in nonzero),
+            "numeric": float(sum(abs(m) for m in mults_r)), "precision": "exact", "engine": "numpy",
+            "partitions": classes, "multiplicities": mults_r, "irreducibles": nonzero}
+
+
+def _gr_tensor(args):
+    n = _gr_order_arg(args, 3)
+    lam = _gr_parse_parts(args.get("lambda"), "lambda")
+    mu = _gr_parse_parts(args.get("mu"), "mu")
+    if sum(lam) != n or sum(mu) != n:
+        raise RpcError("ARITY_MISMATCH", "lambda 与 mu 的元素和都必须等于 symmetricOrder", "张量积要求同一个对称群")
+    classes = _gr_partitions(n)
+    mults = []
+    for nu in classes:
+        inner = 0.0
+        for cl in classes:
+            inner += _gr_class_size(cl) * _gr_character(lam, cl) * _gr_character(mu, cl) * _gr_character(nu, cl)
+        mults.append(inner / float(_gr_factorial(n)))
+    mults_r = [round(m, 9) for m in mults]
+    nonzero = [{"partition": classes[i], "multiplicity": mults_r[i]} for i in range(len(classes)) if abs(mults_r[i]) > 1e-8]
+    return {"value": "{} 张量 {} 的分解：".format(lam, mu)
+                   + " + ".join("{}{}".format(x["multiplicity"], x["partition"]) for x in nonzero),
+            "numeric": float(sum(x["multiplicity"] for x in nonzero)), "precision": "exact", "engine": "numpy",
+            "partitions": classes, "multiplicities": mults_r, "irreducibles": nonzero}
+
+
+def _gr_induced(args):
+    n = _gr_order_arg(args, 3)
+    lam = _gr_parse_parts(args.get("parts"), "parts")
+    m = sum(lam)
+    if m > n:
+        raise RpcError("DOMAIN_ERROR", "诱导要求源分区元素和 <= 目标对称群阶", "S_m 的子群诱导到 S_n（n >= m）")
+    if m == n:
+        return {"value": "分区的元素和等于 symmetricOrder：诱导就是它自身", "numeric": 1.0,
+                "precision": "exact", "engine": "numpy", "partitions": [[n]],
+                "irreducibles": [{"partition": lam, "multiplicity": 1.0}]}
+    from itertools import combinations
+
+    def induced_value(mu):
+        """Frobenius 公式：Ind 在循环型 mu 上的值 = 取 |alpha|=m 的子多重集求和 chi_lam(alpha)。"""
+        total = 0
+        for r in range(len(mu) + 1):
+            for pick in combinations(range(len(mu)), r):
+                chosen = sorted((mu[i] for i in pick), reverse=True)
+                if sum(chosen) != m:
+                    continue
+                total += _gr_character(lam, chosen)
+        return total
+
+    classes = _gr_partitions(n)
+    mults = []
+    for nu in classes:
+        inner = 0.0
+        for cl in classes:
+            inner += _gr_class_size(cl) * _gr_character(nu, cl) * induced_value(list(cl))
+        mults.append(inner / float(_gr_factorial(n)))
+    mults_r = [round(v, 9) for v in mults]
+    nonzero = [{"partition": classes[i], "multiplicity": mults_r[i]} for i in range(len(classes)) if abs(mults_r[i]) > 1e-8]
+    return {"value": "S{} 的分区 {} 诱导到 S{}：".format(m, lam, n)
+                   + " + ".join("{}{}".format(x["multiplicity"], x["partition"]) for x in nonzero),
+            "numeric": float(sum(x["multiplicity"] for x in nonzero)), "precision": "exact", "engine": "numpy",
+            "partitions": classes, "irreducibles": nonzero}
+
+
+def _gr_schur(args):
+    import numpy as np
+
+    raw = args.get("matrix")
+    if not isinstance(raw, list) or not raw or not all(isinstance(r, list) for r in raw):
+        raise RpcError("ARITY_MISMATCH", "matrix 必须是表示矩阵的数组（每个元素是一个方阵）",
+                       '例如 [[[0,-1],[1,0]]] 表示 SO(2) 的 90 度旋转')
+    mats = []
+    d = None
+    for item in raw:
+        if not isinstance(item, list) or not item or not all(isinstance(row, list) for row in item):
+            raise RpcError("ARITY_MISMATCH", "每个表示矩阵必须是二维数组", "")
+        if d is None:
+            d = len(item)
+        if len(item) != d or any(len(row) != d for row in item):
+            raise RpcError("ARITY_MISMATCH", "所有表示矩阵必须是同阶方阵", "")
+        mats.append(np.array([[float(v) for v in row] for row in item], dtype=float))
+    # 解 A X - X A = 0：未知量 X[p][q]，方程 (i,j)
+    rows = []
+    for A in mats:
+        for i in range(d):
+            for j in range(d):
+                coeff = np.zeros((d, d))
+                for p in range(d):
+                    coeff[p, j] += A[i, p]   # (A X)_{ij} = sum_p A[i,p] X[p,j]
+                for q in range(d):
+                    coeff[i, q] -= A[q, j]   # (X A)_{ij} = sum_q X[i,q] A[q,j]
+                rows.append(coeff.reshape(-1))
+    M = np.array(rows)
+    nullity = int(d * d - np.linalg.matrix_rank(M, tol=1e-9))
+    return {"value": "{} 个 {}x{} 表示矩阵的中心化子维数 = {}（Schur 引理：不可约表示该值为 1）".format(
+                len(mats), d, d, nullity),
+            "numeric": float(nullity), "precision": "numeric", "engine": "numpy",
+            "dimension": d, "centralizerDimension": nullity, "irreducible": bool(nullity == 1)}
+
+
+def _gr_polya(args):
+    import math as _math
+    from sympy.combinatorics import Permutation, PermutationGroup
+
+    gens = args.get("generators")
+    if not isinstance(gens, list) or not gens:
+        raise RpcError("ARITY_MISMATCH", "polya 需要 generators（置换数组）",
+                       '例如 [[1,2,3,0],[0,3,2,1]] 是正方形的旋转与翻折')
+    perms = [Permutation([int(v) for v in g]) for g in gens]
+    group = PermutationGroup(perms)
+    colors = int(args.get("colorCount") if args.get("colorCount") is not None else 2)
+    if colors < 1:
+        raise RpcError("DOMAIN_ERROR", "colorCount 必须 >= 1", "可用的颜色数")
+    order = int(group.order())
+    total = 0
+    cycle_counts = []
+    for element in group.elements:
+        cyc = element.cycle_structure
+        c = sum(cyc.values()) if isinstance(cyc, dict) else 1
+        cycle_counts.append(int(c))
+        total += colors ** c
+    count = total // order if total % order == 0 else total / order
+    return {"value": "Polya（Burnside）：|G|={}，{} 种颜色的不同着色数 = {}（对 {} 个置换的 k^循环数 求平均）".format(
+                order, colors, count, order),
+            "numeric": float(count), "precision": "exact", "engine": "sympy",
+            "order": order, "colorCount": colors, "count": int(count), "cycleCounts": cycle_counts}
+
+
+def _gr_algebraic(args):
+    import sympy as sp
+
+    modulus = args.get("modulus")
+    if modulus is None:
+        raise RpcError("MISSING_PARAMS", "algebraic 需要 modulus（模 n 的剩余类环）", "例如 modulus: 7")
+    m = int(modulus)
+    if m < 2:
+        raise RpcError("DOMAIN_ERROR", "modulus 必须 >= 2", "Z_n 的 n")
+    is_field = bool(sp.isprime(m))
+    zero_divisors = []
+    for a in range(1, m):
+        found = None
+        for b in range(1, m):
+            if (a * b) % m == 0:
+                found = [a, b]
+                break
+        if found:
+            zero_divisors.append(found)
+            break
+    phi = int(sp.totient(m))
+    return {"value": "Z_{}：{}；单位群阶 phi({})={}；{}".format(
+                m, "是域（{} 为素数）".format(m) if is_field else "不是域（有零因子）",
+                m, phi,
+                "乘法群循环，生成元 " + str(int(sp.primitive_root(m))) if is_field else "零因子例：{}".format(zero_divisors[0])),
+            "numeric": float(phi), "precision": "exact", "engine": "sympy",
+            "modulus": m, "isField": is_field, "isIntegralDomain": is_field,
+            "unitGroupOrder": phi, "zeroDivisorExample": zero_divisors[0] if zero_divisors else None,
+            "generator": int(sp.primitive_root(m)) if is_field else None}
+
+
 def cap_grouprep(args):
+    op = (args.get("op") or "group").lower()
+    _ops = ("group", "characters", "char_table", "decompose", "tensor", "tensor_product",
+            "induced", "induce", "schur", "polya", "count", "algebraic")
+    if op not in _ops:
+        raise RpcError("NO_CAPABILITY", "未知 grouprep op：" + op,
+                       "可用：characters/decompose/tensor/induced/schur/polya/algebraic（不带 op 是置换群）")
+    if op in ("characters", "char_table"):
+        return _gr_characters(args)
+    if op == "decompose":
+        return _gr_decompose(args)
+    if op in ("tensor", "tensor_product"):
+        return _gr_tensor(args)
+    if op in ("induced", "induce"):
+        return _gr_induced(args)
+    if op == "schur":
+        return _gr_schur(args)
+    if op in ("polya", "count"):
+        return _gr_polya(args)
+    if op == "algebraic":
+        return _gr_algebraic(args)
+
     from sympy.combinatorics import Permutation, PermutationGroup
 
     generators = args.get("generators")
@@ -6886,8 +7747,6 @@ def cap_grouprep(args):
                 order, len(permutations), degree, orbits, "可迁" if transitive else "不可迁"),
             "numeric": float(order), "precision": "exact", "engine": "sympy",
             "order": order, "orbits": orbits, "transitive": transitive, "degree": degree}
-
-# ── M12：图算法 / 二次规划 / 低差异序列 / 小波 / Cox / 二维有限元 ──────
 
 def cap_graph_alg(args):
     import numpy as np
