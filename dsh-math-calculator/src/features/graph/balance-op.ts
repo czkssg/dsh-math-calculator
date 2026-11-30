@@ -29,7 +29,7 @@ const UNIT_FAMILY: Record<string, 'mass' | 'volume' | 'energy' | 'area' | 'power
 
 /** 各收支项的推荐单位族（BALANCE_ITEMS 的已知项）。 */
 const ITEM_FAMILY: Record<string, 'mass' | 'volume' | 'energy' | 'area' | 'power' | 'currency' | 'info'> = {
-  grain: 'mass', water: 'volume', energy: 'energy', land: 'area', fiscal: 'currency', military: 'currency', info: 'info',
+  grain: 'mass', water: 'volume', energy: 'energy', land: 'area', fiscal: 'currency', army: 'currency', info: 'info',
 }
 
 /** 单位 → 族。 */
@@ -78,7 +78,21 @@ export function runBalance(raw: unknown): BalanceOutcome {
     )
   }
   const inputs: Record<string, { demand: number; supply: number; unit?: string }> = {}
+  /**
+   * 键必须是 BALANCE_ITEMS 里的项。
+   *
+   * 原先未知键被静默跳过：写 `military`（help 当年写的就是这个词）不会报错，
+   * 只是那一项**不参与盘点**，结论看起来正常却少了一项 —— 比报错更危险。
+   */
+  const knownKeys = new Set(BALANCE_ITEMS.map((spec) => spec.key))
   for (const [key, item] of Object.entries(raw as Record<string, unknown>)) {
+    if (!knownKeys.has(key)) {
+      throw new CalcError(
+        'invalid_argument',
+        '收支项「' + key + '」不是可盘的项',
+        '可用：grain（粮）· water（水）· energy（能）· land（耕地）· fiscal（财政）· army（军费，货币）· info（信息）。兵员人数不是收支项，把他们的粮耗算进 grain。',
+      )
+    }
     if (!item || typeof item !== 'object' || Array.isArray(item)) {
       throw new CalcError('invalid_argument', '收支项「' + key + '」必须是 { demand, supply } 对象', '例如 grain:{demand:2.7e6,supply:3.1e6}。')
     }

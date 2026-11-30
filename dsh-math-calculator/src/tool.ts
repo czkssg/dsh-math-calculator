@@ -186,7 +186,7 @@ const PARAMETER_SPEC = {
   speedKph: { type: 'number', description: 'topology structure 的别名：载具巡航速度 km/h' },
   energyJ: { type: 'number', description: 'topology structure 的别名：载具可用能量 J' },
   energyPerKmJ: { type: 'number', description: 'topology structure 的别名：单位距离能耗 J/km' },
-  expressions: { type: 'array', items: { type: 'json', description: '字符串或 {label?, expr, sanity?}' }, description: '批量求值，逐条独立报错' },
+  expressions: { type: 'array', items: { type: 'json', description: '字符串或 {label?, expr, sanity?}' }, description: '批量求值，逐条独立报错（条目写 {label?, expr, sanity?}；键是 expr，写 expression 也认）' },
   terse: { type: 'boolean', description: '只回「表达式 = 结果」' },
   variables: { type: 'object', additionalProperties: true, description: '变量字典，如 {"m":500}' },
   operation: {

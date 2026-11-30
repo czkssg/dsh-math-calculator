@@ -4,6 +4,31 @@
 
 ## [未发布]
 
+### 修：批量求值的条目键，balance 的三张事实源（同一类病：文档与实现对不上）
+
+**来源**：压力测试第六批（7 组真实提问、22 次调用）。
+
+**缺陷 1（evaluate 批量）**：单条调用的主参数叫 `expression`，批量条目的键却是 `expr`。
+照单条习惯写 `{label, expression}` 时，`evaluateBatch` 拿到 `undefined` 传进求值器，
+TypeError 被 catch 成「失败[error]：Cannot read properties of undefined」——四条一起废，
+报错还看不出该改什么。改 `src/features/numeric/evaluate.ts`：兼容 `expression` 别名；
+两者都没有时报 `missing_params` 并点名「第 N 条没给 expr」。参数说明同步（`src/tool.ts`）。
+
+**缺陷 2（balance）**：同一个键在三处各写一套 ——
+`BALANCE_ITEMS`（真正盘点的项）是 `grain water energy land fiscal army info`；
+`ITEM_FAMILY`（单位族校验）把军费登记成 `military`；help 写的是 `finance / military / information`。
+后果有两层：按 help 写 `military` 时单位被按货币校验（填「人」直接报族错）；
+即使单位填对，`checkBalance` 也只认 `BALANCE_ITEMS` 的键，未知键被**静默跳过** ——
+结论少了一项却看着正常，比报错更危险。改 `src/features/graph/balance-op.ts`：
+族表键名改 `army`；未知键直接报 `invalid_argument` 并列出七项真键与单位族；
+help 改成真键名，并写明 `army` 是军费（货币）不是兵员人数 —— 人数的粮耗算进 `grain`。
+
+**锚点**：`[4,4,4,3]` 编制展开 277 节点 / 276 边 / 5 代（末级班 192）；
+尺寸 ×10 平方立方 → mass ×1000、area ×100、单位承载负载 ×10；
+军费 3e7 对 3e8 = 1000%（充裕）；粮/水/能三项最短板判到水（83%，缺 3.00e+8 m³/年）。
+
+**守护**：新增 `test-v3/r156-batch-balance-keys.mjs`（24 项，含 help 键名与实现一致性的 4 项）。
+
 ### 修：编制简写与 feasibility 约束 id —— help 承诺了、实现没做的两处
 
 **来源**：压力测试第五批（10 组真实提问、14 次调用，11 通 3 败）。

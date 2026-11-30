@@ -781,8 +781,28 @@ export function evaluateBatch(
 
   for (let i = 0; i < items.length; i += 1) {
     const item = items[i]
-    const expr = typeof item === 'string' ? item : item.expr
     const label = typeof item === 'string' ? '' : (item.label ?? '')
+    /**
+     * 条目键名是 `expr`，不是 `expression`（单条参数才叫 expression）。
+     * 调用方照单条的习惯写 `{label, expression}` 时，原先拿到 undefined 传进
+     * 求值器 → TypeError 被 catch 成「Cannot read properties of undefined」，
+     * 信息对调用方毫无指引。这里兼容别名，两者都没有时说清是哪一条缺什么。
+     */
+    const asObject = typeof item === 'string' ? undefined : (item as unknown as { expr?: unknown; expression?: unknown })
+    const rawExpr = typeof item === 'string' ? item : (asObject?.expr ?? asObject?.expression)
+    if (typeof rawExpr !== 'string' || rawExpr.trim() === '') {
+      results.push({
+        index: i + 1,
+        label,
+        expression: typeof rawExpr === 'string' ? rawExpr : '',
+        ok: false,
+        text: '失败[missing_params]：第 ' + (i + 1) + ' 条没给 expr —— 批量条目写 {label, expr}，只有单条调用才叫 expression',
+        value: null,
+        error: 'missing_params',
+      })
+      continue
+    }
+    const expr = rawExpr
     try {
       const one = evaluateOne(engine, expr, options, sharedScope)
       /** 锚点：help 承诺「只在批量 expressions 里生效」，此前实现缺失（R58）。 */
