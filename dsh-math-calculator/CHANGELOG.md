@@ -4,6 +4,29 @@
 
 ## [未发布]
 
+### W16：拓扑、范畴与格论（homology / category / order 扩，operator / algebra / numberfield 顺带，23 项子能力）
+
+- `homology` 扩 4 个 op：`simplicial`（单纯复形，给极大面自动算所有面与边界算子）、`cw`（只给各维胞腔个数，按维度反推 Betti 与 Euler 数）、
+  `chain`（自定义边界矩阵，d_k 用列存顶点下标，做 F2 上的秩计算）、`persistent`（Rips 过滤 + F2 列约化，返回每条 bar 的 birth/death）；不带 op 仍是 Betti 数。
+- `category` 扩 6 个 op：`verify`、`functor`（含 dom/cod 一致性逐条报错）、`natural`（自然性方块逐边验）、
+  `limit`（积与余积）、`word`（双向 BFS 判同态词，返回最短距离）、`monad`（三律：单位律两条 + 结合律）；不带 op 仍是原范畴校验。
+- `order` 扩 5 个 op：`lattice`（meet/join 全表 + 是否格、是否有界）、`distributive`（分配律，M3/N5 反例给具体三元组）、
+  `boolean`（补元唯一性与原子数）、`galois`（伽罗瓦连接：单位/余单位成立 + 闭包核）、`verify`（偏序公理）；不带 op 仍是原偏序判定。
+- `operator` 5 个 op：`hilbert`（Gram-Schmidt、秩、依赖下标、投影与残差）、`dual`（1/∞ 范数与其对偶范数）、
+  `compact`（奇异值 + Fredholm 指标）、`banach`（谱半径与压缩判据）、`verify`（算子公理）。
+- `algebra` 5 个 op：`ideal`（Groebner 基 + 是否单位理想）、`ideal_sum`、`ideal_intersection`、`ideal_product`、`ideal_member`（正规形是否为 0）。
+- `numberfield` 扩 2 个 op：`local`（p-进赋值/绝对值/单位部分/p-进展开/剩余域阶）、`lfunction`（Dirichlet L 部分和 + Euler 积，主特征可对 ζ 表）。
+- 修 6 个真缺陷，最隐蔽的三个：numpy `int64` 让 `json.dumps` 抛 TypeError，**整条内核连接当场断掉**（探针只收到 6/36 条）——
+  `_json_safe` 末尾补 `.item()` 兜底；格的上下界比较方向写反（用下界里「所有元素都能到达 k」当成最大下界，实际是最小上界）；
+  `natural` 的自然性方块方向写反（`target_compose[(eta_a, F(f))]` 应是 `(eta_a, G(f))`），正例能过、反例也过不了同一判据。
+  另三项：monad 结合律的层级构造错（对 T(T(T(S))) 的比较写成了同层再取并）；`numberfield` 缺 op 白名单，新 op 传入时先撞 ARITY_MISMATCH；
+  `ideal_sum`/`intersection`/`product` 强制要 `idealGenerators`，只传 `idealA` 会被判缺参。
+- 实测锚点：环面链复形与 CW 都给出 Betti [1,2,1]、Euler 0；四面体边界 Betti [1,0,1]、f-向量 [4,6,4]；
+  两点 Rips 过滤得 2 条 bar（1 条有限 death=1、1 条无限）；菱形格的 meet/join 表对角正确、M3 在分配律检验下给 6 组反例；
+  p-进 5/8 在 p=5 的赋值 = +1、绝对值 0.2；Dirichlet L(s=2) 对 Catalan G = 0.9159655942 吻合到 7 位（部分和 0.9159655629）。
+- 接线：`kernelKeys` 与 `PARAMETER_SPEC` 各补 31 个参数（`cells`/`boundaryMaps`/`maxDistance`/`poset*`/`fMap`/`gMap`/`functor*`/`target*`/`functors`/`components`/`diagram`/`wordA`/`wordB`/`maxWordLength`/`monadMap`/`vectors`/`dualVector`/`ideal*`/`member`/`rational`/`character`/`s`/`terms`/`seriesLength`/`localDegree`）；六项能力自述同步 op 清单。
+- 测试：新增 `test-v3/r142-kernel-w16.mjs`（84 项全绿，含六个能力的未知 op 必须报 `unknown_subcommand`）；
+  `r126` 口径同步 ✓341 / ◐7 / ✗63、进入批次 39；`docs/子能力穷举清单.md` 的 #15/#30/#31/#38/#41/#45/#55 共 23 项转 ✓。
 ### W15：表示论、李理论与微分几何（grouprep 扩 + lie 扩 + diffgeom 扩，18 项子能力）
 
 - `grouprep` 扩 7 个 op：`characters`（S_n 的 Murnaghan-Nakayama 特征标表）、`decompose`（内积求不可约重数）、

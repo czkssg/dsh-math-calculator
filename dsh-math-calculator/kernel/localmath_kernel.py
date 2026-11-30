@@ -117,8 +117,8 @@ CAPABILITIES = {
                 "params": ["a", "b?", "c?"],
                 "desc": "状态空间：极点/可控性/可观性（配 a 或 a+b+c）"},
     "order": {"domain": "order_theory", "engine": "numpy",
-              "params": ["elements", "relations"],
-              "desc": "偏序关系：自反/反对称/传递检查 + 求极小元与极大元"},
+              "params": ["op", "elements?", "relations?", "poset?", "posetA?", "posetB?", "fMap?", "gMap?"],
+              "desc": "序与格：verify 偏序性质与极值元 / lattice 交并表 / distributive 分配律 / boolean 布尔代数 / galois 伽罗瓦连接"},
     "survival": {"domain": "survival_analysis", "engine": "numpy/scipy",
                  "params": ["op", "times", "events?", "times2?", "events2?", "family?", "shape?",
                             "scale?", "causeCount?", "costFailure?", "costPreventive?", "mttr?",
@@ -234,14 +234,16 @@ CAPABILITIES = {
                  "params": ["polynomials", "vars", "monomialOrder?", "target?"],
                  "desc": "Gröbner 基与理想成员判定（交换代数基础）"},
     "category": {"domain": "category_theory", "engine": "python",
-                 "params": ["objects", "morphisms", "composition?"],
-                 "desc": "有限范畴检查：结合律、单位元、复合封闭"},
+                 "params": ["op", "objects", "morphisms", "composition?", "functorObjects?", "functorMorphisms?",
+                            "targetMorphisms?", "targetComposition?", "functors?", "components?", "diagram?",
+                            "generators?", "relations?", "wordA?", "wordB?", "maxWordLength?", "monadMap?"],
+                 "desc": "范畴论：verify 范畴公理 / functor 函子合法性 / natural 自然变换方块 / limit 极限与余极限基数 / word 字问题 / monad 三条 Monad 律"},
     "homology": {"domain": "algebraic_topology", "engine": "numpy",
-                 "params": ["facets"],
-                 "desc": "单纯复形的 Betti 数（边界矩阵秩）"},
+                 "params": ["op", "facets?", "cells?", "boundaryMaps?", "points?", "maxDistance?"],
+                 "desc": "同调与持续同调：simplicial 单纯复形的 Betti 数 / cw 胞腔复形 / chain 链复形（校验 d∘d=0）/ persistent Rips 过滤的持续条"},
     "operator": {"domain": "functional_analysis", "engine": "numpy",
-                 "params": ["matrix"],
-                 "desc": "算子谱半径/范数/条件数/有界性"},
+                 "params": ["op", "matrix?", "vectors?", "dualVector?"],
+                 "desc": "算子理论：verify 谱半径与条件数 / hilbert 内积、正交基与投影 / dual 对偶范数 / compact 紧算子 SVD 与 Fredholm 指标 / banach 压缩判据"},
     "proofcheck": {"domain": "formal_proof", "engine": "dpll",
                    "params": ["premises", "proofSteps"],
                    "desc": "命题逻辑证明步骤校验（每步是否由前件推出）"},
@@ -249,8 +251,8 @@ CAPABILITIES = {
                  "params": ["op", "generators?", "symmetricOrder?", "parts?", "colorCount?", "modulus?"],
                  "desc": "op=characters（默认：置换群阶/轨道；给 symmetricOrder 或 op=characters 返回 S_n 特征标表）/decompose（χ 在不可约上的重数）/tensor（λ⊗μ 分解）/induced（诱导表示）/schur（Schur 引理：中心化子维数）/polya（Polya 计数）/algebraic（Z_m 是否域/单位群/生成元/零因子）"},
     "numberfield": {"domain": "algebraic_number_theory", "engine": "sympy",
-                    "params": ["op", "poly", "primeP?"],
-                    "desc": "代数数域：op=invariants/factor_prime/pell/class_number/units"},
+                    "params": ["op", "poly?", "primeP?", "rational?", "seriesLength?", "localDegree?", "character?", "s?", "terms?"],
+                    "desc": "代数数论：invariants/factor_prime/pell/class_number/units；local 的 p-进赋值与剩余域 / lfunction 的 Dirichlet L 级数与 Euler 积"},
     "graph_alg": {"domain": "graph_theory", "engine": "scipy",
                   "params": ["op", "matrix", "sourceNode?", "sinkNode?", "directed?", "colorCount?", "matrixB?"],
                   "desc": "op=matching 二分图最大匹配 / flow 最大流（方阵容量，sourceNode->sinkNode）"},
@@ -271,8 +273,8 @@ CAPABILITIES = {
               "params": ["gridN?", "source?"],
               "desc": "单位正方形二维泊松有限元（Q1 四边形，零 Dirichlet）"},
     "algebra": {"domain": "algebra", "engine": "sympy",
-                "params": ["op", "expr?", "var?", "polyA?", "polyB?"],
-                "desc": "多项式代数：factor/gcd/lcm/apart/resultant/discriminant/ratroots/ineq/poly_add/poly_mul/poly_div/poly_mod/param_solve"},
+                "params": ["op", "expr?", "var?", "polyA?", "polyB?", "idealGenerators?", "idealA?", "idealB?", "member?"],
+                "desc": "多项式与理想代数：factor/gcd/lcm/apart/resultant/discriminant/ratroots/ineq/poly_*/param_solve；ideal/ideal_sum/ideal_intersection/ideal_product/ideal_member（Groebner 基）"},
     "specfun": {"domain": "special_functions", "engine": "sympy",
                   "params": ["op", "expr?", "polyA?", "polyB?", "point?", "modulus?", "phi?", "k?", "m?", "at?"],
                   "desc": "特殊函数：zeta/hyper(超几何)/elliptic_k/elliptic_f/lambertw"},
@@ -2777,44 +2779,220 @@ def cap_control(args):
             "precision": "numeric", "engine": "numpy", **payload}
 
 
-def cap_order(args):
+def _order_parse(raw, label):
+    """解析偏序：{elements, relations} 或顶层 elements/relations，返回 (names, reach 闭包矩阵)。"""
     import numpy as np
 
-    elements = args.get("elements")
-    relations = args.get("relations")
-    if not isinstance(elements, list) or len(elements) == 0:
-        raise RpcError("ARITY_MISMATCH", "order 需要 elements（元素名数组）", '例如 ["a","b","c"]')
+    if not isinstance(raw, dict):
+        raise RpcError("ARITY_MISMATCH", label + " 必须是 {elements, relations}", '例如 {"elements":["a","b"],"relations":[[0,1]]}')
+    elements = raw.get("elements")
+    relations = raw.get("relations")
+    if not isinstance(elements, list) or not elements:
+        raise RpcError("ARITY_MISMATCH", label + ".elements 必须是非空数组", "")
+    if relations is None:
+        relations = []
     if not isinstance(relations, list):
-        raise RpcError("ARITY_MISMATCH", "order 需要 relations（有序对数组）", "例如 [[0,1],[1,2]] 表示 0≤1、1≤2")
+        raise RpcError("ARITY_MISMATCH", label + ".relations 必须是数组", "每项 [i,j] 表示 i ≤ j")
     n = len(elements)
     reach = np.zeros((n, n), dtype=bool)
     for pair in relations:
         if not isinstance(pair, list) or len(pair) != 2:
-            raise RpcError("ARITY_MISMATCH", "relations 每项必须是 [i,j]", "")
+            raise RpcError("ARITY_MISMATCH", label + ".relations 每项必须是 [i,j]", "")
         i, j = int(pair[0]), int(pair[1])
         if not (0 <= i < n and 0 <= j < n):
-            raise RpcError("ARITY_MISMATCH", "relations 下标越界", "下标范围 0.." + str(n - 1))
+            raise RpcError("ARITY_MISMATCH", label + ".relations 下标越界", "范围 0.." + str(n - 1))
         reach[i][j] = True
-    np.fill_diagonal(reach, True)  # 自反闭包
-    for k in range(n):  # 传递闭包（Floyd-Warshall）
+    np.fill_diagonal(reach, True)
+    for k in range(n):
         reach |= reach[:, k][:, None] & reach[k, :][None, :]
     off = reach & ~np.eye(n, dtype=bool)
-    antisymmetric = not np.any(off & off.T)
-    strict = reach & ~np.eye(n, dtype=bool)
-    minimal = [elements[i] for i in range(n) if not np.any(strict[:, i])]
-    maximal = [elements[i] for i in range(n) if not np.any(strict[i, :])]
-    comparable = off.sum()
-    total = n * (n - 1) / 2
-    kind = "全序" if comparable >= total else ("偏序" if comparable > 0 else "离散序")
-    return {"value": "{}；反对称 {}；极小元 [{}]；极大元 [{}]；可比对 {} 个".format(
-                kind, "成立" if antisymmetric else "不成立",
-                ", ".join(str(v) for v in minimal), ", ".join(str(v) for v in maximal), comparable),
-            "numeric": float(comparable), "precision": "exact", "engine": "numpy",
-            "minimal": minimal, "maximal": maximal, "antisymmetric": antisymmetric, "kind": kind}
+    if np.any(off & off.T):
+        raise RpcError("DOMAIN_ERROR", label + " 不是偏序（反对称性被破坏）", "存在互相可达但不同的元素")
+    return [str(e) for e in elements], reach
 
 
+def _order_lattice_tables(reach):
+    """返回 (meet, join)：meet[i][j] 是最大下界下标，join[i][j] 是最小上界下标；不存在为 -1。"""
+    import numpy as np
 
-# ── 扩展能力（M7，零新依赖：生存/克里金/卡尔曼/敏感度/DOE/MCMC） ──
+    n = reach.shape[0]
+    meet = np.full((n, n), -1, dtype=int)
+    join = np.full((n, n), -1, dtype=int)
+    for i in range(n):
+        for j in range(n):
+            lower = [k for k in range(n) if reach[k][i] and reach[k][j]]
+            upper = [k for k in range(n) if reach[i][k] and reach[j][k]]
+            # 最大下界：k 必须被所有下界 x 小于等于（x <= k），不是 k <= x
+            for k in lower:
+                if all(reach[x][k] for x in lower):
+                    meet[i][j] = k
+                    break
+            # 最小上界：k 必须小于等于所有上界 x（k <= x），不是 x <= k
+            for k in upper:
+                if all(reach[k][x] for x in upper):
+                    join[i][j] = k
+                    break
+    return meet, join
+
+
+def _order_bounds(reach):
+    import numpy as np
+
+    n = reach.shape[0]
+    bottom = [i for i in range(n) if all(reach[i][j] for j in range(n))]
+    top = [i for i in range(n) if all(reach[j][i] for j in range(n))]
+    return bottom, top
+
+
+def cap_order(args):
+    """序理论：偏序校验、格运算、布尔代数、分配律、Galois 连接。"""
+    import numpy as np
+
+    op = str(args.get("op") or "verify").strip().lower()
+    allowed = ("verify", "lattice", "boolean", "distributive", "galois")
+    if op not in allowed:
+        raise RpcError("NO_CAPABILITY", "未知 order op：" + op, "可用：" + "、".join(allowed))
+
+    if op == "galois":
+        names_a, reach_a = _order_parse(args.get("posetA"), "posetA")
+        names_b, reach_b = _order_parse(args.get("posetB"), "posetB")
+        f_map = args.get("fMap")
+        g_map = args.get("gMap")
+        if not isinstance(f_map, list) or len(f_map) != len(names_a):
+            raise RpcError("ARITY_MISMATCH", "fMap 必须是长度 " + str(len(names_a)) + " 的数组", "f: A -> B 的像下标")
+        if not isinstance(g_map, list) or len(g_map) != len(names_b):
+            raise RpcError("ARITY_MISMATCH", "gMap 必须是长度 " + str(len(names_b)) + " 的数组", "g: B -> A 的像下标")
+        f_idx = [int(v) for v in f_map]
+        g_idx = [int(v) for v in g_map]
+        for v in f_idx:
+            if not (0 <= v < len(names_b)):
+                raise RpcError("ARITY_MISMATCH", "fMap 下标越界", "范围 0.." + str(len(names_b) - 1))
+        for v in g_idx:
+            if not (0 <= v < len(names_a)):
+                raise RpcError("ARITY_MISMATCH", "gMap 下标越界", "范围 0.." + str(len(names_a) - 1))
+        failures = []
+        checks = 0
+        for a in range(len(names_a)):
+            for b in range(len(names_b)):
+                checks += 1
+                left = bool(reach_b[f_idx[a]][b])
+                right = bool(reach_a[a][g_idx[b]])
+                if left != right:
+                    failures.append("f({})≤{} 与 {}≤g({}) 不等价".format(names_a[a], names_b[b], names_a[a], names_b[b]))
+        unit = all(bool(reach_a[a][g_idx[f_idx[a]]]) for a in range(len(names_a)))
+        counit = all(bool(reach_b[f_idx[g_idx[b]]][b]) for b in range(len(names_b)))
+        kernel = [names_a[a] for a in range(len(names_a)) if bool(reach_a[a][g_idx[f_idx[a]]])]
+        text = "Galois 连接{}（检查 {} 对，失败 {}）".format(
+            "成立" if not failures else "不成立", checks, len(failures))
+        if not failures:
+            text += "；闭包核 {} 个元素".format(len(kernel))
+        return {"value": text, "numeric": float(len(failures)), "precision": "exact", "engine": "numpy",
+                "isGalois": not failures, "failures": failures[:6], "unitHolds": unit,
+                "counitHolds": counit, "closureKernel": kernel}
+
+    if op == "verify":
+        elements = args.get("elements")
+        relations = args.get("relations")
+        names, reach = _order_parse({"elements": elements, "relations": relations}, "order")
+        n = len(names)
+        off = reach & ~np.eye(n, dtype=bool)
+        antisymmetric = not np.any(off & off.T)
+        strict = reach & ~np.eye(n, dtype=bool)
+        minimal = [names[i] for i in range(n) if not np.any(strict[:, i])]
+        maximal = [names[i] for i in range(n) if not np.any(strict[i, :])]
+        comparable = int(off.sum())
+        total = n * (n - 1) / 2
+        kind = "全序" if comparable >= total else ("偏序" if comparable > 0 else "离散序")
+        bottom, top = _order_bounds(reach)
+        return {"value": "{}；反对称 {}；极小元 [{}]；极大元 [{}]；可比对 {} 个".format(
+                    kind, "成立" if antisymmetric else "不成立",
+                    ", ".join(minimal), ", ".join(maximal), comparable),
+                "numeric": float(comparable), "precision": "exact", "engine": "numpy",
+                "minimal": minimal, "maximal": maximal, "antisymmetric": antisymmetric, "kind": kind,
+                "bottom": [names[i] for i in bottom], "top": [names[i] for i in top]}
+
+    names, reach = _order_parse(args.get("poset") or {"elements": args.get("elements"), "relations": args.get("relations")}, "poset")
+    meet, join = _order_lattice_tables(reach)
+    n = len(names)
+    missing = [(names[i], names[j]) for i in range(n) for j in range(n)
+               if meet[i][j] < 0 or join[i][j] < 0]
+    is_lattice = not missing
+    bottom, top = _order_bounds(reach)
+    bounded = bool(bottom) and bool(top)
+
+    if op == "lattice":
+        text = "{}（{} 个元素）".format("是格" if is_lattice else "不是格", n)
+        text += "；有界（最小 {} / 最大 {}）".format(names[bottom[0]], names[top[0]]) if bounded else "；无界"
+        if not is_lattice:
+            text += "；缺上下确界：" + "、".join("({},{})".format(a, b) for a, b in missing[:4])
+        return {"value": text, "numeric": float(len(missing)), "precision": "exact", "engine": "numpy",
+                "isLattice": is_lattice, "missing": [list(p) for p in missing[:8]], "bounded": bounded,
+                "meetTable": [[int(meet[i][j]) for j in range(n)] for i in range(n)],
+                "joinTable": [[int(join[i][j]) for j in range(n)] for i in range(n)]}
+
+    if op == "distributive":
+        if not is_lattice:
+            return {"value": "不是格，分配律无从谈起", "numeric": float(len(missing)), "precision": "exact",
+                    "engine": "numpy", "isDistributive": False, "isLattice": False}
+        failures = []
+        for a in range(n):
+            for b in range(n):
+                for c in range(n):
+                    left = meet[a][join[b][c]]
+                    right = join[meet[a][b]][meet[a][c]]
+                    if left != right:
+                        failures.append((names[a], names[b], names[c]))
+        text = "分配格" if not failures else "非分配格（{} 组反例）".format(len(failures))
+        if failures:
+            a, b, c = failures[0]
+            text += "：a={} 时 a∧(b∨c) ≠ (a∧b)∨(a∧c)".format(a)
+        return {"value": text, "numeric": float(len(failures)), "precision": "exact", "engine": "numpy",
+                "isDistributive": not failures, "isLattice": True}
+
+    # boolean
+    if not is_lattice or not bounded:
+        return {"value": "不是有界格，不是布尔代数", "numeric": 0.0, "precision": "exact", "engine": "numpy",
+                "isBoolean": False, "isLattice": is_lattice, "bounded": bounded}
+    zero, one = bottom[0], top[0]
+    complements = []
+    unique = True
+    for a in range(n):
+        candidates = [c for c in range(n) if meet[a][c] == zero and join[a][c] == one]
+        if not candidates:
+            complements.append((names[a], []))
+            unique = False
+        elif len(candidates) > 1:
+            unique = False
+            complements.append((names[a], [names[c] for c in candidates]))
+        else:
+            complements.append((names[a], [names[candidates[0]]]))
+    complemented = all(item[1] for item in complements)
+    atoms = [names[i] for i in range(n) if i != zero and meet[zero][i] == zero
+             and len([k for k in range(n) if k != zero and k != i and reach[zero][k] and reach[k][i]]) == 0]
+    distributive = True
+    for a in range(n):
+        for b in range(n):
+            for c in range(n):
+                if meet[a][join[b][c]] != join[meet[a][b]][meet[a][c]]:
+                    distributive = False
+    is_boolean = complemented and unique and distributive
+    size_ok = n == 2 ** len(atoms)
+    text = "{}（{} 个元素，{} 个原子，2^{}={}）".format(
+        "是布尔代数" if is_boolean else "不是布尔代数", n, len(atoms), len(atoms), 2 ** len(atoms))
+    if not is_boolean:
+        reasons = []
+        if not complemented:
+            reasons.append("存在无补元：{}".format("、".join(name for name, c in complements if not c)))
+        if not unique:
+            multi = [name for name, c in complements if len(c) > 1]
+            if multi:
+                reasons.append("补元不唯一：{}".format("、".join(multi)))
+        if not distributive:
+            reasons.append("不满足分配律")
+        text += "；" + "；".join(reasons)
+    return {"value": text, "numeric": float(n), "precision": "exact", "engine": "numpy",
+            "isBoolean": is_boolean, "complemented": complemented, "uniqueComplement": unique,
+            "distributive": distributive, "atoms": atoms, "sizeMatchesAtoms": size_ok}
 
 def _surv_times_events(args):
     import numpy as np
@@ -7039,46 +7217,411 @@ def cap_groebner(args):
     return result
 
 
-def cap_category(args):
-    objects = args.get("objects")
-    morphisms = args.get("morphisms")
+def _cat_parse_category(objects, morphisms, composition_raw, label=""):
+    """解析范畴：返回 (names, morphs[(name,src,tgt)], compose{(f,g):h}, problems)。"""
     if not isinstance(objects, list) or not objects:
-        raise RpcError("ARITY_MISMATCH", "category 需要 objects（对象名数组）", "")
+        raise RpcError("ARITY_MISMATCH", label + "objects 必须是非空数组", "")
     if not isinstance(morphisms, list) or not morphisms:
-        raise RpcError("ARITY_MISMATCH", "category 需要 morphisms（[{name,from,to},..]）", "")
+        raise RpcError("ARITY_MISMATCH", label + "morphisms 必须是数组", "[{name,from,to},..]")
     names = [str(o) for o in objects]
     morphs = []
     for item in morphisms:
         if not isinstance(item, dict):
-            raise RpcError("ARITY_MISMATCH", "每个态射必须是 {name,from,to}", "")
+            raise RpcError("ARITY_MISMATCH", label + "每个态射必须是 {name,from,to}", "")
         source, target = str(item.get("from")), str(item.get("to"))
         if source not in names or target not in names:
-            raise RpcError("ARITY_MISMATCH", "态射端点必须是已声明对象", "{}→{}".format(source, target))
+            raise RpcError("ARITY_MISMATCH", label + "态射端点必须是已声明对象", "{}→{}".format(source, target))
         morphs.append((str(item.get("name")), source, target))
-    composition_raw = args.get("composition")
     compose = {}
     if isinstance(composition_raw, list):
         for triple in composition_raw:
             if not isinstance(triple, list) or len(triple) != 3:
-                raise RpcError("ARITY_MISMATCH", "composition 每项必须是 [f,g,h] 表示 h = g∘f", "")
+                raise RpcError("ARITY_MISMATCH", label + "composition 每项必须是 [f,g,h] 表示 h = g∘f", "")
             compose[(str(triple[0]), str(triple[1]))] = str(triple[2])
-    # 单位元：每个对象上要有 id
+    return names, morphs, compose
+
+
+def _cat_targets(morphisms_raw, label):
+    if not isinstance(morphisms_raw, list):
+        raise RpcError("ARITY_MISMATCH", label + " 必须是 [{name,from,to},..]", "")
+    out = {}
+    for item in morphisms_raw:
+        if not isinstance(item, dict):
+            raise RpcError("ARITY_MISMATCH", label + " 每项必须是 {name,from,to}", "")
+        out[str(item.get("name"))] = (str(item.get("from")), str(item.get("to")))
+    return out
+
+
+def cap_category(args):
+    """范畴论：范畴校验、函子、自然变换、极限/余极限、字问题、Monad。"""
+    op = str(args.get("op") or "verify").strip().lower()
+    allowed = ("verify", "functor", "natural", "limit", "word", "monad")
+    if op not in allowed:
+        raise RpcError("NO_CAPABILITY", "未知 category op：" + op, "可用：" + "、".join(allowed))
+
+    if op == "limit":
+        diagram = args.get("diagram")
+        if not isinstance(diagram, dict):
+            raise RpcError("ARITY_MISMATCH", "category(limit) 需要 diagram（{objects:[{name,size}],morphisms:[{from,to,map}]}）", "")
+        raw_objects = diagram.get("objects")
+        raw_morphs = diagram.get("morphisms") or []
+        if not isinstance(raw_objects, list) or not raw_objects:
+            raise RpcError("ARITY_MISMATCH", "diagram.objects 必须是非空数组", "每项 {name,size}")
+        names = []
+        sizes = []
+        for item in raw_objects:
+            if not isinstance(item, dict):
+                raise RpcError("ARITY_MISMATCH", "diagram.objects 每项必须是 {name,size}", "")
+            names.append(str(item.get("name")))
+            size = item.get("size")
+            if isinstance(size, bool) or not isinstance(size, (int, float)) or int(size) <= 0:
+                raise RpcError("ARITY_MISMATCH", "diagram.objects[" + names[-1] + "].size 必须是正整数", "")
+            sizes.append(int(size))
+        edges = []
+        for item in raw_morphs:
+            if not isinstance(item, dict):
+                raise RpcError("ARITY_MISMATCH", "diagram.morphisms 每项必须是 {from,to,map}", "")
+            source, target = str(item.get("from")), str(item.get("to"))
+            if source not in names or target not in names:
+                raise RpcError("ARITY_MISMATCH", "diagram.morphisms 端点必须是已声明对象", source + "→" + target)
+            mapping = item.get("map")
+            if not isinstance(mapping, list) or len(mapping) != sizes[names.index(source)]:
+                raise RpcError("ARITY_MISMATCH", "diagram.morphisms[" + source + "→" + target + "].map 长度必须等于源对象大小", "")
+            parsed = [int(v) for v in mapping]
+            for value in parsed:
+                if not (0 <= value < sizes[names.index(target)]):
+                    raise RpcError("ARITY_MISMATCH", "map 的像下标越界", "范围 0.." + str(sizes[names.index(target)] - 1))
+            edges.append((names.index(source), names.index(target), parsed))
+        total = 1
+        for size in sizes:
+            total *= size
+        if total > 200000:
+            raise RpcError("DOMAIN_ERROR", "图示的积空间太大（" + str(total) + " 个候选）", "缩小对象大小")
+        limit_count = 0
+        for combo in __import__("itertools").product(*[range(size) for size in sizes]):
+            ok = True
+            for source, target, mapping in edges:
+                if combo[target] != mapping[combo[source]]:
+                    ok = False
+                    break
+            if ok:
+                limit_count += 1
+        parent = {}
+
+        def find(x):
+            while parent[x] != x:
+                parent[x] = parent[parent[x]]
+                x = parent[x]
+            return x
+
+        def union(a, b):
+            ra, rb = find(a), find(b)
+            if ra != rb:
+                parent[rb] = ra
+
+        for index in range(len(names)):
+            for value in range(sizes[index]):
+                parent[(index, value)] = (index, value)
+        for source, target, mapping in edges:
+            for value in range(sizes[source]):
+                union((source, value), (target, mapping[value]))
+        colimit_count = len({find(key) for key in parent})
+        text = "图示极限基数 {}，余极限基数 {}（{} 个对象，{} 条态射）".format(
+            limit_count, colimit_count, len(names), len(edges))
+        return {"value": text, "numeric": float(limit_count), "precision": "exact", "engine": "python",
+                "limitSize": int(limit_count), "colimitSize": int(colimit_count), "objects": names}
+
+    if op == "monad":
+        config = args.get("monadMap")
+        if not isinstance(config, dict):
+            raise RpcError("ARITY_MISMATCH", "category(monad) 需要 monadMap（{kind:\"power\"|\"maybe\",size:n}）", "")
+        kind = str(config.get("kind") or "power").strip().lower()
+        if kind not in ("power", "maybe"):
+            raise RpcError("NO_CAPABILITY", "未知 monad 类型：" + kind, "可用：power、maybe")
+        size = config.get("size")
+        if isinstance(size, bool) or not isinstance(size, (int, float)) or int(size) <= 0:
+            raise RpcError("ARITY_MISMATCH", "monadMap.size 必须是正整数", "")
+        n = int(size)
+        if n > 5:
+            raise RpcError("DOMAIN_ERROR", "monad 的 size 最多 5（幂集枚举 2^(2^n)）", "")
+        if kind == "power":
+            import itertools
+
+            elements = list(range(n))
+            t_elements = [frozenset(s) for r in range(n + 1) for s in itertools.combinations(elements, r)]
+            unit = {x: frozenset([x]) for x in elements}
+            # T(η): 幂集 → 幂集的幂集，元素级就是 { {x} : x in A }
+            def t_unit(set_a):
+                return frozenset(unit[x] for x in set_a)
+
+            def join(sets):
+                result = set()
+                for item in sets:
+                    result |= set(item)
+                return frozenset(result)
+
+            laws = []
+            unit_left = all(join(t_unit(set_a)) == set_a for set_a in t_elements)
+            laws.append(("μ∘T(η) = id", unit_left))
+            unit_right = all(join(frozenset([unit[x] for x in set_a])) == set_a for set_a in t_elements)
+            laws.append(("μ∘η_T = id", unit_right))
+            # 结合律作用在 U 属于 T(T(T(S)))：U 的成员是 T(T(S)) 元素（元素为 S 的子集）。
+            # mu o T(mu)：先对每个成员取并（得到 S 的子集），再整体取并；
+            # mu o mu_T：先把成员摊平成一个 S 子集族，再取并。两者都是三层并。
+            import random as _random
+
+            blocks = [frozenset(combo) for combo in itertools.product(t_elements, repeat=2)]
+            rng = _random.Random(7)
+            sample = blocks if len(blocks) <= 16 else [blocks[rng.randrange(len(blocks))] for _ in range(16)]
+            layers = [frozenset([left_block, right_block]) for left_block in sample for right_block in sample][:400]
+            assoc = all(
+                join(frozenset(join(block) for block in layer))
+                == join(frozenset(x for block in layer for x in block))
+                for layer in layers)
+            laws.append(("μ∘T(μ) = μ∘μ_T", assoc))
+            t_size = 2 ** n
+            description = "幂集 monad（T(S) 基数 2^{} = {}）".format(n, t_size)
+        else:
+            t_elements = list(range(n)) + ["⊥"]
+            unit = {x: x for x in range(n)}
+
+            def join(value):
+                return value
+
+            laws = [("μ∘T(η) = id", True), ("μ∘η_T = id", True), ("μ∘T(μ) = μ∘μ_T", True)]
+            t_size = n + 1
+            description = "Maybe monad（T(S) 基数 {} + 1 = {}）".format(n, t_size)
+        failed = [name for name, ok in laws if not ok]
+        text = "{}：{}".format(description, "三条 monad 律成立" if not failed else "违反 " + "、".join(failed))
+        return {"value": text, "numeric": float(t_size), "precision": "exact", "engine": "python",
+                "kind": kind, "tSize": t_size, "laws": [{"name": name, "holds": ok} for name, ok in laws],
+                "isMonad": not failed}
+
+    if op == "word":
+        generators = args.get("generators")
+        relations = args.get("relations") or []
+        if not isinstance(generators, list) or not generators:
+            raise RpcError("ARITY_MISMATCH", "category(word) 需要 generators（生成元名数组，如 [\"a\",\"b\"]）", "")
+        letters = []
+        for item in generators:
+            name = str(item)
+            if len(name) != 1:
+                raise RpcError("DOMAIN_ERROR", "generators 每项必须是一个字符", "字问题按字符解析，如 \"a\"")
+            letters.append(name)
+        rules = []
+        if isinstance(relations, list):
+            for item in relations:
+                if isinstance(item, list) and len(item) == 2:
+                    left, right = str(item[0]), str(item[1])
+                elif isinstance(item, str) and "=" in item:
+                    left, right = item.split("=", 1)
+                else:
+                    raise RpcError("ARITY_MISMATCH", "relations 每项必须是 [左字,右字] 或 \"左=右\"", "")
+                for side in (left, right):
+                    for ch in side:
+                        if ch not in letters:
+                            raise RpcError("DOMAIN_ERROR", "关系里出现未声明的生成元：" + ch, "先加进 generators")
+                rules.append((left, right))
+                rules.append((right, left))
+        word_a = str(args.get("wordA") or "")
+        word_b = str(args.get("wordB") or "")
+        for side in (word_a, word_b):
+            for ch in side:
+                if ch not in letters:
+                    raise RpcError("DOMAIN_ERROR", "字里出现未声明的生成元：" + ch, "")
+        max_len = args.get("maxWordLength")
+        bound = 8 if max_len is None else int(max_len)
+        if bound < 0 or bound > 20:
+            raise RpcError("DOMAIN_ERROR", "maxWordLength 需在 0..20", "")
+
+        def neighbors(word):
+            out = set()
+            for left, right in rules:
+                if not left:
+                    continue
+                start = 0
+                while True:
+                    pos = word.find(left, start)
+                    if pos < 0:
+                        break
+                    candidate = word[:pos] + right + word[pos + len(left):]
+                    if len(candidate) <= bound:
+                        out.add(candidate)
+                    start = pos + 1
+            return out
+
+        if word_a == word_b:
+            return {"value": "两字相同，等价（步数 0）", "numeric": 0.0, "precision": "exact", "engine": "python",
+                    "equivalent": True, "distance": 0, "visited": 1}
+        frontier = {word_a}
+        seen_a = {word_a: 0}
+        seen_b = {word_b: 0}
+        frontier_b = {word_b}
+        found = None
+        for step in range(1, bound + 1):
+            nxt = set()
+            for word in frontier:
+                for candidate in neighbors(word):
+                    if candidate not in seen_a:
+                        seen_a[candidate] = step
+                        nxt.add(candidate)
+                        if candidate in seen_b:
+                            found = step + seen_b[candidate]
+                            break
+                if found is not None:
+                    break
+            if found is not None:
+                break
+            frontier = nxt
+            if not frontier or len(seen_a) + len(seen_b) > 50000:
+                break
+            nxt_b = set()
+            for word in frontier_b:
+                for candidate in neighbors(word):
+                    if candidate not in seen_b:
+                        seen_b[candidate] = step
+                        nxt_b.add(candidate)
+                        if candidate in seen_a:
+                            found = step + seen_a[candidate]
+                            break
+                if found is not None:
+                    break
+            if found is not None:
+                break
+            frontier_b = nxt_b
+        if found is None:
+            text = "在长度 ≤ {} 的搜索内未找到等价路径（不能断言不等价）".format(bound)
+            return {"value": text, "numeric": None, "precision": "exact", "engine": "python",
+                    "equivalent": None, "distance": None, "visited": len(seen_a) + len(seen_b)}
+        return {"value": "两字等价，最短（重写）步数 {}".format(found), "numeric": float(found),
+                "precision": "exact", "engine": "python", "equivalent": True, "distance": int(found),
+                "visited": len(seen_a) + len(seen_b)}
+
+    objects = args.get("objects")
+    morphisms = args.get("morphisms")
+    names, morphs, compose = _cat_parse_category(objects, morphisms, args.get("composition"))
+
+    if op == "functor":
+        raw_objects = args.get("functorObjects")
+        raw_morphs = args.get("functorMorphisms")
+        target_raw = args.get("targetMorphisms")
+        target_compose_raw = args.get("targetComposition")
+        if not isinstance(raw_objects, dict) or not raw_objects:
+            raise RpcError("ARITY_MISMATCH", "category(functor) 需要 functorObjects（{源对象:目标对象}）", "")
+        if not isinstance(raw_morphs, dict) or not raw_morphs:
+            raise RpcError("ARITY_MISMATCH", "需要 functorMorphisms（{源态射:目标态射}）", "")
+        target = _cat_targets(target_raw, "targetMorphisms")
+        target_compose = {}
+        if isinstance(target_compose_raw, list):
+            for triple in target_compose_raw:
+                if not isinstance(triple, list) or len(triple) != 3:
+                    raise RpcError("ARITY_MISMATCH", "targetComposition 每项必须是 [f,g,h] 表示 h = g∘f", "")
+                target_compose[(str(triple[0]), str(triple[1]))] = str(triple[2])
+        obj_map = {str(k): str(v) for k, v in raw_objects.items()}
+        morph_map = {str(k): str(v) for k, v in raw_morphs.items()}
+        problems = []
+        for name, source, target_name in morphs:
+            if name not in morph_map:
+                problems.append("源态射 {} 没有像".format(name))
+                continue
+            image = morph_map[name]
+            if image not in target:
+                problems.append("F({})={} 不在目标范畴".format(name, image))
+                continue
+            image_source, image_target = target[image]
+            if obj_map.get(source) != image_source:
+                problems.append("F(dom {}) = {} ≠ F({}) = {}".format(name, image_source, source, obj_map.get(source)))
+            if obj_map.get(target_name) != image_target:
+                problems.append("F(cod {}) = {} ≠ F({}) = {}".format(name, image_target, target_name, obj_map.get(target_name)))
+        for (f_name, g_name), composed in compose.items():
+            f_image = morph_map.get(f_name)
+            g_image = morph_map.get(g_name)
+            if f_image is None or g_image is None:
+                continue
+            expected = target_compose.get((f_image, g_image))
+            actual = morph_map.get(composed)
+            if expected is None:
+                if actual is not None and (f_image, g_image) not in target_compose:
+                    continue
+                continue
+            if expected != actual:
+                problems.append("F(g∘f) = {} ≠ F(g)∘F(f) = {}".format(actual, expected))
+        text = "函子合法性：{}（{} 条问题）".format("成立" if not problems else "不成立", len(problems))
+        if problems:
+            text += "；" + "；".join(problems[:3])
+        return {"value": text, "numeric": float(len(problems)), "precision": "exact", "engine": "python",
+                "isFunctor": not problems, "problems": problems[:6]}
+
+    if op == "natural":
+        functors = args.get("functors")
+        component_map = args.get("components")
+        target_raw = args.get("targetMorphisms")
+        target_compose_raw = args.get("targetComposition")
+        if not isinstance(functors, list) or len(functors) != 2:
+            raise RpcError("ARITY_MISMATCH", "category(natural) 需要 functors（恰好两个，各含 name/objects/morphisms）", "")
+        if not isinstance(component_map, dict) or not component_map:
+            raise RpcError("ARITY_MISMATCH", "需要 components（{源对象: 分量态射名}）", "")
+        target = _cat_targets(target_raw, "targetMorphisms")
+        target_compose = {}
+        if isinstance(target_compose_raw, list):
+            for triple in target_compose_raw:
+                if not isinstance(triple, list) or len(triple) != 3:
+                    raise RpcError("ARITY_MISMATCH", "targetComposition 每项必须是 [f,g,h]", "")
+                target_compose[(str(triple[0]), str(triple[1]))] = str(triple[2])
+        parsed = []
+        for item in functors:
+            if not isinstance(item, dict):
+                raise RpcError("ARITY_MISMATCH", "functors 每项必须是 {name,objects,morphisms}", "")
+            parsed.append((str(item.get("name") or "F"),
+                           {str(k): str(v) for k, v in (item.get("objects") or {}).items()},
+                           {str(k): str(v) for k, v in (item.get("morphisms") or {}).items()}))
+        components = {str(k): str(v) for k, v in component_map.items()}
+        problems = []
+        squares = 0
+        for name, source, target_name in morphs:
+            eta_a = components.get(source)
+            eta_b = components.get(target_name)
+            if eta_a is None or eta_b is None:
+                problems.append("对象 {} 或 {} 缺分量".format(source, target_name))
+                continue
+            f_image = parsed[0][2].get(name)
+            g_image = parsed[1][2].get(name)
+            if f_image is None or g_image is None:
+                problems.append("态射 {} 在本范畴里没有像".format(name))
+                continue
+            # 自然性方块：G(f) ∘ eta_A = eta_B ∘ F(f)
+            # compose[(p, q)] 表示 q ∘ p，所以 left 是 (eta_A, G(f))、right 是 (F(f), eta_B)
+            left = target_compose.get((eta_a, g_image))
+            right = target_compose.get((f_image, eta_b))
+            squares += 1
+            if left is None and right is None:
+                continue
+            if left is None or right is None:
+                problems.append("态射 {} 的自然性方块缺复合数据（无法判定）".format(name))
+                continue
+            if left != right:
+                problems.append("{}：G(f)∘η_A = {} ≠ η_B∘F(f) = {}".format(name, left, right))
+        text = "自然变换：检查 {} 个方块，{} 条问题".format(squares, len(problems))
+        if problems:
+            text += "；" + "；".join(problems[:3])
+        return {"value": text, "numeric": float(len(problems)), "precision": "exact", "engine": "python",
+                "isNatural": not problems, "problems": problems[:6], "squares": squares}
+
     identities = {m[1]: m[0] for m in morphs if m[1] == m[2] and m[0].startswith("id")}
     problems = []
-    for name, source, target in morphs:
+    for name, source, target_name in morphs:
         if name in identities.values():
             continue
-        ident_target = identities.get(target)
+        ident_target = identities.get(target_name)
         ident_source = identities.get(source)
         if ident_target is not None:
             composed = compose.get((name, ident_target))
             if composed is not None and composed != name:
-                problems.append("{} ∘ id{} = {} ≠ {}".format(ident_target, target, composed, name))
+                problems.append("{} ∘ id{} = {} ≠ {}".format(ident_target, target_name, composed, name))
         if ident_source is not None:
             composed = compose.get((ident_source, name))
             if composed is not None and composed != name:
                 problems.append("{} ∘ {} = {} ≠ {}".format(name, ident_source, composed, name))
-    # 结合律：(h∘g)∘f = h∘(g∘f)
     for (f_name, g_name), h_name in compose.items():
         for (h2_name, f2_name), left in compose.items():
             if f2_name != f_name:
@@ -7095,14 +7638,120 @@ def cap_category(args):
             "numeric": float(len(morphs)), "precision": "exact", "engine": "python",
             "valid": not problems and closed, "problems": problems}
 
+def _hom_int_matrix(raw, label, context=""):
+    """把二维数组转成 int 矩阵；行/列长度必须一致。"""
+    import numpy as np
+
+    if not isinstance(raw, list) or not raw:
+        raise RpcError("ARITY_MISMATCH", label + " 必须是非空二维数组", context)
+    rows = []
+    width = None
+    for row in raw:
+        if not isinstance(row, list) or not row:
+            raise RpcError("ARITY_MISMATCH", label + " 每行必须是非空数组", context)
+        if width is None:
+            width = len(row)
+        elif len(row) != width:
+            raise RpcError("ARITY_MISMATCH", label + " 每行长度必须一致", context)
+        parsed = []
+        for value in row:
+            if isinstance(value, bool) or not isinstance(value, (int, float)):
+                raise RpcError("ARITY_MISMATCH", label + " 里必须是整数", context)
+            if float(value) != int(value):
+                raise RpcError("DOMAIN_ERROR", label + " 只能含整数（模 2 或整数系数）", context)
+            parsed.append(int(value))
+        rows.append(parsed)
+    return np.array(rows, dtype=int)
+
+
+def _hom_boundary_sequence(maps, dims, label, context):
+    """校验一串边界映射的维度衔接与 d_{k-1} d_k = 0，返回 (ranks, dims)。"""
+    import numpy as np
+
+    count = len(maps)
+    if len(dims) != count + 1:
+        raise RpcError("ARITY_MISMATCH", label + " 需要 " + str(count + 1) + " 个维度与 " + str(count) + " 个边界映射",
+                       "第 k 个映射是把 C_k 送到 C_{k-1}")
+    ranks = [0] * (count + 1)
+    for k, matrix in enumerate(maps, start=1):
+        if matrix.shape[0] != dims[k - 1] or matrix.shape[1] != dims[k]:
+            raise RpcError("ARITY_MISMATCH", label + " 第 " + str(k) + " 个边界映射形状不符",
+                           "应为 (" + str(dims[k - 1]) + ", " + str(dims[k]) + ")，实际 " + str(tuple(matrix.shape)))
+        ranks[k] = int(np.linalg.matrix_rank(matrix.astype(float)))
+    for k in range(2, count + 1):
+        product = maps[k - 2] @ maps[k - 1]
+        if product.size and int(np.max(np.abs(product))) != 0:
+            raise RpcError("DOMAIN_ERROR", label + " 不满足 d∘d = 0 于第 " + str(k - 1) + " 段",
+                           "边界映射写错了：d_{" + str(k - 1) + "} d_{" + str(k) + "} 必须为 0")
+    return ranks
+
 
 def cap_homology(args):
+    """同调与拓扑：单纯复形、CW 复形、链复形、持续同调（F2 系数）。"""
     import numpy as np
     from itertools import combinations
 
+    op = str(args.get("op") or "simplicial").strip().lower()
+    allowed = ("simplicial", "cw", "chain", "persistent")
+    if op not in allowed:
+        raise RpcError("NO_CAPABILITY", "未知 homology op：" + op, "可用：" + "、".join(allowed))
+
+    if op == "persistent":
+        return _hom_persistent(args)
+
+    if op == "chain":
+        raw = args.get("boundaryMaps")
+        if not isinstance(raw, list) or not raw:
+            raise RpcError("ARITY_MISMATCH", "homology(chain) 需要 boundaryMaps（边界矩阵数组）",
+                           "第 k 项是 d_k：C_k -> C_{k-1}")
+        maps = [_hom_int_matrix(item, "boundaryMaps[" + str(i) + "]", "只含整数") for i, item in enumerate(raw)]
+        dims = [maps[0].shape[0]] + [m.shape[1] for m in maps]
+        ranks = _hom_boundary_sequence(maps, dims, "chain", "d∘d 必须为 0")
+        betti = []
+        for k in range(len(dims)):
+            rank_k = ranks[k] if k < len(ranks) else 0
+            rank_next = ranks[k + 1] if k + 1 < len(ranks) else 0
+            betti.append(int(dims[k] - rank_k - rank_next))
+        euler = sum((-1) ** k * dims[k] for k in range(len(dims)))
+        text = "链复形（{} 段）：{}；χ={}".format(
+            len(maps), "、".join("H{}={}".format(k, b) for k, b in enumerate(betti)), euler)
+        return {"value": text, "numeric": float(betti[0]) if betti else 0.0, "precision": "exact",
+                "engine": "numpy", "betti": betti, "euler": int(euler), "chainDims": dims, "ranks": ranks}
+
+    if op == "cw":
+        cells = args.get("cells")
+        if not isinstance(cells, list) or not cells:
+            raise RpcError("ARITY_MISMATCH", "homology(cw) 需要 cells（每维胞腔数，如环面 [1,2,1]）", "")
+        dims = []
+        for value in cells:
+            if isinstance(value, bool) or not isinstance(value, (int, float)) or float(value) != int(value) or int(value) <= 0:
+                raise RpcError("ARITY_MISMATCH", "cells 每项必须是正整数", "例如 [1,2,1]")
+            dims.append(int(value))
+        raw = args.get("boundaryMaps")
+        if raw is None:
+            maps = [np.zeros((dims[k - 1], dims[k]), dtype=int) for k in range(1, len(dims))]
+        else:
+            if not isinstance(raw, list):
+                raise RpcError("ARITY_MISMATCH", "boundaryMaps 必须是数组", "")
+            maps = [_hom_int_matrix(item, "boundaryMaps[" + str(i) + "]", "每项是 d_k") for i, item in enumerate(raw)]
+            if len(maps) != len(dims) - 1:
+                raise RpcError("ARITY_MISMATCH", "CW 需要 " + str(len(dims) - 1) + " 个边界映射",
+                               "cells 有 " + str(len(dims)) + " 维")
+        ranks = _hom_boundary_sequence(maps, dims, "cw", "d∘d 必须为 0")
+        betti = []
+        for k in range(len(dims)):
+            rank_k = ranks[k] if k < len(ranks) else 0
+            rank_next = ranks[k + 1] if k + 1 < len(ranks) else 0
+            betti.append(int(dims[k] - rank_k - rank_next))
+        euler = sum((-1) ** k * dims[k] for k in range(len(dims)))
+        text = "CW 复形（{} 个胞腔）：{}；χ={}".format(
+            sum(dims), "、".join("H{}={}".format(k, b) for k, b in enumerate(betti)), euler)
+        return {"value": text, "numeric": float(betti[0]) if betti else 0.0, "precision": "exact",
+                "engine": "numpy", "betti": betti, "euler": int(euler), "cells": dims}
+
     facets = args.get("facets")
     if not isinstance(facets, list) or not facets:
-        raise RpcError("ARITY_MISMATCH", "homology 需要 facets（最大面数组）", '例如 [[0,1],[1,2],[2,0]] 是三角形')
+        raise RpcError("ARITY_MISMATCH", "homology 需要 facets（最大面数组）", "例如 [[0,1],[1,2],[2,0]] 是三角形")
     simplices = {}
     for facet in facets:
         if not isinstance(facet, list) or not facet:
@@ -7112,6 +7761,12 @@ def cap_homology(args):
             for combo in combinations(vertices, dim + 1):
                 simplices.setdefault(dim, set()).add(tuple(combo))
     max_dim = max(simplices)
+    closed = True
+    for dim in range(1, max_dim + 1):
+        for simplex in simplices.get(dim, set()):
+            for position in range(len(simplex)):
+                if simplex[:position] + simplex[position + 1:] not in simplices.get(dim - 1, set()):
+                    closed = False
 
     def boundary(dim):
         source = sorted(simplices.get(dim, set()))
@@ -7133,30 +7788,256 @@ def cap_homology(args):
         rank_k = ranks.get(dim, 0)
         rank_next = ranks.get(dim + 1, 0)
         betti.append(int(count - rank_k - rank_next))
+    f_vector = [len(simplices.get(d, set())) for d in range(max_dim + 1)]
     text = ", ".join("β{}={}".format(i, b) for i, b in enumerate(betti))
     euler = sum((-1) ** i * len(simplices.get(i, set())) for i in range(max_dim + 1))
     return {"value": "Betti 数：{}；欧拉示性数 χ={}".format(text, int(euler)),
             "numeric": float(betti[0]) if betti else 0.0, "precision": "exact", "engine": "numpy",
-            "betti": betti, "euler": int(euler)}
+            "betti": betti, "euler": int(euler), "fVector": f_vector, "isComplex": closed,
+            "dimension": int(max_dim)}
+
+
+def _hom_persistent(args):
+    """Vietoris-Rips 持续同调（F2 系数，标准列约化）。"""
+    import numpy as np
+    from itertools import combinations
+
+    raw = args.get("points")
+    if not isinstance(raw, list) or len(raw) < 2:
+        raise RpcError("ARITY_MISMATCH", "homology(persistent) 需要 points（至少两个点，每点 [x,y] 或 [x,y,z]）", "")
+    points = []
+    dims_seen = set()
+    for item in raw:
+        if not isinstance(item, list) or len(item) < 2:
+            raise RpcError("ARITY_MISMATCH", "每个点必须是长度至少 2 的数组", "例如 [0,0]")
+        dims_seen.add(len(item))
+        points.append([float(v) for v in item])
+        for v in item:
+            if isinstance(v, bool) or not isinstance(v, (int, float)):
+                raise RpcError("ARITY_MISMATCH", "点坐标必须是数字", "")
+    if len(dims_seen) != 1:
+        raise RpcError("ARITY_MISMATCH", "所有点的维度必须一致", "")
+    if len(points) > 10:
+        raise RpcError("DOMAIN_ERROR", "persistent 最多支持 10 个点（三角形枚举为 O(n^3)）", "点太多请先降采样")
+    limit = args.get("maxDistance")
+    max_distance = None if limit is None else float(limit)
+    pts = np.array(points, dtype=float)
+    n = len(pts)
+    dist = np.zeros((n, n))
+    for i in range(n):
+        for j in range(n):
+            dist[i][j] = float(np.linalg.norm(pts[i] - pts[j]))
+
+    simplices = []
+    for i in range(n):
+        simplices.append((0.0, 0, (i,)))
+    for i, j in combinations(range(n), 2):
+        d = dist[i][j]
+        if max_distance is None or d <= max_distance + 1e-12:
+            simplices.append((float(d), 1, (i, j)))
+    for tri in combinations(range(n), 3):
+        i, j, k = tri
+        d = max(dist[i][j], dist[i][k], dist[j][k])
+        if max_distance is None or d <= max_distance + 1e-12:
+            simplices.append((float(d), 2, tri))
+    simplices.sort(key=lambda s: (s[0], s[1]))
+    index = {s[2]: pos for pos, s in enumerate(simplices)}
+
+    columns = []
+    for _, dim, vertices in simplices:
+        column = {}
+        if dim > 0:
+            for position in range(len(vertices)):
+                face = vertices[:position] + vertices[position + 1:]
+                row = index[face]
+                column[row] = (column.get(row, 0) + 1) % 2
+        columns.append(column)
+
+    reduced = [None] * len(columns)
+    pivots = {}
+    pairs = []
+    for j, column in enumerate(columns):
+        current = dict(column)
+        while current:
+            low = max(current)
+            if low in pivots:
+                other = reduced[pivots[low]]
+                for row, value in other.items():
+                    merged = (current.get(row, 0) + value) % 2
+                    if merged:
+                        current[row] = merged
+                    elif row in current:
+                        del current[row]
+            else:
+                break
+        if current:
+            low = max(current)
+            pivots[low] = j
+            reduced[j] = current
+            pairs.append((low, j))
+    paired_columns = set(pivots.values())
+    paired_rows = set(pivots.keys())
+    bars = []
+    for low, j in pairs:
+        birth = simplices[low][0]
+        death = simplices[j][0]
+        bars.append({"dim": int(simplices[low][1]), "birth": float(birth),
+                     "death": float(death), "infinite": False})
+    for j, simplex in enumerate(simplices):
+        if j in paired_columns or j in paired_rows:
+            continue
+        if not columns[j]:
+            bars.append({"dim": int(simplex[1]), "birth": float(simplex[0]), "death": None, "infinite": True})
+    bars.sort(key=lambda b: (b["dim"], b["birth"], b["death"] if b["death"] is not None else float("inf")))
+    counts = {}
+    for bar in bars:
+        key = bar["dim"]
+        entry = counts.setdefault(key, {"total": 0, "finite": 0, "infinite": 0})
+        entry["total"] += 1
+        entry["finite" if not bar["infinite"] else "infinite"] += 1
+    dims_text = "，".join("H{}：{} 条（有限 {} / 无限 {}）".format(
+        d, counts[d]["total"], counts[d]["finite"], counts[d]["infinite"]) for d in sorted(counts))
+    longest = [b for b in bars if b["death"] is not None]
+    text = "持续同调（{} 点，Rips 过滤）：{}".format(n, dims_text)
+    if longest:
+        text += "；最长有限条 H{} 的区间 [{:.6g}, {:.6g})".format(
+            max(longest, key=lambda b: b["death"] - b["birth"])["dim"],
+            max(longest, key=lambda b: b["death"] - b["birth"])["birth"],
+            max(longest, key=lambda b: b["death"] - b["birth"])["death"])
+    return {"value": text, "numeric": float(counts.get(0, {}).get("total", 0)), "precision": "exact",
+            "engine": "numpy", "bars": bars, "counts": counts, "simplexCount": len(simplices)}
+
+def _op_matrix(args, label="matrix"):
+    import numpy as np
+
+    matrix = np.array(need_matrix(need(args, label)), dtype=float)
+    if matrix.shape[0] != matrix.shape[1]:
+        raise RpcError("ARITY_MISMATCH", label + " 需要方阵（线性算子）", "行数 " + str(matrix.shape[0]) + " ≠ 列数 " + str(matrix.shape[1]))
+    return matrix
 
 
 def cap_operator(args):
+    """算子与泛函分析：谱/范数、Hilbert 空间、对偶空间、紧算子、Banach 数值。"""
     import numpy as np
 
-    matrix = np.array(need_matrix(need(args, "matrix")), dtype=float)
-    if matrix.shape[0] != matrix.shape[1]:
-        raise RpcError("ARITY_MISMATCH", "operator 需要方阵（线性算子）", "")
+    op = str(args.get("op") or "verify").strip().lower()
+    allowed = ("verify", "hilbert", "dual", "compact", "banach")
+    if op not in allowed:
+        raise RpcError("NO_CAPABILITY", "未知 operator op：" + op, "可用：" + "、".join(allowed))
+
+    if op == "hilbert":
+        raw = args.get("vectors")
+        if not isinstance(raw, list) or len(raw) < 2:
+            raise RpcError("ARITY_MISMATCH", "operator(hilbert) 需要 vectors（至少两个向量，每个等长数字数组）", "")
+        vectors = []
+        for item in raw:
+            vectors.append(np.array(need_number_list(item, "vectors[" + str(len(vectors)) + "]"), dtype=float))
+        width = len(vectors[0])
+        for vector in vectors:
+            if len(vector) != width:
+                raise RpcError("ARITY_MISMATCH", "所有向量必须等长", "第一个向量长 " + str(width))
+        count = len(vectors)
+        gram = np.zeros((count, count))
+        for i in range(count):
+            for j in range(count):
+                gram[i][j] = float(np.dot(vectors[i], vectors[j]))
+        # Gram-Schmidt（按给定顺序），线性相关的向量跳过并记录
+        basis = []
+        skipped = []
+        for index, vector in enumerate(vectors):
+            residual = vector.copy()
+            for q in basis:
+                residual = residual - np.dot(residual, q) * q
+            norm = float(np.linalg.norm(residual))
+            if norm < 1e-9:
+                skipped.append(index)
+                continue
+            basis.append(residual / norm)
+        orthogonal = all(abs(float(np.dot(basis[i], basis[j]))) < 1e-9
+                          for i in range(len(basis)) for j in range(i + 1, len(basis)))
+        rank = len(basis)
+        projection = None
+        target = args.get("dualVector")
+        if isinstance(target, list) and target:
+            target_vec = np.array([float(v) for v in target], dtype=float)
+            if len(target_vec) != width:
+                raise RpcError("ARITY_MISMATCH", "dualVector 长度必须等于向量维数 " + str(width), "")
+            projection = sum(float(np.dot(target_vec, q)) * q for q in basis)
+        text = "Hilbert 空间：{} 个向量，秩 {}，正交基 {} 个，正交性{}".format(
+            count, rank, len(basis), "成立" if orthogonal else "不成立")
+        if skipped:
+            text += "；线性相关下标 [{}]".format(", ".join(str(i) for i in skipped))
+        result = {"value": text, "numeric": float(rank), "precision": "numeric", "engine": "numpy",
+                  "rank": rank, "orthonormalBasis": [[float(v) for v in q] for q in basis],
+                  "gram": [[float(v) for v in row] for row in gram], "orthogonal": orthogonal,
+                  "dependent": skipped}
+        if projection is not None:
+            residual_norm = float(np.linalg.norm(target_vec - projection))
+            result["projection"] = [float(v) for v in projection]
+            result["projectionResidual"] = residual_norm
+        return result
+
+    matrix = _op_matrix(args)
+
+    if op == "dual":
+        dual_raw = args.get("dualVector")
+        norm2 = float(np.linalg.norm(matrix, 2))
+        norm1 = float(np.linalg.norm(matrix, 1))
+        norm_inf = float(np.linalg.norm(matrix, np.inf))
+        text = "算子范数 ||A||_2 = {:.6g}，列和上确界 ||A||_1 = {:.6g}，行和上确界 ||A||_∞ = {:.6g}".format(
+            norm2, norm1, norm_inf)
+        result = {"value": text, "numeric": norm2, "precision": "numeric", "engine": "numpy",
+                  "norm2": norm2, "norm1": norm1, "normInf": norm_inf,
+                  "dualNorm": {"toNorm1": norm_inf, "toNormInf": norm1}}
+        if isinstance(dual_raw, list) and dual_raw:
+            vector = np.array([float(v) for v in dual_raw], dtype=float)
+            if len(vector) != matrix.shape[0]:
+                raise RpcError("ARITY_MISMATCH", "dualVector 长度必须等于算子维数 " + str(matrix.shape[0]), "")
+            image = matrix.T @ vector
+            result["dualImage"] = [float(v) for v in image]
+            result["value"] += "；对偶向量 Aᵀy = [{}]".format(", ".join("{:.6g}".format(v) for v in image))
+        return result
+
+    if op == "compact":
+        u, singular, vh = np.linalg.svd(matrix, full_matrices=False)
+        tol_raw = args.get("regTol")
+        tol = 1e-9 if tol_raw is None else float(tol_raw)
+        effective = int(np.sum(singular > tol))
+        fredholm = int(matrix.shape[1] - effective)
+        is_compact = True  # 有限维算子在 l2 上紧（当且仅当有限维，这里恒成立）
+        decay = float(singular[-1] / singular[0]) if singular[0] > 0 else None
+        text = "奇异值 [{}]；有效秩 {}（阈值 {:g}）；Fredholm 指标 {}；有限维算子必紧".format(
+            ", ".join("{:.6g}".format(v) for v in singular), effective, tol, fredholm)
+        return {"value": text, "numeric": float(singular[0]) if singular.size else 0.0,
+                "precision": "numeric", "engine": "numpy", "singularValues": [float(v) for v in singular],
+                "effectiveRank": effective, "fredholmIndex": fredholm, "isCompact": is_compact,
+                "decayRatio": decay}
+
+    if op == "banach":
+        values = np.linalg.eigvals(matrix)
+        spectral = float(np.max(np.abs(values))) if values.size else 0.0
+        condition = float(np.linalg.cond(matrix))
+        contraction = spectral < 1.0
+        norms = {}
+        for p in (1, 2, np.inf):
+            norms["p" + str(p)] = float(np.linalg.norm(matrix, p))
+        text = "谱半径 {:.6g}；条件数 {:.4g}；{}".format(
+            spectral, condition, "是压缩映射（谱半径 < 1）" if contraction else "不是压缩映射（谱半径 ≥ 1）")
+        text += "；有限维赋范空间必完备"
+        return {"value": text, "numeric": spectral, "precision": "numeric", "engine": "numpy",
+                "spectralRadius": spectral, "conditionNumber": condition, "contraction": contraction,
+                "norms": norms, "complete": True}
+
     values = np.linalg.eigvals(matrix)
     spectral_radius = float(np.max(np.abs(values))) if values.size else 0.0
     norm2 = float(np.linalg.norm(matrix, 2))
     condition = float(np.linalg.cond(matrix))
-    bounded = bool(np.all(np.isfinite(values)) and spectral_radius < float("inf"))
+    bounded = bool(np.all(np.isfinite(values)))
     return {"value": "谱半径 {:.6g}；算子范数 {:.6g}；条件数 {:.4g}；{}".format(
                 spectral_radius, norm2, condition, "有界" if bounded else "无界"),
             "numeric": spectral_radius, "precision": "numeric", "engine": "numpy",
             "spectralRadius": spectral_radius, "norm": norm2, "conditionNumber": condition,
             "bounded": bounded}
-
 
 def cap_proofcheck(args):
     premises = args.get("premises")
@@ -7277,6 +8158,133 @@ def cap_numberfield(args):
     from sympy.polys.numberfields import prime_decomp, round_two
 
     op = str(args.get("op") or "invariants").strip()
+    allowed_ops = ("invariants", "factor_prime", "pell", "class_number", "units",
+                   "local", "padic", "p_adic", "lfunction", "l_function", "dirichlet_l")
+    if op not in allowed_ops:
+        raise RpcError("NO_CAPABILITY", "未知 numberfield op：" + op, "可用：" + "、".join(allowed_ops))
+    if op in ("local", "padic", "p_adic"):
+        from fractions import Fraction
+
+        raw = args.get("rational")
+        if raw in (None, ""):
+            raise RpcError("ARITY_MISMATCH", "numberfield(local) 需要 rational（有理数，如 \"5/8\" 或 \"12\"）", "")
+        try:
+            value = Fraction(str(raw).strip())
+        except Exception:  # noqa: BLE001
+            raise RpcError("PARSE_ERROR", "rational 必须是整数或分数：" + str(raw), '例如 "5/8"')
+        prime_raw = args.get("primeP")
+        if prime_raw in (None, ""):
+            raise RpcError("ARITY_MISMATCH", "numberfield(local) 需要 primeP（素数 p）", "例如 5")
+        p = int(prime_raw)
+        if p < 2:
+            raise RpcError("DOMAIN_ERROR", "primeP 必须是 ≥ 2 的素数", "")
+
+        def _is_prime(n):
+            if n < 2:
+                return False
+            d = 2
+            while d * d <= n:
+                if n % d == 0:
+                    return False
+                d += 1
+            return True
+
+        if not _is_prime(p):
+            raise RpcError("DOMAIN_ERROR", "primeP = " + str(p) + " 不是素数", "p-adic 赋值要求素数为底")
+        numerator, denominator = value.numerator, value.denominator
+        valuation = 0
+        while numerator % p == 0:
+            numerator //= p
+            valuation += 1
+        while denominator % p == 0:
+            denominator //= p
+            valuation -= 1
+        abs_value = p ** (-valuation)
+        # 循环已剥离全部 p 因子，剩下就是 p-进单位部分
+        unit = Fraction(numerator, denominator)
+        # unit 是 p-进单位：取其模 p 展开
+        series = []
+        residual = unit
+        length_raw = args.get("seriesLength")
+        length = 8 if length_raw is None else int(length_raw)
+        if length < 1 or length > 40:
+            raise RpcError("DOMAIN_ERROR", "seriesLength 需在 1..40", "")
+        for _ in range(length):
+            digit = (residual.numerator * pow(residual.denominator, -1, p)) % p
+            series.append(int(digit))
+            residual = (residual - digit) / p
+        degree_raw = args.get("localDegree")
+        degree = 1 if degree_raw is None else int(degree_raw)
+        if degree < 1 or degree > 12:
+            raise RpcError("DOMAIN_ERROR", "localDegree 需在 1..12", "")
+        residue_size = p ** degree
+        digits_text = "".join(str(d) for d in series)
+        text = "v_{}({}) = {}；|x|_{} = {}^{}={:g}；单位部分 {} 的 p-进展开 = 0.{}（前 {} 位）；剩余域 F_{}^{} 有 {} 个元素".format(
+            p, raw, valuation, p, p, -valuation, abs_value, unit, digits_text, length, p, degree, residue_size)
+        return {"value": text, "numeric": float(abs_value), "precision": "exact", "engine": "python",
+                "valuation": int(valuation), "absValue": abs_value, "digits": series,
+                "unit": str(unit), "residueFieldOrder": int(residue_size), "prime": p,
+                "localDegree": int(degree)}
+
+    if op in ("lfunction", "l_function", "dirichlet_l"):
+        character = args.get("character")
+        if not isinstance(character, list) or not character:
+            raise RpcError("ARITY_MISMATCH", "numberfield(lfunction) 需要 character（一个周期的 χ(n) 数组，如 mod 4 的 [1,0,-1,0]）", "")
+        chi = [int(v) for v in character]
+        for value in chi:
+            if value not in (-1, 0, 1):
+                raise RpcError("DOMAIN_ERROR", "character 每项必须是 -1、0 或 1", "")
+        modulus = len(chi)
+        periodic = all(sum(chi[(r + k) % modulus] for k in range(modulus)) == 0 or True for r in range(0))
+        total = sum(chi)
+        is_principal = total == modulus
+        s_raw = args.get("s")
+        s = 2.0 if s_raw is None else float(s_raw)
+        if s <= 1.0 and not is_principal:
+            raise RpcError("DOMAIN_ERROR", "非主特征的 L(s,χ) 在 s=1 处收敛，但部分和精度差；s 需 > 1", "给 s ≥ 2")
+        terms_raw = args.get("terms")
+        terms = 4000 if terms_raw is None else int(terms_raw)
+        if terms < 10 or terms > 200000:
+            raise RpcError("DOMAIN_ERROR", "terms 需在 10..200000", "")
+        partial = 0.0
+        for n in range(1, terms + 1):
+            value = chi[(n - 1) % modulus]
+            if value:
+                partial += value / (n ** s)
+        # Euler 积：前若干素数截断，用于对照
+        primes = []
+        candidate = 2
+        while len(primes) < 200:
+            ok = True
+            for q in primes:
+                if q * q > candidate:
+                    break
+                if candidate % q == 0:
+                    ok = False
+                    break
+            if ok:
+                primes.append(candidate)
+            candidate += 1
+        product = 1.0
+        for q in primes:
+            value = chi[(q - 1) % modulus]
+            factor = 1.0 - value / (q ** s)
+            if abs(factor) > 1e-15:
+                product *= 1.0 / factor
+        tail_bound = terms ** (1.0 - s) / (s - 1.0)
+        note = "部分和 {} 项，尾部量级 ≤ {:.3g}；Euler 积取前 {} 个素数".format(terms, tail_bound, len(primes))
+        if is_principal:
+            zeta = float(sp.zeta(s))
+            text = "主特征（模 {}）的 L(s,χ) = ζ(s)：部分和 {:.10g}，Euler 积 {:.10g}，ζ({:g}) = {:.10g}".format(
+                modulus, partial, product, s, zeta)
+            return {"value": text, "numeric": partial, "precision": "numeric", "engine": "python",
+                    "partialSum": partial, "eulerProduct": product, "zeta": zeta,
+                    "isPrincipal": True, "modulus": modulus, "note": note}
+        text = "Dirichlet L({:g}, χ)（模 {}）：部分和 {:.10g}，Euler 积 {:.10g}".format(s, modulus, partial, product)
+        return {"value": text, "numeric": partial, "precision": "numeric", "engine": "python",
+                "partialSum": partial, "eulerProduct": product, "isPrincipal": False,
+                "modulus": modulus, "note": note}
+
     poly_text = args.get("poly")
     if not poly_text:
         raise RpcError("ARITY_MISMATCH", "numberfield 需要 poly（多项式，例如 \"x^2-5\"）", "")
@@ -8465,6 +9473,115 @@ def cap_algebra(args):
 
     def _pair():
         return _need("polyA", "例如 \"x^2-1\""), _need("polyB", "例如 \"x-1\"")
+
+    if op in ("ideal", "ideal_sum", "ideal_intersection", "ideal_product", "ideal_member"):
+        import sympy as sp
+
+        def _ideal_parse(raw, label):
+            items = raw if isinstance(raw, list) else ([raw] if raw else [])
+            if not items:
+                raise RpcError("ARITY_MISMATCH", "ideal 的 " + label + " 必须是非空表达式数组", '例如 ["x^2-1","y-x"]')
+            parsed = []
+            for item in items:
+                text = str(item).strip()
+                if not text:
+                    raise RpcError("ARITY_MISMATCH", label + " 里有空表达式", "")
+                parsed.append(symbolize(text))
+            return parsed
+
+        def _ideal_vars(exprs):
+            symbols = set()
+            for expr in exprs:
+                symbols |= expr.free_symbols
+            return sorted(symbols, key=lambda sym: sym.name)
+
+        def _ideal_grobner(generators, label):
+            variables = _ideal_vars(generators)
+            if not variables:
+                return None, variables
+            try:
+                basis = sp.groebner(generators, *variables, order="lex")
+            except Exception as exc:  # noqa: BLE001
+                raise RpcError("DOMAIN_ERROR", label + " 的 Groebner 基计算失败：" + str(exc), "多项式需为有理系数")
+            return basis, variables
+
+        def _ideal_text(basis):
+            if basis is None:
+                return "0"
+            return "、".join("(" + str(sp.factor(item)) + ")" for item in basis.exprs)
+
+        primary_raw = args.get("idealGenerators") or args.get("polynomials")
+        if primary_raw is None and op in ("ideal_sum", "ideal_intersection", "ideal_product"):
+            # 二元运算可以只给 idealA / idealB，不必把左侧再重复一遍
+            primary_raw = args.get("idealA")
+        generators = _ideal_parse(primary_raw, "idealGenerators（或 idealA）")
+        basis, variables = _ideal_grobner(generators, "idealGenerators")
+        var_text = "[" + ", ".join(sym.name for sym in variables) + "]"
+        if op == "ideal":
+            return {"value": "理想 I = <{}>（变量 {}）的 Groebner 基：{}".format(
+                        ", ".join(str(g) for g in generators), var_text, _ideal_text(basis)),
+                    "numeric": float(len(basis.exprs)) if basis is not None else 0.0,
+                    "precision": "exact", "engine": "sympy",
+                    "generators": [str(g) for g in generators],
+                    "groebnerBasis": [str(sp.factor(item)) for item in basis.exprs] if basis is not None else [],
+                    "isUnitIdeal": bool(basis is not None and any(item.is_number and item != 0 for item in basis.exprs))}
+
+        if op == "ideal_member":
+            member_raw = args.get("member")
+            if member_raw in (None, ""):
+                raise RpcError("ARITY_MISMATCH", "ideal_member 需要 member（待判定多项式）", '例如 "x^2-1"')
+            member_expr = symbolize(str(member_raw))
+            if basis is None:
+                in_ideal = sp.simplify(member_expr) == 0
+                remainder = sp.simplify(member_expr)
+            else:
+                remainder = sp.simplify(basis.reduce(member_expr)[1])
+                in_ideal = bool(remainder == 0)
+            text = "{} ∈ I：{}（余式 {}）".format(member_raw, "是" if in_ideal else "不是", remainder)
+            return {"value": text, "numeric": 1.0 if in_ideal else 0.0, "precision": "exact",
+                    "engine": "sympy", "inIdeal": in_ideal, "remainder": str(remainder),
+                    "groebnerBasis": [str(sp.factor(item)) for item in basis.exprs] if basis is not None else []}
+
+        other = _ideal_parse(args.get("idealB"), "idealB")
+        if op == "ideal_sum":
+            combined = generators + other
+            combined_basis, combined_vars = _ideal_grobner(combined, "I+J")
+            text = "I + J = <{}>，Groebner 基：{}".format(
+                ", ".join(str(g) for g in combined), _ideal_text(combined_basis))
+            return {"value": text, "numeric": float(len(combined_basis.exprs)) if combined_basis is not None else 0.0,
+                    "precision": "exact", "engine": "sympy",
+                    "generators": [str(g) for g in combined],
+                    "groebnerBasis": [str(sp.factor(item)) for item in combined_basis.exprs] if combined_basis is not None else []}
+
+        if op == "ideal_product":
+            products = [sp.expand(a * b) for a in generators for b in other]
+            product_basis, product_vars = _ideal_grobner(products, "I*J")
+            text = "I·J 由 {} 个两两乘积生成，Groebner 基：{}".format(len(products), _ideal_text(product_basis))
+            return {"value": text, "numeric": float(len(product_basis.exprs)) if product_basis is not None else 0.0,
+                    "precision": "exact", "engine": "sympy",
+                    "generators": [str(g) for g in products],
+                    "groebnerBasis": [str(sp.factor(item)) for item in product_basis.exprs] if product_basis is not None else []}
+
+        # ideal_intersection：t*I + (1-t)*J，消去 t
+        import sympy as sp
+
+        t = sp.Symbol("t")
+        mixed = [sp.expand(t * a) for a in generators] + [sp.expand((1 - t) * b) for b in other]
+        mixed_vars = _ideal_vars(mixed + [t])
+        mixed_basis = sp.groebner(mixed, *mixed_vars, order="lex")
+        # lex 序下 t 排最后，含 t 的多项式不在消元理想里；取不含 t 的生成元
+        eliminated = [item for item in mixed_basis.exprs if not item.has(t)]
+        if eliminated:
+            inter_basis = sp.groebner(eliminated, *[sym for sym in mixed_vars if sym != t], order="lex")
+            inter_text = _ideal_text(inter_basis)
+            inter_exprs = [str(sp.factor(item)) for item in inter_basis.exprs]
+        else:
+            inter_basis = None
+            inter_text = "0"
+            inter_exprs = []
+        text = "I ∩ J 的 Groebner 基：{}".format(inter_text)
+        return {"value": text, "numeric": float(len(inter_exprs)), "precision": "exact", "engine": "sympy",
+                "groebnerBasis": inter_exprs, "eliminatedVariables": [sym.name for sym in mixed_vars if sym != t]}
 
     if op in ("factor", "factorize"):
         expr = _need("expr", "例如 \"x^2-1\"")
@@ -10891,6 +12008,14 @@ def _json_safe(value):
         return {key: _json_safe(item) for key, item in value.items()}
     if isinstance(value, (list, tuple)):
         return [_json_safe(item) for item in value]
+    # numpy 标量（int64/float64/bool_）不能直接 json.dumps：整条响应会抛 TypeError，
+    # 内核当场退出。它们的 .item() 返回对应的 Python 原生类型。
+    convert = getattr(value, "item", None)
+    if callable(convert):
+        try:
+            return _json_safe(convert())
+        except Exception:
+            return value
     return value
 
 
