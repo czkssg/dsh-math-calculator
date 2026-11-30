@@ -1296,5 +1296,26 @@
    "args",
    "键名"
   ]
+ },
+ {
+  "key": "pipeline",
+  "tier": "core",
+  "weight": 39,
+  "title": "编排与路由（pipeline / route / verify）",
+  "summary": "多步串成一条调用（workflow + {{步骤.字段}}）；route 看表达式走哪条计算路径、整句话该走哪条任务路线；verify 两解按量级互验。",
+  "aliases": [
+   "编排",
+   "串联",
+   "流水线",
+   "多步",
+   "workflow",
+   "依赖",
+   "路线",
+   "分诊",
+   "计算域",
+   "互验",
+   "融合校验"
+  ],
+  "body": "【编排】{operation:\"pipeline\", workflow:[\n  {as:\"w\", op:\"world\", args:{planetMass:2}},\n  {as:\"d\", op:\"derivation\", args:{derivation:\"pipeline\"}}]}\n  顺序：从 {{...}} 引用自动推断，也可写 needs:[\"w\"] 显式声明；重名/缺依赖/有环当场报错。\n  取值：{{步骤.字段}} 按点号路径取该步 value，如 {{w.value.planet.surfaceGravity}}；\n       整个参数就是一个占位符时保留原类型（数字还是数字），嵌在文本里才拼字符串。\n  op：真实 operation（world/derivation/evaluate…），也可直接写内核能力名（integrate/survival）。\n  失败：某步抛错就停，报「第 N 步 xx（op）失败」并列出已完成的步骤；步骤无副作用，可整条重跑。\n  ★ 前一步 world、后一步 derivation 时世界参数自动接力，不必手抄 planetMass。\n  ★ 单步的参数与直接调用完全一致；只是并行对比就别硬拆成编排，一次 batch 更省。\n\n【分诊】{operation:\"route\", expression:\"3 kg*m/s^2\"} → 判定一条表达式落在哪个计算域\n  输出 domain（units / int_poly / rat_poly / complex / linear_algebra / exact_arith / logic / symbolic / numeric / fallback）、\n  逐条判定 trace、系数类型与代数路径。结果可疑时先看它走了哪条路：\n  带单位的式子被当纯数值、多项式落进 fallback，都能在这里看出来。\n  ★ 传整句人话（含汉字）时额外给「任务路线」：直答 direct / 对账 reconcile / 推演 deduce / 查证 lookup，\n    附建议入口与可跳过步；拿不准就不给（不强行套 11 步）。纯符号表达式不做这一层。\n\n【互验】{operation:\"verify\", symbolic:1, numeric:1.00000000001} → 两个解按容差比对\n  判定：绝对差与相对差**都**落在容差内才通过；容差按量级分档（O(1) 时 abs 1e-10 / rel 1e-9），\n  可用 magnitude 显式给量级、conditionNumber > 1e8 自动放宽并标病态。\n  有一侧非有限、显式 singular:true、或该量级没有可用容差 → unverifiable（跳过互验，不算失败）。\n  ★ 互验的两解要来自**不同**方法（符号 vs 数值）；同一引擎算两遍没有意义。"
  }
 ]

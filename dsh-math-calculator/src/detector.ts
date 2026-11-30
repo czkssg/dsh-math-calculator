@@ -357,6 +357,101 @@ function digitDensity(text: string): number {
 }
 
 /**
+ * 标识符形态的排除 —— 日期、时间戳、电话、房间号、页码、ISBN、范围表达。
+ *
+ * ## 为什么必须「剥掉」而不是「减分」
+ *
+ * 「完整算式」模式是 `数字 运算符 数字`，它分不开减号与连字符：
+ *   `2026-11-30`     → 命中 `2026-11`
+ *   `11/30`          → 命中 `11/30`
+ *   `138-0013-8000`  → 命中 `138-0013`
+ *   `3-5 个`         → 命中 `3-5`（范围表达）
+ * 这些片段一命中就拿 0.65，再叠加数字密度必然越阈，于是**几乎每条
+ * 带日期、带编号的消息都会触发一次提醒**，而且提醒正文还把这些编号
+ * 原样列成「检测到的算式片段」。
+ *
+ * 减分压不住：`2026-11-30` 的数字密度是 53%，减 0.25 仍在阈值以上。
+ * 正确做法是检测**之前**就把这些形态替换成等长空白 —— 位置不变、
+ * 密度同步下降、candidates 也不会被污染。
+ *
+ * ## 判据分两档
+ *
+ * | 形态 | 处置 |
+ * |---|---|
+ * | 三段以上数字用 `-` 或 `/` 连接（日期、电话、ISBN） | 无条件剥 |
+ * | 四位数年份 + 1~2 位月份（`2026-11`）、时间、中文日期 | 无条件剥 |
+ * | 两段数字 `A-B` / `A/B` | 仅当附近有编号词或日期词时才剥 |
+ * | `A-B` 后跟量词（`3-5 个`） | 视为范围表达，剥 |
+ *
+ * 为什么两段要带上下文：`1/2` 在「1/2 的概率」里是分数、在
+ * 「页码 12/345」里是编号，单看字符串分不开。宁可保留，也不能把
+ * 真的除法算式剥掉 —— 那是本插件存在的理由。
+ */
+
+/** 编号词：出现在数字附近说明这是标识符，不是算式。 */
+const ID_CONTEXT_WORDS = /号|页|房间|编号|电话|手机|传真|ISBN|版本|工号|账号|邮编|章节/
+
+/** 日期词：出现在 `A/B` 附近说明这是月/日。 */
+const DATE_CONTEXT_WORDS = /日期|月|日|星期|周|今天|明天|昨天|那天|当天/
+
+/** 量词：`3-5 个` 是范围，不是减法。 */
+const RANGE_QUANTIFIERS = /^\s*(?:个|人|天|年|月|日|次|种|条|只|位|页|章|节|米|公里|千米|厘米|毫米|公斤|克|吨|斤|小时|分钟|秒|倍|成|份|张|件|台|艘|座|层|级|周|岁|元|块|亩|里|寸|尺|丈|升|毫升)/
+
+/** 把命中的片段换成等长空白（保位置、降密度、不进 candidates）。 */
+function blankOut(text: string, pattern: RegExp): string {
+  return text.replace(pattern, (match) => ' '.repeat(match.length))
+}
+
+/**
+ * 剥掉标识符形态的片段。
+ *
+ * @param text - 原始文本
+ * @returns 长度与原文一致的文本，标识符位置变成空白
+ */
+export function stripIdentifierLike(text: string): string {
+  let out = text
+
+  // 中文日期：2026年11月30日 / 11月30日
+  out = blankOut(out, /\d{4}\s*年\s*\d{1,2}\s*月(?:\s*\d{1,2}\s*日)?/g)
+  out = blankOut(out, /\d{1,2}\s*月\s*\d{1,2}\s*日/g)
+
+  // 时刻：15:45:59 / 3:30
+  out = blankOut(out, /\d{1,2}:\d{2}(?::\d{2})?/g)
+
+  // ISO 日期与时间戳：2026-11-30 / 2026-11-30T15:45:59
+  out = blankOut(out, /\d{4}-\d{1,2}-\d{1,2}(?:[T ]\d{1,2}:\d{2}(?::\d{2})?)?/g)
+
+  // 三段以上数字连接：电话、ISBN、复合编号
+  out = blankOut(out, /\d+(?:[-\/]\d+){2,}/g)
+
+  // 四位数年份 + 月份：2026-11
+  out = blankOut(out, /(?<!\d)\d{4}-\d{1,2}(?!\d)/g)
+
+  // 两段数字：只在有上下文证据时剥
+  out = out.replace(/\d+\s*[-\/]\s*\d+/g, (match, offset: number) => {
+    const tail = text.slice(offset + match.length, offset + match.length + 8)
+    if (RANGE_QUANTIFIERS.test(tail)) return ' '.repeat(match.length)
+    const around = text.slice(Math.max(0, offset - 8), offset + match.length + 4)
+    if (ID_CONTEXT_WORDS.test(around)) return ' '.repeat(match.length)
+    if (match.includes('/') && DATE_CONTEXT_WORDS.test(around)) return ' '.repeat(match.length)
+    /**
+     * 月-日形态：两段各 1~2 位、首段 1~12、次段 1~31，且后面不是运算符。
+     *
+     * `11-30 更新` 是日期，`1-2+3` 是减法 —— 差别就在后面跟的那个字符。
+     */
+    if (/^\d{1,2}-\d{1,2}$/.test(match)) {
+      const [first, second] = match.split('-').map(Number)
+      const nextChar = text.slice(offset + match.length).trimStart()[0] ?? ''
+      const looksLikeDate = first >= 1 && first <= 12 && second >= 1 && second <= 31
+      if (looksLikeDate && !/[+\-*/^=)）]/.test(nextChar)) return ' '.repeat(match.length)
+    }
+    return match
+  })
+
+  return out
+}
+
+/**
  * 检测文本里的计算需求。
  *
  * @param text - 待检测的文本（通常是用户消息）
@@ -371,6 +466,13 @@ export function detectMathNeed(text: string): DetectionResult {
   }
 
   let score = 0
+
+  /** 纯描述信号的计分累积：纯陈述句里要扣掉（见下面的陈述句折扣）。 */
+  let cnNumeralScore = 0
+  let unitAmountScore = 0
+
+  // 标识符形态（日期、时刻、电话、编号、范围）先剥掉再检测。
+  text = stripIdentifierLike(text)
 
   // ── 1. 数字密度 ──
   const density = digitDensity(text)
@@ -393,6 +495,7 @@ export function detectMathNeed(text: string): DetectionResult {
   if (CN_NUMERAL_PATTERN.test(text) && !CN_NUMERAL_FALSE_POSITIVES.test(text)) {
     score += 0.2
     signals.push('含中文数量词')
+    cnNumeralScore = 0.2
   }
 
   // ── 2. 意图词 ──
@@ -409,8 +512,15 @@ export function detectMathNeed(text: string): DetectionResult {
     if (match) {
       score += expression.weight
       signals.push(expression.label)
+      if (expression.label === '带单位数值') unitAmountScore += expression.weight
       const captured = match[0].trim()
-      if (captured.length > 0 && captured.length < 200) candidates.push(captured)
+      /**
+       * 「带单位数值」不进候选：`100 kW`、`25°C` 是**提到一个量**，不是算式。
+       * 它们曾被原样列进提醒正文的「检测到的算式片段」，是最扎眼的误伤形态。
+       */
+      if (captured.length > 0 && captured.length < 200 && expression.label !== '带单位数值') {
+        candidates.push(captured)
+      }
     }
   }
 
@@ -448,7 +558,14 @@ export function detectMathNeed(text: string): DetectionResult {
    */
   const physicsWord = PHYSICS_PATTERN.test(text)
   if (physicsWord || ENGINEERING_PATTERN.test(text)) {
-    score += physicsWord ? 0.35 : 0.3
+    /**
+     * 先按**弱**信号计分，等下面确认「真的在要一个数」再补足。
+     *
+     * 原来这里直接 +0.35/+0.3：`功率 100 kW`、`温度 25°C` 这种纯陈述
+     * 也因此被判成 forced，几乎每条设定描述都会提醒一次。
+     * 正例 `1.5 倍重力下花岗岩山能长多高` 有疑问词，由下面的补偿补回。
+     */
+    score += 0.1
     signals.push(physicsWord ? '物理推演信号' : '工程计算信号')
     physicsSignalHit = true
   }
@@ -483,7 +600,16 @@ export function detectMathNeed(text: string): DetectionResult {
    */
   const hasChange =
     /翻倍|减半|加倍|增加.{0,4}[倍成]|减少.{0,4}[倍成]|涨到|降到|变成原来的|放大|缩小|提高|降低/
-  const physicsWantsCompute = physicsSignalHit && (hasQuantity || hasQuestion.test(text))
+  const physicsWantsCompute = physicsSignalHit && (hasQuestion.test(text) || hasChange.test(text))
+
+  /**
+   * 强信号补偿：物理/工程词 + 疑问或变化 → 真的在要一个数。
+   * 弱计分（0.1）+ 补偿（0.25/0.2）= 原来的 0.35/0.3，正例强度不变。
+   */
+  if (physicsWantsCompute) {
+    score += physicsWord ? 0.25 : 0.2
+    signals.push('物理/工程 + 需要计算')
+  }
 
   /**
    * ── 3d. 变化量/数值疑问（独立信号）──
@@ -519,6 +645,42 @@ export function detectMathNeed(text: string): DetectionResult {
       score += negative.weight // weight 是负数
       signals.push(`排除:${negative.label}`)
     }
+  }
+
+  /**
+   * 陈述句折扣 —— 第三批误伤的通用解法。
+   *
+   * 「功率 100 kW」「温度 25°C」「3.5 万人口」这类句子数字密度高、
+   * 带单位、还含工程/规模词，分数能到 0.85 以上，但它们**只是描述**，
+   * 没有要算的量。判据不是「有没有数字」，而是「有没有在要一个数」：
+   * 疑问词、问号、变化词、或明确的计算动词。
+   *
+   * 折扣取 0.6 而不是清零：真需求几乎都带疑问或计算动词，
+   * 而「2/3 的概率」「他说 3*5=15」这类算式形态仍能越过阈值。
+   */
+  /**
+   * 算式形态（完整算式/方程/数学符号/幂/函数）本身就是在要一个数，
+   * 不打折 —— `∫x²dx 的结果`、`2+2` 这类句子一个疑问词都没有，
+   * 但它们恰恰是工具该接的活。
+   */
+  const formulaLike = signals.some(
+    (s) => s === '完整算式' || s === '方程' || s === '数学符号' || s === '幂运算' || s === '数学函数',
+  )
+  const asksForNumber =
+    formulaLike ||
+    /[?？]/.test(text) ||
+    hasQuestion.test(text) ||
+    hasChange.test(text) ||
+    /算|求|推|解|换算|核对|验证|统计|汇总|比一下|是否/.test(text)
+  if (!asksForNumber) {
+    score *= 0.6
+    /**
+     * 纯陈述里的「带单位数值」「中文数量词」只是**提到**一个量，不是要算它：
+     *   「功率 100 kW」「温度 25°C」→ 单位信号扣掉
+     *   「3.5 万人口」→ 中文数量词扣掉
+     * 不扣的话这三类恰好卡在 0.48~0.51，刚越过 0.45 的阈值 —— 属于最难发现的误伤。
+     */
+    score -= cnNumeralScore + unitAmountScore
   }
 
   // 归一化到 0-1

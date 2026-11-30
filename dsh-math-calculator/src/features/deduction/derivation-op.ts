@@ -204,11 +204,14 @@ function runPipeline(profile: ReturnType<typeof generateWorld>): { layers: Layer
   ]
   layers.push({ layer: 'P1', name: '微观有效层', items: p1, allAllowed: noHardFail(p1) })
 
-  // P3：身高大气标高比（有明确公式）；骨骼强度体重比缺输入 → pending，不编
-  const heightScaleRatio = 1.8 / profile.atmosphere.scaleHeightM
+  // P3：三张体感卡都走 observer 的 perceive 模型（与 observer 子命令同源，避免两套公式各算各的）
+  // 骨骼比 = 5 / (重力倍数 × 体型比)，取人类标准体型、只换本世界的重力与标高
+  const perceived = perceive(OBSERVERS[0], profile.planet.surfaceGravity, profile.atmosphere.scaleHeightM)
   const p3 = [
-    { card: '骨骼强度体重比', value: Number.NaN, unit: '无量纲', verdict: 'pending' as Verdict, note: 'world 没有骨骼强度与体重输入，本层不判（不替作者编）' },
-    judge('P3', '身高大气标高比', heightScaleRatio, '无量纲', '1.8m 眼高 / 大气标高'),
+    judge('P3', '骨骼强度体重比', perceived.boneRatio, '无量纲',
+      '人类尺度 × 本世界重力（5 / 重力倍数 ' + profile.planet.surfaceGravityEarth.toFixed(2) + '；与 observer 同源）'),
+    judge('P3', '身高大气标高比', perceived.heightScaleRatio, '无量纲', '1.7m 体高 / 大气标高（与 observer 同源）'),
+    judge('P3', '反应时间重力比', perceived.reactionRatio, '无量纲', '神经反应时间 / 自由落体特征时间（与 observer 同源）'),
   ]
   layers.push({ layer: 'P3', name: '宏观体感层', items: p3, allAllowed: noHardFail(p3) })
 

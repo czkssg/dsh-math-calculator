@@ -21,6 +21,9 @@
  *
  * 分诊放在最前：先认路，再走路。走错路的代价是「算了一堆但没回答」。
  *
+ * `route` operation 会在整句自然语言上调用它，把「走哪条路、下一步调什么」
+ * 一起给出来 —— 这也是它从死代码变成真实入口的地方。
+ *
  * @module dsh-math-calculator/triage
  */
 export interface TriageResult {
@@ -32,6 +35,23 @@ export interface TriageResult {
   entry: string[]
   /** 这条路上**可以跳过**的步骤（对应 WORKFLOW 的 step 名）。 */
   skip: string[]
+}
+
+/**
+ * 判断一段输入是「自然语言」还是「表达式」。
+ *
+ * `route` 用它决定要不要做任务分诊：纯符号表达式（`3 kg*m/s^2`、`x^2-5x+6`）
+ * 已经有计算域答案，再塞一句「走直答路线」只是噪音；带汉字的整句才需要认路。
+ *
+ * 判据取「含两个以上汉字」—— `3 千米` 这样的短句与中文单位都会命中，
+ * 它们确实是人话，也确实该给一条路。
+ *
+ * @param text - 用户输入
+ * @returns 含两个以上汉字时返回 true
+ */
+export function looksLikeProse(text: string): boolean {
+  const han = text.match(/[\u4e00-\u9fa5]/g)
+  return han !== null && han.length >= 2
 }
 
 /**

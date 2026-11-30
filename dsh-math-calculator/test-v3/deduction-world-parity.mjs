@@ -10,15 +10,19 @@
  * 这里直接加载老 lib/world.js（仍保留在 rewrite/v3 上）与新
  * lib/features/deduction/world.js，对 8 组参数逐字段比较。
  *
- * ## 允许的两类差异
+ * ## 允许的三类差异
  *
  * 1. **修掉的 bug**：老实现 noonElevation 对北半球冬至返回夏至值
  *    （45°N 给 68.44°，应为 21.56°）。本测试反向验证：这些路径必须
  *    出现在差异里，且新值等于正确公式。
  * 2. **文案**：description / summary / note 等说明文字允许重写，
  *    只统计条数，不判失败。
+ * 3. **新增的输入回显**：新实现会多出 `inputs.*` 一组键，把本次传入的
+ *    世界参数原样回显（旧快照里没有）。只放行这一类新增，且要求它与**
+ *    传入参数一一对应、取值相同**——别的多键照旧算差异，
+ *    否则老实现丢字段也会被这条放过。
  *
- * 除这两类外，任何数值差异都算失败——相对误差阈值 1e-9。
+ * 除这三类外，任何数值差异都算失败——相对误差阈值 1e-9。
  */
 process.env.DSH_MATH_CALC_LOG = 'off'
 import { readFileSync, mkdtempSync } from 'node:fs'
@@ -85,6 +89,8 @@ for (const [name, params] of CASES) {
   const numberDiffs = []
   const textDiffs = []
   const buggyDiffs = []
+  /** 新实现新增的输入回显（旧快照里没有这些键）。 */
+  const additiveInputs = []
   let typeDiffs = 0
   for (const key of new Set([...Object.keys(a), ...Object.keys(b)])) {
     const va = a[key]
@@ -98,6 +104,8 @@ for (const [name, params] of CASES) {
       if (va === vb) continue
       if (TEXT_FIELDS.test(key)) textDiffs.push(key)
       else numberDiffs.push(key + ' [text]:\n  old=' + va.slice(0, 120) + '\n  new=' + vb.slice(0, 120))
+    } else if (va === undefined && vb !== undefined && key.startsWith('inputs.')) {
+      additiveInputs.push(key)
     } else if (typeof va !== typeof vb) {
       typeDiffs += 1
       numberDiffs.push(key + ': type old=' + typeof va + ' new=' + typeof vb)
@@ -106,6 +114,22 @@ for (const [name, params] of CASES) {
 
   assert('[' + name + '] 数值零差异', numberDiffs.length === 0, numberDiffs.slice(0, 6).join('\n'))
   assert('[' + name + '] 类型一致', typeDiffs === 0, String(typeDiffs))
+
+  /**
+   * 新增的 inputs.* 回显：必须与传入参数**一一对应且取值相同**。
+   * 只放行这一类新增 —— 别的多键照旧算差异，
+   * 否则老实现的字段丢了也会被这条放过。
+   */
+  const expectedAdditive = Object.keys(params).filter((k) => params[k] !== undefined).map((k) => 'inputs.' + k).sort()
+  const wrongAdditive = additiveInputs.filter((key) => {
+    const bare = key.slice('inputs.'.length)
+    return !(bare in params) || b[key] !== params[bare]
+  })
+  assert(
+    '[' + name + '] 新增的全是输入回显且取值正确',
+    wrongAdditive.length === 0 && additiveInputs.length === expectedAdditive.length,
+    wrongAdditive.slice(0, 4).join(', ') + ' / 新增 ' + additiveInputs.length + ' 期望 ' + expectedAdditive.length,
+  )
   if (buggyDiffs.length > 0) {
     // 只在有纬度带的 case 里出现；必须是老值错、新值对
     const allCorrect = buggyDiffs.every((item) => {

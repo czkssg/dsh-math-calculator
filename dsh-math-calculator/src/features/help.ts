@@ -113,7 +113,7 @@ export function searchHelp(topics: HelpTopic[], query: string, limit = 5): HelpS
  * 查「财政赤字」不必再读梁柱挠度与 Péclet 数。
  */
 const MODELING_KEYS = [
-  'ode', 'formula', 'derivation', 'recipe', 'recipe-errors', 'recipe-fiscal', 'recipe-bio', 'recipe-material', 'recipe-process', 'world',
+  'ode', 'formula', 'derivation', 'pipeline', 'recipe', 'recipe-errors', 'recipe-fiscal', 'recipe-bio', 'recipe-material', 'recipe-process', 'world',
   'd-struct', 'd-thermal', 'd-fluid', 'd-ecology', 'd-macro', 'd-material', 'd-bio', 'd-fiscal', 'd-gdp', 'd-process', 'd-coldwar', 'd-modern-society', 'd-chemeng',
 ]
 

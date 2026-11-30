@@ -4,6 +4,92 @@
 
 ## [未发布]
 
+
+### 修：world 对齐测试放行「输入回显」（14 项红转绿）
+
+**现象**：全量 213 套 / 5387 项里，`deduction-world-parity` 单套报 14 项红，全部长得像 `inputs.planetMass: type old=undefined new=number`。
+
+**不是回退**：`snapshotWorldInputs()` 只回显本次显式传入的参数（undefined/null 跳过），是新实现多出来的一组键；旧快照里根本没有这些键，所以被当成「类型不一致」。
+
+**改法**（只动测试）：允许「旧快照无、新实现有」且键名以 `inputs.` 开头的新增，但同时追加一条更严的断言：这些新增键必须与传入参数**一一对应且取值相同**，数量也要对得上。别的位置多键、老实现少键，照旧算失败。文件头注释从「两类允许差异」改成三类。
+
+**结果**：`39 通过 / 0 失败`（原 17/14）。
+
+### 新增：`route` 接入任务分诊 —— 死代码 `triage.ts` 变成真实入口
+
+**修的断点**：`src/triage.ts` 早就写好了四条路（直答 direct / 对账 reconcile / 推演 deduce / 查证 lookup）、每条路的入口 operation 与「可跳过哪几步」，`triageTask()` 与 `renderTriage()` 都有注释有实现 —— 但全项目**零调用**。声明了却没入口，AI 永远看不到这份判断。
+
+**改法**：`route` operation 在整句自然语言上调用它。
+
+- 新增导出 `looksLikeProse(text)`：含两个以上汉字才算人话。纯符号表达式（`3 kg*m/s^2`、`x^2-5x+6`、`integrate x^2`）已有计算域答案，再塞一句「走直答路线」只是噪音。
+- `route` 的 `value` 新增 `triage` 键（未命中为 `null`，键恒在），正文多一行 `【分诊】… 走 **reconcile** 路线：入口 balance / consistency / ledger（可跳过 9 步）`。
+- help 目录的 pipeline 节【分诊】段补了这层说明；SKILL 的「分诊与编排」行同步。
+
+**实测**（`test-v3/r151-route-triage.mjs`，46 项）：
+
+- `这批账对不对，收入 120 支出 85` → `reconcile`，入口 balance / consistency / ledger；`查一下历史上这个时期的地图` → `lookup`；`这个星球的重力是地球的 1.4 倍，气候会怎样` → `deduce`（skip 为空，11 步按需取）；`把 100 km/h 换算成 m/s` → `direct`（计算域同时判 units）。
+- 反向：`3 kg*m/s^2` / `x^2-5x+6` / `integrate x^2` / `12*(3+4)` 的 `triage` 全是 `null`，正文不含分诊行，计算域照旧（units / int_poly / int_poly / exact_arith）。
+- 闲聊 `今天天气不错，出去走走` 不套流程（`triage=null`），但计算域仍给 `fallback` —— 兜底必存在这条老契约没破。
+- `looksLikeProse` 边界：`3 千米` 命中（两个汉字，中文单位也算人话）、`1 个` 不命中、纯 ASCII 不命中、空串不命中。
+- `triageTask` 边界：空串返回 `undefined`（不强行套流程）、对账优先于直答、直答的 skip 恰好 11 步。
+- `r148-orchestration` 24/0 未回归，`r62-doc-consistency` 96/0（help 的 17 个 operation 示例仍可运行），`skill-sync` 39/0。
+
+### 修：检测器把日期/编号/范围当算式（误伤全清）
+
+**症状**：几乎每条带日期的消息都会弹一次「数学计算器可用」，提醒正文里明写「检测到的算式片段：`2026-11`」「`11/30`」。
+
+**根因**：`EXPRESSION_PATTERNS` 第一条「完整算式」（weight 0.65）用数字-运算符-数字的形态匹配，分不开减号与连字符；`NEGATIVE_PATTERNS` 只有行首年份与版本号两条，没有 `YYYY-MM-DD` 与 `M/D`。减分也压不住——`2026-11-30` 的数字密度是 53%，扣 0.25 之后仍在阈值以上。
+
+**改法**：新增导出 `stripIdentifierLike(text)`，按**等价长空白**替换（位置不变、数字密度同步下降、候选片段不被污染），`detectMathNeed` 开头先过一遍：
+
+- 无条件剥：中文日期（`2026年11月30日`、`11月30日`）、时刻（`15:45:59`）、ISO 日期与时间戳（`2026-11-30T15:45:59`）、三段以上编号（`978-7-111-12345-6`、`138-0013-8000`）、年份加月份（`2026-11`）。
+- 有上下文证据才剥两段 `A-B` / `A/B`：后跟量词（`3-5 个人`、`2-3 天`）、附近 8 字符有编号词（`3-204 房间`、`12/345 页`）、斜杠形态且附近有日期词、月-日形态且后一个字符不是运算符（`11-30 更新` 剥掉，`1-2+3` 保留）。
+
+另三处计分修正：
+
+- 物理/工程词从「+0.35 直接算强信号」改成弱计分 +0.1，只有同时出现疑问或变化词才补偿回原分 —— `功率 100 kW` 这类纯陈述不再进 forced 档。
+- 纯陈述折扣：句子没有算式形态、没有问号、没有算/求/推/解/换算这类动词时，score 乘 0.6 并扣掉中文数量词与「带单位数值」分。`3.5 万人口` 从 0.85 降到阈值下。
+- 算式形态（完整算式/方程/数学符号/幂/函数）**不打折** —— `2+2`、`∫x²dx 的结果` 一个疑问词都没有，但它们恰恰是该接的活。
+
+候选片段不再收「带单位数值」：`100 kW`、`25°C` 是提到一个量，不是算式，它们曾被原样列进提醒正文。
+
+**实测**（`test-v3/r150-detector-false-positive.mjs`，88 项）：40 条误伤 0 触发（日期 4 种、电话/房间号/页码/ISBN、范围 3 种、纯陈述 3 种），15 条真阳性全部提醒（`把 CSV 里所有销售额加起来` 分数只有 0.33，但 forced 档仍然提醒），`128 除以 4 是多少` 正确判 simple 不提醒。既有 `test/detector.mjs` 38/0、`test/triage.mjs` 50/0、`test/generalization.mjs` 42/0、`r135` 17/0 全绿。
+
+**未动**：`test/hook.mjs` 有 3 条失败，是 r135 把 content 改成块数组后就红的（`String(content)` 得到 `[object Object]`），属遗留 `test/` 目录、不在 `test:report` 全量里。
+
+
+### 改：P3 体感层改由世界重力算出（不再 pending）
+
+**断点**：`derivation` 的 P3 层三张卡原来写死 `NaN` 加一句「world 没有骨骼强度与体重输入，本层不判（不替作者编）」，而同一份数据 `observer.ts` 的 `perceive()` 早就算得出来 —— 两个模块各说各话。另外 `heightScaleRatio` 用的 1.8 与 observer 的 `bodyLength 1.7` 也不一致。
+
+**改法**：P3 三卡统一走 `perceive(OBSERVERS[0], profile.planet.surfaceGravity, profile.atmosphere.scaleHeightM)`，用 `judge('P3', ...)` 填值，note 注明「与 observer 同源」；`INTERFACE_CARDS.P3` 的骨骼卡给档位 `allowed [3,100]` / `marginal [1.5,300]`（地球大象约 4 到 8，低于 1.5 就撑不住自己）。
+
+**实测**（`test-v3/r149-body-feel-coupling.mjs`，16 项）：地球骨比 5.0（allowed）；1.4 倍重力约 3.57（仍 allowed）；2 倍约 2.50（marginal）；4 倍约 1.25（forbidden，撑不住自己）；与 `derivation:'observer'` 的 `boneRatio` / `reactionRatio` 逐位同数，12 位内一致。`deduction-derivation.mjs` 的旧断言「缺骨骼输入 → pending，不编数」改为「由重力算出、与 observer 同源」，142/0。
+
+
+### 新增：help 目录补「编排与路由」节 —— 三个真实 op 首次对 AI 可见
+
+**修的断点**：`pipeline` / `route` / `verify` 一直是可用的真实 operation，但 `{operation:"help"}` 的目录里一个字都没有（grep `pipeline` / `编排` / `route` / `verify` 全 -1）。AI 读目录时只看到 evaluate/world/derivation，永远不会想到「把多步串成一条 DAG」或「先分诊再算」——这两个能力等于对 AI 不存在。
+
+**改动**：
+
+- `src/data/help.json` 新增第 67 节 `pipeline`（tier core，weight 39）：【编排】`workflow:[{as,op,args,needs?}]`、`{{步骤.字段}}` 引用、拓扑排序与环检测、`value:{steps,order,edges,trace,last}`；【分诊】`route{expression}` 给出计算域；【互验】`verify{symbolic,numeric}` 的 pass / fail / unverifiable 三态与容差档。现 67 节、97673 字节。
+- `src/features/help.ts` 的 `MODELING_KEYS` 插入 `pipeline`，该节进「建模与推演」段。
+- 节数两处同步 66 → 67：`src/awareness.ts`、`skills/world-deduction/SKILL.md`；SKILL 的 help 行补「含 pipeline/route/verify 细则」。
+- `dispatch.ts` 的 `runPipelineSpec` 步骤执行包 try/catch：失败时报「编排第 N 步 name（op）失败：<原因>」，hint 追加「已完成：a → b；后续步骤没有执行。修好这一步后可整条重跑（步骤无副作用，重复执行安全）。」原先异常裸冒泡，AI 只知道失败，不知道第几步。
+
+**实测锚点**（`test-v3/r148-orchestration.mjs`，24 项）：
+
+- 目录首行「math_execute 能力目录（67 节）」，含 pipeline / route / verify；`helpTopic:"pipeline"` 取到全文（含 `{{`、计算域、容差）。
+- 两步编排 `evaluate 2+3` → `evaluate {{a.value}} * 4` = **20**，`order = a,b`。
+- 失败定位：第 2 步 solve 传 `x+1` → result「编排第 2 步 b（solve）失败：方程必须有一个等号（收到 0 个）」，hint 含「已完成：a」。
+- 环 `a↔b` → `invalid_argument`，消息「步骤之间存在环：a → b」。
+- route：`3 kg*m/s^2` → `units`；`integrate x^2` → `int_poly`；缺 expression → `missing_params`。
+- verify：1 vs 1.00000000001 → `pass`；2 vs 3 → `fail`（`ok` 仍为 true，结论在 `value.verdict`）；`singular:true` → `unverifiable` 且不算失败。
+
+**坑（写测试时踩的）**：`evaluate` 的 `value` 是**裸数**（`value === 5`），不是 `{answer}` —— 引用要写 `{{a.value}}`。整段占位符保留原类型，混在表达式里则 `JSON.stringify` 拼接。
+
+
 ### 新增：世界参数接力（world → 五个下游 op）+ pipeline 跨 op 编排
 
 **修的断点**：以前先跑 `world{planetMass:1.4}` 再跑 `derivation{derivation:"pipeline"}`，后者的「逃逸速度/热速度」恒为 22.5（地球默认），且毫无提示——看起来像接上了，其实是巧合。根因是 `derivation-op.ts` 里 12 处 `input["world"] ?? {}` 各自回退空对象，而 `WorkspaceData.world` 这个槽位早就存在（注释写着「世界参数（可选的当前设定）」）、却从没人写也没人读。

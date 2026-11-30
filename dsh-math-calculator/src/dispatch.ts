@@ -39,6 +39,7 @@ import { lookupAnchor } from './features/deduction/anchor.js'
 import { runExtractNumbers } from './features/graph/extract-numbers.js'
 import { runUnitsAudit } from './features/graph/units-audit.js'
 import { routeDomain } from './features/routing/domain.js'
+import { looksLikeProse, renderTriage, triageTask } from './triage.js'
 import { dispatchType } from './features/routing/type-dispatch.js'
 import { resolveSymbolic, pickSymbolic, SYMBOLIC_ROUTES } from './features/routing/symbolic.js'
 import { suggestNames } from './features/registry/capabilities.js'
@@ -313,9 +314,29 @@ async function runPipelineSpec(args: Record<string, unknown>): Promise<DispatchO
     // op 可以是 operation 名，也可以直接写内核能力名（integrate/survival/…）：
     // 前者在 dispatchNew 里命中，后者回退到 kernel 分支。名字是否真能用交给内核判别，
     // 这样没装 Python 时报的是 unavailable 而不是「不认识」。
-    let outcome = await Promise.resolve(dispatchNew(step.op, callArgs))
-    if ((outcome === null || outcome === undefined) && FALLBACK_CAPABILITIES.has(step.op)) {
-      outcome = await Promise.resolve(dispatchNew('kernel', { ...callArgs, capability: step.op }))
+    /**
+     * 步骤失败就停：包一层把「第几步、哪个 op、前面哪些已成功」写进消息，
+     * 否则 AI 只看到某个内层 op 的原始报错，不知道编排整体走到哪。
+     */
+    let outcome
+    try {
+      outcome = await Promise.resolve(dispatchNew(step.op, callArgs))
+      if ((outcome === null || outcome === undefined) && FALLBACK_CAPABILITIES.has(step.op)) {
+        outcome = await Promise.resolve(dispatchNew('kernel', { ...callArgs, capability: step.op }))
+      }
+    } catch (error) {
+      const original = error instanceof Error ? error.message : String(error)
+      const failureType = error instanceof CalcError ? error.type : 'internal'
+      const doneSteps = records.length === 0 ? '无' : records.map((item) => item.step).join(' → ')
+      const failureHint = [
+        error instanceof CalcError && typeof error.hint === 'string' ? error.hint : '',
+        '已完成：' + doneSteps + '；后续步骤没有执行。修好这一步后可整条重跑（步骤无副作用，重复执行安全）。',
+      ].filter((line) => line !== '').join(' ｜ ')
+      throw new CalcError(
+        failureType,
+        '编排第 ' + (records.length + 1) + ' 步 ' + name + '（' + step.op + '）失败：' + original,
+        failureHint,
+      )
     }
     if (outcome === null || outcome === undefined) {
       throw new CalcError(
@@ -340,16 +361,6 @@ async function runPipelineSpec(args: Record<string, unknown>): Promise<DispatchO
   }
 }
 
-/**
- * 按 operation 分派到具体实现。
- *
- * kernel 分支返回 Promise（内核是常驻子进程），tool 层已 await，能正确等待；
- * 其余分支同步返回，不属于新实现时返回 null 交给老入口。
- *
- * @param operation - 操作名
- * @param rawArgs - 原始参数袋
- * @returns 处理结果；不属于新实现时 null（交给老入口）
- */
 /**
  * 从工作区取「上次 world 记住的参数」。
  *
@@ -824,9 +835,20 @@ export function dispatchNew(operation: string, rawArgs: Record<string, unknown>)
       }
       lines.push('', '  判定步骤：' + domain.trace.join(' / '))
       lines.push('  类型步骤：' + typed.trace.join(' / '))
+      /**
+       * 任务分诊：只有整句自然语言才认路。
+       *
+       * 纯符号输入（`3 kg*m/s^2`、`x^2-5x+6`）已经有计算域答案，
+       * 再塞「走直答路线」只是噪音；带汉字的整句才需要知道该走哪条路、
+       * 下一步调哪个 operation。
+       */
+      const triage = looksLikeProse(source) ? triageTask(source) : undefined
+      if (triage !== undefined) {
+        lines.push('', '  ' + renderTriage(triage))
+      }
       return {
         result: lines.join('\n'),
-        value: { domain, type: typed, symbolic },
+        value: { domain, type: typed, symbolic, triage: triage ?? null },
       } as never
     }
 

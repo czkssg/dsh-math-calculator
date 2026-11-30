@@ -11,6 +11,8 @@ npm-debug.log*
 # 这些目录一律忽略，避免再次把 token 或会话记录带进仓库。
 .scratch/
 .dsh-math-calculator/
+# 某工具把未定义的路径基址落成了字面目录名（空目录树）
+undefined/
 %SystemDrive%/
 # Python 内核的编译缓存
 __pycache__/

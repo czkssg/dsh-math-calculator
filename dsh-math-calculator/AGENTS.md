@@ -62,6 +62,7 @@ npm run preflight  # 自检（版本三处一致、清单声明等）
 | **单位别名表与数据表不同步** | `units.json` 459 条带中文别名，手写别名表只有 172 条 → 实际只有 78 条能通 | 从数据表**自动生成**映射，别维护两份；用 `unit-coverage` 守护覆盖率 |
 | **中文单位直接映射到 SI 基准** | `担`（50 kg）映射成 `kg` → `1 担` 算成 `1 kg`，**差 50 倍** | 中文名注册成合成名（`cz<hash>`）并带 factor；直接映射基准会丢因子 |
 | **提示词承诺未验证** | 写「`1 kn` 一定行」，实际 `kn` 不存在 → AI 照做必失败 | 提示词里的每个例子都要有守护测试（`unit-symbols`） |
+| **改文件顺手改了行尾** | `src/detector.ts` 本是 LF，按「src 都是 CRLF」的假设写回，整文件 684 行全变，`git diff` 从 3 行膨胀到 1500 行，改动无从审阅 | 改已有文件前先 `git show HEAD:路径 \| python -c "…"` 数 `\r\n`；本仓库行尾并不统一（`dispatch.ts`/`tool.ts`/`CHANGELOG.md` 是 CRLF，`detector.ts`/`triage.ts`/`help.json`/`*.mjs` 是 LF） |
 | **内核输出 Infinity/NaN** | `json.dumps` 默认写裸 `Infinity`/`NaN`，JS 的 `JSON.parse` 不接受 → 整条响应被丢弃，调用方只能等到 30 s 超时，看起来像内核卡死 | 内核写 stdout 前统一过 `_json_safe`（inf/nan → null）并 `allow_nan=False`；`numeric` 只放有限值 |
 
 ## 五、文档索引

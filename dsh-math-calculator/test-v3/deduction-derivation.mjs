@@ -168,7 +168,11 @@ console.log('-- 9. pipeline：world → 逐层判定 --')
   const out = der.runDerivation({ derivation: 'pipeline' }, deps)
   assert('四层（P1/P3/P4/P5）', out.value.pipeline.layers.length === 4, String(out.value.pipeline.layers.length))
   const p3 = out.value.pipeline.layers.find((l) => l.layer === 'P3')
-  assert('★ 缺骨骼输入 → pending，不编数', p3.items.some((i) => i.card === '骨骼强度体重比' && i.verdict === 'pending'), '')
+  const bone = p3.items.find((i) => i.card === '骨骼强度体重比')
+  // 以前这里是「缺输入 → pending，不编数」；现在 world 给得出重力，P3 三张卡都走
+  // observer 的 perceive()，于是地球基准下骨比 = 5 / 1.00，可以判档而不是挂着待定。
+  assert('★ 骨骼比由重力算出（与 observer 同源，不再 pending）',
+    bone !== undefined && bone.verdict !== 'pending' && Math.abs(bone.value - 5) < 0.01, String(bone && bone.value))
   assert('地球链路全通', out.value.pipeline.verdict === 'allowed', out.value.pipeline.verdict)
   assert('result 标出各层判定', out.result.includes('P1') && out.result.includes('P5'), '')
 

@@ -101,7 +101,7 @@ whenToUse: 用户提到世界观、架空设定、推演、星球参数、重力
 | **随机数/行为映射** | random | randomSeed + count/min/max/integer；或 randomActors + randomTraits（子流，顺序无关） |
 | **货币符号库** | currency | list/get（中文名/符号/缩写；不做汇率与购买力） |
 | **入口路由** | （自动） | 用 evaluate 算别的需求时，结果里会提示该换哪个 operation（solve/topology/balance…） |
-| **分诊与编排** | `route` / `verify` / `pipeline` | 域与类型分诊、双解互验、DAG 编排；`workflow:[{as,op,args}]` 里用 `{{步骤.字段}}` 取上一步输出（如 `{{w.value.planet.surfaceGravity}}`） |
+| **分诊与编排** | `route` / `verify` / `pipeline` | 域与类型分诊（传整句话时还给出任务路线：直答/对账/推演/查证）、双解互验、DAG 编排；`workflow:[{as,op,args}]` 里用 `{{步骤.字段}}` 取上一步输出（如 `{{w.value.planet.surfaceGravity}}`） |
 | **先分诊** | （自动） | 直答/对账/推演/查证四条路；直答跳过全部 11 步，推演才走完整流程 |
 
 ### astro：天文与历法
@@ -273,7 +273,7 @@ world_state check 悬空引用 / 引用已废弃 / 同主题多版本
 上面只给流程与判据。**具体字段、参数、子命令清单在工具内**：
 
 ```
-{operation:"help"}                        能力目录（66 节带简介）
+{operation:"help"}                        能力目录（67 节带简介；含 pipeline/route/verify 细则）
 {operation:"help", helpTopic:"world"}     星球参数字段表（20+ 个带默认值）
 {operation:"help", helpTopic:"evaluate"}  函数清单与语法
 {operation:"help", helpQuery:"账本对不上"} 按任务描述搜（不用记 key）
