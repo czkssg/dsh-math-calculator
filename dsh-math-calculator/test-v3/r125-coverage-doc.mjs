@@ -79,8 +79,8 @@ for (const r of parsed) {
   else if (r.tier === '薄弱') tally.weak += 1
   else tally.none += 1
 }
-assert('完整 10 个（改档位时同步改这里）', tally.full === 10, 'got ' + tally.full)
-assert('基本 31 个（改档位时同步改这里）', tally.good === 31, 'got ' + tally.good)
+assert('完整 13 个（改档位时同步改这里）', tally.full === 13, 'got ' + tally.full)
+assert('基本 28 个（改档位时同步改这里）', tally.good === 28, 'got ' + tally.good)
 assert('薄弱 11 个（改档位时同步改这里）', tally.weak === 11, 'got ' + tally.weak)
 assert('未覆盖 4 个（改档位时同步改这里）', tally.none === 4, 'got ' + tally.none)
 assert('四档合计 56', tally.full + tally.good + tally.weak + tally.none === 56)

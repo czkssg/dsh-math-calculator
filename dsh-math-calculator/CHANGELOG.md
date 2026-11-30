@@ -4,6 +4,18 @@
 
 ## [未发布]
 
+### W19：其余小项（misc 新增 + fuzzy / causal / fractal 扩，15 项子能力，19 批收官）
+
+- 新增内核能力 `misc`（3 个 op）：`interval`（区间算术 add/sub/mul/div/pow，乘法取四个端点积的 min/max，偶数次幂跨 0 时把 0 补进候选，除数区间含 0 报 DOMAIN_ERROR）、`base`（2..36 进制互转，支持符号与小数位）、`round`（half_even 缺省 / half_up / floor / ceil / trunc，digits 可为负到百位）。
+- `fuzzy` 扩 4 个 op：`relation`（max-min 合成，校验左列数 = 右行数）、`inference`（Mamdani 重心法，触发强度全 0 报 DOMAIN_ERROR 而不硬给重心）、`rough_approx`（下近似/上近似/边界域/近似精度）、`rough_reduct`（穷举属性子集保持正域不变，取列数最小者）；不带 op 仍是原 union/intersection/complement/alpha_cut/cardinality。
+- `causal` 扩 5 个 op：`potential`（潜在结果表的处理组/对照组均值与 ATE）、`dag`（无向 DFS 枚举后门路径，第一步必须走反向边，调整集取路径第二个结点）、`pscore`（手写 logistic IRLS + 1:1 最近邻无放回匹配给 ATT，样本上限 2000）、`rdd`（断点两侧各一阶拟合，右截距 − 左截距即跳跃，两侧各需 ≥2 点）、`refute`（随机置换标签给 p 值与安慰剂均值/标准差）；不带 op 仍是原 did/iv。
+- `fractal` 扩 3 个 op：`hausdorff`（二分求解 Σr^d = 1）、`ifs`（随机选变换迭代、丢前 10% 暂态、给盒维数估计）、`lsystem`（并行重写，长度上限 20 万，超限报 DOMAIN_ERROR）；不带 op 仍是原盒计数。
+- 结构缺陷同批修：`fuzzy` / `causal` / `fractal` 三个函数原先都在第一行无条件解析主参数（隶属度数组 / 处理组对照组件 / 点集与尺度），导致关系合成、DAG、Hausdorff 这些不需要主参数的 op 根本调不通 —— 改为按分支惰性解析（`memberships()` / `series()` / `group_pair()` / 惰性点集）。
+- 修 1 处真缺陷：`edges` 既没进 `PARAMETER_SPEC` 也没进 `kernelKeys` 白名单，`causal:dag` 收到的边被静默丢弃并报「缺参数」；两处补上后后门路径才能算出来。
+- 实测锚点：区间 [1,2]*[3,4] = [3,8]、[-3,2]^2 = [0,9]；255(10) → ff(16)、1.5(10) → 1.1(2)；2.5 半偶舍入 = 2 而四舍五入 = 3、1234 保留到百位 = 1200；Cantor 集 Hausdorff 维 = ln2/ln3 = 0.6309298，0.5^d + 0.25^d = 1 的根 0.6942419；IFS 两个 0.5 收缩变换的盒维数估计 0.912648；L 系统 F+F--F+F 两次迭代 36 字符（16 个 F）；模糊合成 [[0.5,0.3],[0.4,0.9]]、Mamdani 重心 4、粗糙集近似精度 1 与 0、约简 [0]；ATE = 6−2 = 4、后门路径 [T,X,Y] 与调整集 [X]、倾向得分 ATT 3.6667（3 对匹配）、断点跳跃 3 且两侧斜率均 2、置换反驳 p = 0.034。
+- 接线：`FALLBACK_CAPABILITIES` 加 `misc`；`kernelKeys` 补 25 个参数 + `edges`（补漏）；`PARAMETER_SPEC` 补 25 条；`skill-sync` 的能力排除集加 `misc`；`skills/world-deduction/SKILL.md` 能力数 72 → 73。
+- 文档：子能力清单推到 ✓380 / ◐1 / ✗31，**进入 19 批 0 项**（W1–W19 共 244 项全部出列）；56 领域覆盖表的 #1 算术、#27 模糊与粗糙集、#35 因果推断、#56 分形几何四项因本轮补齐升为「完整 / 100%」（完整档 10 → 13、基本 31 → 28）；覆盖水分审计总分 106.5 → 111.5 / 201 = 55.5%。
+- 测试：新增 `test-v3/r145-kernel-w19.mjs`（70 项全绿，含三处未知 op 与除零、非法进制、全 0 触发强度必须报错）；`r125` 四档计数同步 13 / 28，`r126` 口径同步 380 / 1 / 31 / 进入批次 0。
 ### W18：博弈、金融与密码（game / finance / crypto / dynamics 扩，17 项子能力）
 
 - `game` 扩 4 个 op：`dominance`（任意 n×m 严格劣势迭代消去，行取 max、列取 min，给消去顺序与约化矩阵）、

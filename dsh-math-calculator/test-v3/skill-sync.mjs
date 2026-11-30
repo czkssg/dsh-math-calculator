@@ -210,7 +210,7 @@ console.log('-- 3. ★ 新增 operation 必须进 skill（同步的核心）--')
     'lie', 'diffgeom', 'complex', 'econometrics', 'proof',
     'groebner', 'category', 'homology', 'operator', 'proofcheck', 'grouprep',
     'health', 'capabilities', 'algebra', 'specfun', 'timeseries',
-  'transform', 'numethods', 'geometry',
+  'transform', 'numethods', 'geometry', 'misc',
   ])
   /**
    * 错误码的形状也像 operation（`unknown_subcommand`、`missing_params`、

@@ -228,7 +228,7 @@ const FALLBACK_CAPABILITIES = new Set([
   'groebner', 'category', 'homology', 'operator', 'proofcheck', 'grouprep',
   'numberfield',
   'graph_alg', 'qp', 'sobol', 'wavelet', 'cox', 'fem2d', 'algebra', 'specfun', 'numethods', 'timeseries', 'transform', 'geometry', 'optimal_control', 'queue',
-  'decomp', 'prover',
+  'decomp', 'prover', 'misc',
 ])
 
 /**
@@ -945,6 +945,34 @@ export function dispatchNew(operation: string, rawArgs: Record<string, unknown>)
         'drift',
         'dt',
         'text',
+        // W19 其余小项：区间端点/进制/舍入文本、模糊关系与推理、粗糙集等价类与决策表、
+        // 因果潜在结果与 DAG 结点、倾向得分处理指示、断点回归坐标、反驳次数、分形相似比与变换
+        'intervalA',
+        'intervalB',
+        'valueText',
+        'fromBase',
+        'toBase',
+        'digits',
+        'roundMode',
+        'relationA',
+        'relationB',
+        'ruleStrengths',
+        'ruleCenters',
+        'equivalence',
+        'targetSet',
+        'decisionTable',
+        'outcomes',
+        'treatment',
+        'outcome',
+        'treatmentBinary',
+        'runningX',
+        'runningY',
+        'refutations',
+        'ratios',
+        'transforms',
+        'axiom',
+        'rules',
+        'edges',
 ])
       // degree 不再改写成 order：PCE/doe 需要真.degree（内置 regression 走 non-kernel 分支不受影响）
       const aliases: Record<string, string> = { expression: 'expr', variable: 'var' }

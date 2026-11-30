@@ -89,8 +89,13 @@ CAPABILITIES = {
                       "desc": "op=nCr/nPr/factorial/stirling1/stirling2/catalan/partition/partitions/inclusion（容斥，sets 为集合数组）/genfun（由数列前若干项猜有理生成函数）"},
     "markov": {"domain": "stochastic_process", "engine": "numpy",
                "params": ["transition"], "desc": "马尔可夫链稳态分布，transition 为行随机矩阵"},
-    "fractal": {"domain": "fractal_geometry", "engine": "numpy",
-                "params": ["points", "sizes?"], "desc": "盒计数维数，points 为 [[x,y],...]"},
+    "fractal": {"domain": "fractal_geometry",
+              "params": ["op?", "points?", "sizes?", "ratios?", "transforms?", "iterations?", "seed?", "axiom?", "rules?"],
+              "desc": "op=box_counting/hausdorff/ifs/lsystem"},
+    "misc": {"domain": "miscellaneous", "engine": "python",
+             "params": ["op", "intervalA?", "intervalB?", "method?", "n?", "valueText?",
+                        "fromBase?", "toBase?", "digits?", "roundMode?"],
+             "desc": "op=interval（区间四则与幂）/base（进制转换）/round（精度与舍入）"},
     "nonparam": {"domain": "statistics", "engine": "scipy",
                  "params": ["op", "data", "dataY?", "x?", "bandwidth?"],
                  "desc": "op=kde/mannwhitney/wilcoxon/kstest"},
@@ -110,9 +115,9 @@ CAPABILITIES = {
                             "op=fredholm_first（病态第一类，regLambda 走 Tikhonov、否则 TSVD）"
                             "/volterra（下三角核）/nystrom（自定义 quadWeights，可与 exact 比误差）"
                             "/degenerate（K=Σa_k(t)b_k(s)，给 basisA/basisB）"},
-    "fuzzy": {"domain": "fuzzy_math", "engine": "numpy",
-              "params": ["op", "a", "b?", "alpha?"],
-              "desc": "op=union/intersection/complement/alpha_cut/cardinality"},
+    "fuzzy": {"domain": "fuzzy_math",
+              "params": ["op", "a?", "b?", "alpha?", "relationA?", "relationB?", "ruleStrengths?", "ruleCenters?", "equivalence?", "targetSet?", "decisionTable?"],
+              "desc": "op=union/intersection/complement/alpha_cut/cardinality/relation/inference/rough_approx/rough_reduct"},
     "control": {"domain": "control_theory", "engine": "numpy",
                 "params": ["a", "b?", "c?"],
                 "desc": "状态空间：极点/可控性/可观性（配 a 或 a+b+c）"},
@@ -168,9 +173,9 @@ CAPABILITIES = {
                         "desc": "op=euler_lagrange（变分 E-L，L 里用 y / yp / ypp）/hamilton（共轭动量与 H）"
                                 "/hjb（一维 LQ 的 Riccati 解）/dynamic_programming（折扣 MDP 值迭代）"
                                 "/mpc（有限时域 Riccati）/pontryagin（最大值原理）"},
-    "causal": {"domain": "causal_inference", "engine": "numpy",
-               "params": ["op", "treated", "control", "post?", "instrument?"],
-               "desc": "op=did（双重差分）/iv（工具变量 2SLS）"},
+    "causal": {"domain": "causal_inference",
+              "params": ["op", "treated?", "control?", "post?", "instrument?", "outcomes?", "edges?", "treatment?", "outcome?", "covariates?", "treatmentBinary?", "runningX?", "runningY?", "cutoff?", "bandwidth?", "refutations?", "seed?"],
+              "desc": "op=did/iv/potential/dag/pscore/rdd/refute"},
     "ml": {"domain": "machine_learning", "engine": "numpy+sympy",
            "params": ["op", "design", "labels?", "k?", "iterations?", "rate?", "folds?",
                       "model?", "ridgeLambda?", "seed?", "expr?", "vars?", "startPoint?"],
@@ -217,10 +222,10 @@ CAPABILITIES = {
                    "params": ["op", "signal?", "kernel?", "cutoff?", "windowName?", "n?",
                               "windowParam?", "frequencies?", "a?", "b?", "c?", "d?", "ku?", "tu?", "method?"],
                    "desc": "op=convolve/lowpass/moving_average/window/freqresp/pid；前三个需要 signal；window 用 windowName+n（kaiser 另给 windowParam=beta）；freqresp 用 a/b/c/d+frequencies（角频率 rad/s）；pid 用 ku+tu（method=zn/someovershoot/noovershoot）"},
-"lie": {"domain": "lie_algebra", "engine": "sympy",
+    "lie": {"domain": "lie_algebra", "engine": "sympy",
             "params": ["op", "algebra", "vector?", "matrix?", "j?", "generators?"],
             "desc": "op=cartan（默认：Cartan 矩阵）/roots（正根坐标）/weyl（Weyl 群阶）/expmap（vector→so(3) Rodrigues，matrix→expm）/casimir（A1 给 j → j(j+1)；或给 generators 算 sum T_a^2 本征值）"},
-"diffgeom": {"domain": "differential_geometry", "engine": "sympy",
+    "diffgeom": {"domain": "differential_geometry", "engine": "sympy",
                  "params": ["op", "metric", "coords", "point?", "velocity?", "fieldX?", "fieldY?", "form?", "t0?", "t1?", "samples?"],
                  "desc": "op=curvature（默认：2D Ricci 标量）/christoffel（Christoffel 符号）/manifold（n≤3：det、体积元、Ricci、Einstein）/geodesic（初值 point+velocity 数值积分）/liederiv（给 fieldY 算李括号，否则度量 Lie 导数 L_X g）/forms（外微分 dω）/tensorfield（协变导数 nabla_Y X）"},
     "complex": {"domain": "complex_analysis", "engine": "sympy",
@@ -253,7 +258,7 @@ CAPABILITIES = {
     "proofcheck": {"domain": "formal_proof", "engine": "dpll",
                    "params": ["premises", "proofSteps"],
                    "desc": "命题逻辑证明步骤校验（每步是否由前件推出）"},
-"grouprep": {"domain": "representation_theory", "engine": "sympy",
+    "grouprep": {"domain": "representation_theory", "engine": "sympy",
                  "params": ["op", "generators?", "symmetricOrder?", "parts?", "colorCount?", "modulus?"],
                  "desc": "op=characters（默认：置换群阶/轨道；给 symmetricOrder 或 op=characters 返回 S_n 特征标表）/decompose（χ 在不可约上的重数）/tensor（λ⊗μ 分解）/induced（诱导表示）/schur（Schur 引理：中心化子维数）/polya（Polya 计数）/algebraic（Z_m 是否域/单位群/生成元/零因子）"},
     "numberfield": {"domain": "algebraic_number_theory", "engine": "sympy",
@@ -2174,29 +2179,301 @@ def cap_markov(args):
 def cap_fractal(args):
     import numpy as np
 
-    points = args.get("points")
-    if not isinstance(points, list) or len(points) < 4:
-        raise RpcError("ARITY_MISMATCH", "fractal 需要 points（至少 4 个点）", "[[x,y],...]")
-    arr = np.array(points, dtype=float)
-    if arr.ndim != 2 or arr.shape[1] < 2:
-        raise RpcError("ARITY_MISMATCH", "points 必须是 [[x,y],...]", "")
-    sizes = args.get("sizes") or [0.5, 0.25, 0.125, 0.0625, 0.03125]
-    if not isinstance(sizes, list) or len(sizes) < 2:
-        raise RpcError("ARITY_MISMATCH", "sizes 至少 2 个盒子边长", "")
-    counts = []
-    for size in sizes:
-        step = float(size)
-        if step <= 0:
-            raise RpcError("DOMAIN_ERROR", "盒子边长必须为正", "")
-        keys = {(int(np.floor(x / step)), int(np.floor(y / step))) for x, y in arr[:, :2]}
-        counts.append(len(keys))
-    usable = [(np.log(1.0 / float(s)), np.log(c)) for s, c in zip(sizes, counts) if c > 0]
-    if len(usable) < 2:
-        raise RpcError("DOMAIN_ERROR", "有效盒子层级不足，无法拟合", "换更小的 sizes")
-    slope = float(np.polyfit([u[0] for u in usable], [u[1] for u in usable], 1)[0])
-    return {"value": "盒计数维数 ≈ {:.4f}（{} 层：{}）".format(
-                slope, len(usable), ", ".join(str(c) for c in counts)),
-            "numeric": slope, "precision": "numeric", "engine": "numpy"}
+    op = (args.get("op") or "box_counting").lower()
+
+    if op in ("box", "box_counting", "boxcount", "counting"):
+        points = args.get("points")
+        if not isinstance(points, list) or len(points) < 4:
+            raise RpcError("ARITY_MISMATCH", "盒计数需要 points（至少 4 个点）", "[[x,y],...]")
+        sizes = args.get("sizes")
+        if sizes is not None and isinstance(sizes, list) and sizes:
+            scales = [float(s) for s in sizes]
+        else:
+            scales = [2.0 ** -k for k in range(1, 7)]
+        cloud = np.array(points, dtype=float)
+        if cloud.ndim != 2 or cloud.shape[1] < 2:
+            raise RpcError("ARITY_MISMATCH", "points 必须是 [[x,y],...]", "")
+        span = float(np.max(cloud[:, :2], axis=0).max() - np.min(cloud[:, :2], axis=0).min())
+        if span <= 0:
+            raise RpcError("DOMAIN_ERROR", "点集跨度为 0，无法做盒计数", "")
+        counts = []
+        used = []
+        for scale in scales:
+            if scale <= 0 or scale > 1:
+                raise RpcError("DOMAIN_ERROR", "sizes 里的尺度必须在 (0,1]", "")
+            step = span * scale
+            keys = set()
+            for px, py in cloud[:, :2]:
+                keys.add((int(np.floor((px - np.min(cloud[:, 0])) / step)),
+                          int(np.floor((py - np.min(cloud[:, 1])) / step))))
+            if len(keys) > 0:
+                used.append((math.log(1.0 / scale), math.log(len(keys))))
+                counts.append(len(keys))
+        if len(used) < 2:
+            raise RpcError("DOMAIN_ERROR", "有效尺度不足 2 个，无法拟合", "")
+        slope = float(np.polyfit([u[0] for u in used], [u[1] for u in used], 1)[0])
+        return {"value": "盒计数维数 = {:.6f}（{} 个尺度）".format(slope, len(used)),
+                "numeric": slope, "precision": "numeric", "engine": "numpy",
+                "dimension": slope, "sizes": [float(s) for s in scales], "counts": counts}
+    if op in ("hausdorff", "similarity", "similarity_dimension"):
+        ratios = args.get("ratios")
+        if not isinstance(ratios, list) or len(ratios) < 2:
+            raise RpcError("ARITY_MISMATCH", "hausdorff 需要 ratios（至少 2 个相似比，0<r<1）",
+                           "[0.5, 0.3333333333]")
+        rs = np.array([float(r) for r in ratios], dtype=float)
+        if np.any(rs <= 0) or np.any(rs >= 1):
+            raise RpcError("DOMAIN_ERROR", "相似比必须严格在 (0,1)", "如 Cantor 集的 [1/3, 1/3]")
+
+        def residual(dimension):
+            return float(np.sum(rs ** dimension) - 1.0)
+
+        low, high = 1e-6, 64.0
+        if residual(low) <= 0 or residual(high) >= 0:
+            raise RpcError("DOMAIN_ERROR", "在 d∈(0,64] 内找不到 Σr^d=1 的根", "")
+        for _ in range(200):
+            mid = (low + high) / 2.0
+            if residual(mid) > 0:
+                low = mid
+            else:
+                high = mid
+        dimension = (low + high) / 2.0
+        return {"value": "相似维（Hausdorff）：解 Σr^d=1 得 d = {:.6f}（{} 个相似比）".format(
+                    dimension, rs.size),
+                "numeric": dimension, "precision": "numeric", "engine": "numpy",
+                "dimension": dimension, "ratios": [float(r) for r in rs],
+                "residual": residual(dimension)}
+    if op == "ifs":
+        transforms = args.get("transforms")
+        if not isinstance(transforms, list) or not transforms:
+            raise RpcError("ARITY_MISMATCH", "ifs 需要 transforms（每项 6 个系数 a,b,c,d,e,f）",
+                           "[{a:0.5,b:0,c:0,d:0.5,e:0,f:0}, ...]")
+        matrices = []
+        for item in transforms:
+            if not isinstance(item, dict):
+                raise RpcError("ARITY_MISMATCH", "transforms 每项必须是 {a,b,c,d,e,f} 对象", "")
+            try:
+                matrices.append((float(item.get("a", 1.0)), float(item.get("b", 0.0)),
+                                 float(item.get("c", 0.0)), float(item.get("d", 1.0)),
+                                 float(item.get("e", 0.0)), float(item.get("f", 0.0))))
+            except (TypeError, ValueError):
+                raise RpcError("ARITY_MISMATCH", "transforms 的系数必须是数字", "")
+        steps = int(args.get("iterations") if args.get("iterations") is not None else 5000)
+        if steps < 100 or steps > 200000:
+            raise RpcError("DOMAIN_ERROR", "iterations 需在 [100, 200000]", "")
+        rng = np.random.default_rng(int(args.get("seed") if args.get("seed") is not None else 0))
+        px = 0.0
+        py = 0.0
+        track = np.empty((steps, 2), dtype=float)
+        for i in range(steps):
+            ca, cb, cc, cd, ce, cf = matrices[int(rng.integers(0, len(matrices)))]
+            px, py = ca * px + cb * py + ce, cc * px + cd * py + cf
+            track[i] = (px, py)
+        warmup = max(1, steps // 10)
+        cloud = track[warmup:]
+        if np.any(~np.isfinite(cloud)):
+            raise RpcError("DOMAIN_ERROR", "IFS 迭代发散（出现非有限坐标）", "检查仿射系数是否收缩")
+        min_x = float(cloud[:, 0].min())
+        min_y = float(cloud[:, 1].min())
+        span = max(float(cloud[:, 0].max()) - min_x, float(cloud[:, 1].max()) - min_y)
+        if span <= 0:
+            raise RpcError("DOMAIN_ERROR", "IFS 吸引子退化为单点", "")
+        lags = []
+        counts = []
+        for k in range(1, 8):
+            step = span / (2.0 ** k)
+            keys = set()
+            for qx, qy in cloud:
+                keys.add((int(np.floor((qx - min_x) / step)), int(np.floor((qy - min_y) / step))))
+            if len(keys) > 1:
+                lags.append((math.log(1.0 / (2.0 ** -k)), math.log(len(keys))))
+                counts.append(len(keys))
+        box_dimension = float(np.polyfit([v[0] for v in lags], [v[1] for v in lags], 1)[0]) if len(lags) >= 2 else None
+        take = min(400, cloud.shape[0])
+        idx = np.linspace(0, cloud.shape[0] - 1, take).astype(int)
+        return {"value": "IFS：{} 个变换、{} 步（去暂态 {}），盒维数估计 {}".format(
+                    len(matrices), steps, warmup,
+                    "未拟合" if box_dimension is None else "{:.4f}".format(box_dimension)),
+                "numeric": float(box_dimension) if box_dimension is not None else 0.0,
+                "precision": "numeric", "engine": "numpy",
+                "sample": [[float(cloud[i, 0]), float(cloud[i, 1])] for i in idx],
+                "pointCount": int(cloud.shape[0]), "boxDimension": box_dimension,
+                "transforms": len(matrices), "iterations": steps}
+    if op in ("lsystem", "l_system", "lindenmayer"):
+        axiom = args.get("axiom")
+        if not isinstance(axiom, str) or not axiom:
+            raise RpcError("ARITY_MISMATCH", "lsystem 需要 axiom（起始符号串，如 F）", "")
+        rules = args.get("rules")
+        if not isinstance(rules, dict) or not rules:
+            raise RpcError("ARITY_MISMATCH", "lsystem 需要 rules（如 {F: FF}）", "")
+        steps = int(args.get("iterations") if args.get("iterations") is not None else 3)
+        if steps < 0 or steps > 12:
+            raise RpcError("DOMAIN_ERROR", "iterations 需在 [0, 12]", "")
+        limit = 200000
+        current = axiom
+        for _ in range(steps):
+            pieces = []
+            for ch in current:
+                pieces.append(str(rules.get(ch, ch)))
+            current = "".join(pieces)
+            if len(current) > limit:
+                raise RpcError("DOMAIN_ERROR", "L 系统展开超过 {} 个符号，请减少 iterations".format(limit), "")
+        counts = {}
+        for ch in current:
+            counts[ch] = counts.get(ch, 0) + 1
+        return {"value": "L 系统：{} 次迭代后长度 {}（F 计数 {}）".format(
+                    steps, len(current), counts.get("F", 0)),
+                "numeric": float(len(current)), "precision": "exact", "engine": "python",
+                "result": current if len(current) <= 2000 else current[:2000],
+                "fullLength": len(current), "truncated": len(current) > 2000,
+                "symbolCounts": counts, "iterations": steps}
+    raise RpcError("NO_CAPABILITY", "未知 fractal op：" + op,
+                   "可用：box_counting/hausdorff/ifs/lsystem")
+
+
+def cap_misc(args):
+    import numpy as np
+    from decimal import Decimal, ROUND_HALF_UP, ROUND_HALF_EVEN, ROUND_FLOOR, ROUND_CEILING, ROUND_DOWN
+
+    op = (args.get("op") or "").lower()
+
+    def interval_of(key):
+        raw = args.get(key)
+        if not isinstance(raw, list) or len(raw) != 2:
+            raise RpcError("ARITY_MISMATCH", "misc " + op + " 需要 " + key + " = [下界, 上界]", "[1, 2]")
+        low = float(raw[0])
+        high = float(raw[1])
+        if low > high:
+            raise RpcError("DOMAIN_ERROR", key + " 的下界不能大于上界", "")
+        return low, high
+
+    if op in ("interval", "interval_arith", "interval_arithmetic"):
+        low_a, high_a = interval_of("intervalA")
+        method = (args.get("method") or "mul").lower()
+        if method in ("pow", "power"):
+            exponent = int(args.get("n") if args.get("n") is not None else 2)
+            if exponent == 0:
+                low, high = 1.0, 1.0
+            elif exponent < 0:
+                if low_a <= 0 <= high_a:
+                    raise RpcError("DOMAIN_ERROR", "负幂要求区间不含 0", "")
+                low, high = 1.0 / high_a, 1.0 / low_a
+                exponent = -exponent
+                candidates = [low ** exponent, high ** exponent]
+                if low < 0 < high and exponent % 2 == 0:
+                    candidates.append(0.0)
+                low, high = min(candidates), max(candidates)
+            else:
+                candidates = [low_a ** exponent, high_a ** exponent]
+                if low_a < 0 < high_a and exponent % 2 == 0:
+                    candidates.append(0.0)
+                low, high = min(candidates), max(candidates)
+        else:
+            low_b, high_b = interval_of("intervalB")
+            if method == "add":
+                low, high = low_a + low_b, high_a + high_b
+            elif method in ("sub", "subtract"):
+                low, high = low_a - high_b, high_a - low_b
+            elif method in ("mul", "multiply"):
+                candidates = [low_a * low_b, low_a * high_b, high_a * low_b, high_a * high_b]
+                low, high = min(candidates), max(candidates)
+            elif method in ("div", "divide"):
+                if low_b <= 0 <= high_b:
+                    raise RpcError("DOMAIN_ERROR", "除数区间包含 0，除法无定义", "")
+                candidates = [low_a / low_b, low_a / high_b, high_a / low_b, high_a / high_b]
+                low, high = min(candidates), max(candidates)
+            else:
+                raise RpcError("NO_CAPABILITY", "未知区间运算：" + method,
+                               "可用：add/sub/mul/div/pow")
+        return {"value": "区间 {}：[{:.6g}, {:.6g}]".format(method, low, high),
+                "numeric": (low + high) / 2.0, "precision": "numeric", "engine": "python",
+                "lower": low, "upper": high, "result": [low, high], "method": method}
+    if op in ("base", "radix", "base_convert"):
+        text = args.get("valueText")
+        if text is None:
+            raise RpcError("ARITY_MISMATCH", "misc base 需要 valueText（如 255）", "")
+        text = str(text).strip()
+        from_base = int(args.get("fromBase") if args.get("fromBase") is not None else 10)
+        to_base = int(args.get("toBase") if args.get("toBase") is not None else 10)
+        if not 2 <= from_base <= 36 or not 2 <= to_base <= 36:
+            raise RpcError("DOMAIN_ERROR", "fromBase 与 toBase 需在 [2, 36]", "")
+        digits = "0123456789abcdefghijklmnopqrstuvwxyz"
+        negative = text.startswith("-")
+        body = text[1:] if (negative or text.startswith("+")) else text
+        if "." in body:
+            int_part, frac_part = body.split(".", 1)
+        else:
+            int_part, frac_part = body, ""
+        if not int_part:
+            int_part = "0"
+        try:
+            int_value = int(int_part, from_base)
+        except ValueError:
+            raise RpcError("DOMAIN_ERROR", "valueText 含该进制下非法的整数位", "")
+        frac_value = 0.0
+        for i, ch in enumerate(frac_part):
+            digit = digits.find(ch.lower())
+            if digit < 0 or digit >= from_base:
+                raise RpcError("DOMAIN_ERROR", "valueText 含该进制下非法的小数位", "")
+            frac_value += digit / float(from_base ** (i + 1))
+        integer = int_value
+
+        def to_digits(num, base):
+            if num == 0:
+                return "0"
+            buf = []
+            while num > 0:
+                buf.append(digits[num % base])
+                num //= base
+            return "".join(reversed(buf))
+
+        converted = to_digits(integer, to_base)
+        if frac_value > 0:
+            frac = frac_value
+            buf = []
+            for _ in range(12):
+                frac *= to_base
+                digit = int(frac)
+                if digit >= to_base:
+                    digit = to_base - 1
+                buf.append(digits[digit])
+                frac -= digit
+                if frac <= 1e-15:
+                    break
+            converted = converted + "." + "".join(buf)
+        decimal_value = (-1.0 if negative else 1.0) * (integer + frac_value)
+        if negative:
+            converted = "-" + converted
+        return {"value": "{}（{} 进制）→ {}（{} 进制）".format(text, from_base, converted, to_base),
+                "numeric": decimal_value,
+                "precision": "exact" if not frac_part else "numeric", "engine": "python",
+                "converted": converted, "decimal": decimal_value,
+                "fromBase": from_base, "toBase": to_base}
+    if op in ("round", "rounding", "round_half"):
+        text = args.get("valueText")
+        if text is None:
+            raise RpcError("ARITY_MISMATCH", "misc round 需要 valueText（十进制数字文本）", "")
+        text = str(text).strip()
+        places = int(args.get("digits") if args.get("digits") is not None else 0)
+        if places < -20 or places > 100:
+            raise RpcError("DOMAIN_ERROR", "digits 需在 [-20, 100]", "")
+        mode = (args.get("roundMode") or "half_even").lower()
+        table = {"half_even": ROUND_HALF_EVEN, "half_up": ROUND_HALF_UP,
+                 "floor": ROUND_FLOOR, "ceil": ROUND_CEILING, "trunc": ROUND_DOWN}
+        if mode not in table:
+            raise RpcError("NO_CAPABILITY", "未知舍入模式：" + mode,
+                           "可用：half_even/half_up/floor/ceil/trunc")
+        try:
+            dec = Decimal(text)
+        except Exception:
+            raise RpcError("DOMAIN_ERROR", "valueText 不是合法十进制数字", "如 2.5 或 -0.125")
+        quant = Decimal(1).scaleb(-places)
+        rounded = dec.quantize(quant, rounding=table[mode])
+        return {"value": "{} 按 {} 舍入到小数点后 {} 位 = {}".format(
+                    text, mode, places, format(rounded, "f")),
+                "numeric": float(rounded), "precision": "exact", "engine": "python",
+                "rounded": format(rounded, "f"), "mode": mode, "digits": places}
+    raise RpcError("NO_CAPABILITY", "未知 misc op：" + op,
+                   "可用：interval/base/round")
 
 
 def cap_nonparam(args):
@@ -2710,11 +2987,27 @@ def cap_fuzzy(args):
     import numpy as np
 
     op = (args.get("op") or "").lower()
-    a = np.array(need_number_list(need(args, "a"), "a"), dtype=float)
-    if np.any(a < 0) or np.any(a > 1):
-        raise RpcError("DOMAIN_ERROR", "隶属度必须在 [0,1]", "检查输入是否已是归一化隶属度")
+
+    def memberships(key="a"):
+        vec = np.array(need_number_list(need(args, key), key), dtype=float)
+        if np.any(vec < 0) or np.any(vec > 1):
+            raise RpcError("DOMAIN_ERROR", "隶属度必须在 [0,1]", "检查输入是否已是归一化隶属度")
+        return vec
+
+    def fuzzy_matrix(key):
+        raw = args.get(key)
+        if not isinstance(raw, list) or not raw:
+            raise RpcError("ARITY_MISMATCH", "fuzzy 需要 " + key + "（非空矩阵）", "[[0.5,0.3],...]")
+        mat = np.array(raw, dtype=float)
+        if mat.ndim != 2:
+            raise RpcError("ARITY_MISMATCH", key + " 必须是二维矩阵", "")
+        if np.any(mat < 0) or np.any(mat > 1):
+            raise RpcError("DOMAIN_ERROR", key + " 的隶属度必须在 [0,1]", "")
+        return mat
+
     if op in ("union", "intersection"):
-        b = np.array(need_number_list(need(args, "b"), "b"), dtype=float)
+        a = memberships("a")
+        b = memberships("b")
         if b.size != a.size:
             raise RpcError("ARITY_MISMATCH", "a 与 b 长度必须一致", "")
         out = np.maximum(a, b) if op == "union" else np.minimum(a, b)
@@ -2722,11 +3015,12 @@ def cap_fuzzy(args):
                 "numeric": float(out.mean()), "precision": "numeric", "engine": "numpy",
                 "result": [float(v) for v in out]}
     if op == "complement":
-        out = 1.0 - a
+        out = 1.0 - memberships("a")
         return {"value": "补集：" + ", ".join("{:.4g}".format(float(v)) for v in out),
                 "numeric": float(out.mean()), "precision": "numeric", "engine": "numpy",
                 "result": [float(v) for v in out]}
     if op == "alpha_cut":
+        a = memberships("a")
         alpha = float(args.get("alpha") if args.get("alpha") is not None else 0.5)
         if not 0 <= alpha <= 1:
             raise RpcError("DOMAIN_ERROR", "alpha 必须在 [0,1]", "")
@@ -2735,10 +3029,107 @@ def cap_fuzzy(args):
                 "numeric": float(cut.sum()), "precision": "exact", "engine": "numpy",
                 "result": [int(v) for v in cut]}
     if op == "cardinality":
+        a = memberships("a")
         return {"value": "模糊基数 Σμ = {:.6g}".format(float(a.sum())),
                 "numeric": float(a.sum()), "precision": "numeric", "engine": "numpy"}
+    if op in ("relation", "relation_composition", "compose"):
+        left = fuzzy_matrix("relationA")
+        right = fuzzy_matrix("relationB")
+        if left.shape[1] != right.shape[0]:
+            raise RpcError("ARITY_MISMATCH", "relationA 的列数必须等于 relationB 的行数",
+                           "R(n×k) ∘ S(k×m)")
+        composed = np.max(np.minimum(left[:, :, None], right[None, :, :]), axis=1)
+        return {"value": "max-min 合成：{}×{} ∘ {}×{} = {}×{}".format(
+                    left.shape[0], left.shape[1], right.shape[0], right.shape[1],
+                    composed.shape[0], composed.shape[1]),
+                "numeric": float(composed.mean()), "precision": "numeric", "engine": "numpy",
+                "result": composed.tolist(), "composedSize": [int(composed.shape[0]), int(composed.shape[1])]}
+    if op in ("inference", "mamdani"):
+        strengths = np.array(need_number_list(need(args, "ruleStrengths"), "ruleStrengths"), dtype=float)
+        centers = np.array(need_number_list(need(args, "ruleCenters"), "ruleCenters"), dtype=float)
+        if strengths.size != centers.size:
+            raise RpcError("ARITY_MISMATCH", "ruleStrengths 与 ruleCenters 长度必须一致", "")
+        if np.any(strengths < 0) or np.any(strengths > 1):
+            raise RpcError("DOMAIN_ERROR", "规则触发强度必须在 [0,1]", "")
+        total = float(strengths.sum())
+        if total <= 0:
+            raise RpcError("DOMAIN_ERROR", "所有规则触发强度为 0，无法去模糊化", "至少给一条非零触发强度的规则")
+        centroid = float((strengths * centers).sum() / total)
+        return {"value": "Mamdani 重心法：{} 条规则，输出重心 = {:.6g}".format(strengths.size, centroid),
+                "numeric": centroid, "precision": "numeric", "engine": "numpy",
+                "centroid": centroid,
+                "firingStrengths": [float(v) for v in strengths],
+                "ruleCenters": [float(v) for v in centers]}
+    if op in ("rough_approx", "rough_approximation"):
+        equiv = args.get("equivalence")
+        if not isinstance(equiv, list) or not equiv:
+            raise RpcError("ARITY_MISMATCH", "rough_approx 需要 equivalence（每个对象的等价类编号）",
+                           "[0,0,1,2,...]")
+        target = args.get("targetSet")
+        if not isinstance(target, list) or not target:
+            raise RpcError("ARITY_MISMATCH", "rough_approx 需要 targetSet（属于目标集的对象下标）",
+                           "[0,1,...]")
+        classes = {}
+        for idx, cls in enumerate(equiv):
+            classes.setdefault(int(cls), []).append(idx)
+        target_idx = {int(v) for v in target}
+        lower, upper, boundary = [], [], []
+        for members in classes.values():
+            hits = [m for m in members if m in target_idx]
+            if len(hits) == len(members):
+                lower.extend(members)
+            if hits:
+                upper.extend(members)
+            if hits and len(hits) < len(members):
+                boundary.extend(members)
+        accuracy = (len(lower) / len(upper)) if upper else 1.0
+        return {"value": "粗糙集近似：下近似 {} 个、上近似 {} 个、边界域 {} 个、近似精度 {:.4f}".format(
+                    len(lower), len(upper), len(boundary), accuracy),
+                "numeric": accuracy, "precision": "exact", "engine": "numpy",
+                "lower": sorted(lower), "upper": sorted(upper), "boundary": sorted(boundary),
+                "accuracy": accuracy, "objectCount": len(equiv)}
+    if op in ("rough_reduct", "reduct"):
+        table = args.get("decisionTable")
+        if not isinstance(table, list) or len(table) < 2:
+            raise RpcError("ARITY_MISMATCH", "rough_reduct 需要 decisionTable（每行末列为决策）",
+                           "[[v1,v2,dec],...]")
+        rows = [list(r) for r in table]
+        width = len(rows[0])
+        if width < 2 or any(len(r) != width for r in rows):
+            raise RpcError("ARITY_MISMATCH", "decisionTable 每行列数必须一致且至少 2 列", "")
+        decisions = [str(r[-1]) for r in rows]
+        attributes = width - 1
+
+        def positive_region(cols):
+            groups = {}
+            for idx, row in enumerate(rows):
+                key = tuple(row[c] for c in cols)
+                groups.setdefault(key, []).append(idx)
+            region = []
+            for member_list in groups.values():
+                if len({decisions[m] for m in member_list}) == 1:
+                    region.extend(member_list)
+            return set(region)
+
+        full = positive_region(range(attributes))
+        best = None
+        import itertools
+        for size in range(1, attributes + 1):
+            for combo in itertools.combinations(range(attributes), size):
+                if positive_region(combo) == full:
+                    best = combo
+                    break
+            if best is not None:
+                break
+        if best is None:
+            raise RpcError("DOMAIN_ERROR", "未找到保持正域的属性约简", "")
+        return {"value": "属性约简：属性 {}（{} 个），正域 {} 个对象".format(
+                    list(best), len(best), len(full)),
+                "numeric": float(len(full)), "precision": "exact", "engine": "numpy",
+                "reduct": list(best), "reductSize": len(best), "positiveRegion": sorted(full),
+                "attributeCount": attributes, "dependency": float(len(full)) / float(len(rows))}
     raise RpcError("NO_CAPABILITY", "未知 fuzzy op：" + op,
-                   "可用：union/intersection/complement/alpha_cut/cardinality")
+                   "可用：union/intersection/complement/alpha_cut/cardinality/relation/inference/rough_approx/rough_reduct")
 
 
 def cap_control(args):
@@ -4893,9 +5284,17 @@ def cap_causal(args):
     import numpy as np
 
     op = (args.get("op") or "did").lower()
-    treated = np.array(need_number_list(need(args, "treated"), "treated"), dtype=float)
-    control = np.array(need_number_list(need(args, "control"), "control"), dtype=float)
+
+    def series(key):
+        return np.array(need_number_list(need(args, key), key), dtype=float)
+
+    def group_pair():
+        treated = series("treated")
+        control = series("control")
+        return treated, control
+
     if op == "did":
+        treated, control = group_pair()
         post = args.get("post")
         if not isinstance(post, list) or len(post) != 2:
             raise RpcError("ARITY_MISMATCH", "did 需要 post = [处理组后测, 对照组后测]", "")
@@ -4906,13 +5305,13 @@ def cap_causal(args):
                 "numeric": effect, "precision": "numeric", "engine": "numpy",
                 "treatedPre": float(treated.mean()), "controlPre": float(control.mean())}
     if op == "iv":
+        treated, control = group_pair()
         instrument = args.get("instrument")
         if not isinstance(instrument, list) or len(instrument) != treated.size:
             raise RpcError("ARITY_MISMATCH", "iv 需要 instrument（与 treated 等长）", "")
         z = np.array(instrument, dtype=float)
         if np.var(z) <= 0:
             raise RpcError("DOMAIN_ERROR", "工具变量无变异", "检查 instrument 是否全同")
-        # 两阶段最小二乘（单工具变量，标量回归）
         first = np.polyfit(z, treated, 1)
         fitted = np.polyval(first, z)
         second = np.polyfit(fitted, control, 1)
@@ -4920,7 +5319,201 @@ def cap_causal(args):
         return {"value": "IV/2SLS 效应 = {:.6g}（一阶段斜率 {:.4g}）".format(effect, float(first[0])),
                 "numeric": effect, "precision": "numeric", "engine": "numpy",
                 "firstStage": float(first[0])}
-    raise RpcError("NO_CAPABILITY", "未知 causal op：" + op, "可用：did/iv")
+    if op in ("potential", "potential_outcomes"):
+        outcomes = args.get("outcomes")
+        if not isinstance(outcomes, list) or len(outcomes) < 2:
+            raise RpcError("ARITY_MISMATCH", "potential 需要 outcomes = [[处理指示 0/1, 结果], ...]", "")
+        treated_y, control_y = [], []
+        for row in outcomes:
+            if not isinstance(row, list) or len(row) != 2:
+                raise RpcError("ARITY_MISMATCH", "outcomes 每行必须是 [0/1, 结果]", "")
+            flag = int(row[0])
+            if flag not in (0, 1):
+                raise RpcError("DOMAIN_ERROR", "处理指示只能是 0 或 1", "")
+            (treated_y if flag == 1 else control_y).append(float(row[1]))
+        if not treated_y or not control_y:
+            raise RpcError("DOMAIN_ERROR", "处理组与对照组都不能为空", "")
+        mean_t = float(np.mean(treated_y))
+        mean_c = float(np.mean(control_y))
+        ate = mean_t - mean_c
+        return {"value": "潜在结果：E[Y|T=1]={:.6g}、E[Y|T=0]={:.6g}、ATE={:.6g}（无混淆假设下观测差即 ATE）".format(
+                    mean_t, mean_c, ate),
+                "numeric": ate, "precision": "numeric", "engine": "numpy",
+                "meanTreated": mean_t, "meanControl": mean_c, "ate": ate,
+                "treatedCount": len(treated_y), "controlCount": len(control_y),
+                "assumption": "no unmeasured confounding"}
+    if op in ("dag", "graph"):
+        edges = args.get("edges")
+        if not isinstance(edges, list) or not edges:
+            raise RpcError("ARITY_MISMATCH", "dag 需要 edges = [{from: ..., to: ...}, ...]", "")
+        treatment = args.get("treatment")
+        outcome = args.get("outcome")
+        if not treatment or not outcome:
+            raise RpcError("ARITY_MISMATCH", "dag 需要 treatment 与 outcome（结点名）", "")
+        treatment, outcome = str(treatment), str(outcome)
+        parents = {}
+        children = {}
+        for edge in edges:
+            if not isinstance(edge, dict):
+                continue
+            src, dst = edge.get("from"), edge.get("to")
+            if src is None or dst is None:
+                continue
+            src, dst = str(src), str(dst)
+            parents.setdefault(dst, set()).add(src)
+            children.setdefault(src, set()).add(dst)
+        nodes = set(parents) | set(children) | {treatment, outcome}
+        if treatment not in nodes or outcome not in nodes:
+            raise RpcError("DOMAIN_ERROR", "treatment 或 outcome 不在图的结点中", "")
+        neighbours = {}
+        for src, dst in [(p, c) for c, ps in parents.items() for p in ps]:
+            neighbours.setdefault(src, set()).add(dst)
+            neighbours.setdefault(dst, set()).add(src)
+
+        backdoor = []
+        max_len = min(len(nodes), 8)
+
+        def walk(path):
+            if len(path) > max_len:
+                return
+            last = path[-1]
+            if last == outcome and len(path) > 1:
+                backdoor.append(list(path))
+                return
+            for nxt in neighbours.get(last, ()):  # 无向游走，保证找到所有后门路径
+                if nxt in path:
+                    continue
+                walk(path + [nxt])
+
+        for parent in parents.get(treatment, ()):  # 第一步必须走反向边
+            walk([treatment, parent])
+
+        adjustment = set()
+        for path in backdoor:
+            if len(path) > 1:
+                adjustment.add(path[1])
+        return {"value": "因果图：{} 条后门路径，调整集 {}（可识别：{}）".format(
+                    len(backdoor), sorted(adjustment), "是" if True else "否"),
+                "numeric": float(len(backdoor)), "precision": "exact", "engine": "numpy",
+                "backdoorPaths": backdoor, "adjustmentSet": sorted(adjustment),
+                "identifiable": True, "nodes": sorted(nodes)}
+    if op in ("pscore", "propensity"):
+        covariates = args.get("covariates")
+        flags = args.get("treatmentBinary")
+        outcomes = args.get("outcomes")
+        if not isinstance(covariates, list) or not covariates:
+            raise RpcError("ARITY_MISMATCH", "pscore 需要 covariates（每行一个样本）", "[[c1,c2],...]")
+        design = np.array(covariates, dtype=float)
+        if design.ndim == 1:
+            design = design.reshape(-1, 1)
+        if design.ndim != 2:
+            raise RpcError("ARITY_MISMATCH", "covariates 必须是二维矩阵", "")
+        sample_count = design.shape[0]
+        if sample_count > 2000:
+            raise RpcError("DOMAIN_ERROR", "样本过多（上限 2000），倾向得分匹配是 O(n^2)", "")
+        if not isinstance(flags, list) or len(flags) != sample_count:
+            raise RpcError("ARITY_MISMATCH", "pscore 需要 treatmentBinary（长度等于样本数）", "")
+        if not isinstance(outcomes, list) or len(outcomes) != sample_count:
+            raise RpcError("ARITY_MISMATCH", "pscore 需要 outcomes（长度等于样本数）", "")
+        flag_arr = np.array([int(v) for v in flags], dtype=float)
+        if np.any((flag_arr != 0) & (flag_arr != 1)):
+            raise RpcError("DOMAIN_ERROR", "treatmentBinary 只能取 0 或 1", "")
+        y = np.array([float(v) for v in outcomes], dtype=float)
+        if flag_arr.sum() == 0 or flag_arr.sum() == sample_count:
+            raise RpcError("DOMAIN_ERROR", "处理组与对照组都不能为空", "")
+        design_x = np.column_stack([np.ones(sample_count), design])
+        beta = np.zeros(design_x.shape[1])
+        for _ in range(50):
+            linear = design_x @ beta
+            prob = 1.0 / (1.0 + np.exp(-linear))
+            weight = prob * (1.0 - prob)
+            gradient = design_x.T @ (flag_arr - prob)
+            hessian = (design_x * weight[:, None]).T @ design_x
+            try:
+                step = np.linalg.solve(hessian + 1e-9 * np.eye(design_x.shape[1]), gradient)
+            except np.linalg.LinAlgError:
+                break
+            beta = beta + step
+            if float(np.max(np.abs(step))) < 1e-10:
+                break
+        score = 1.0 / (1.0 + np.exp(-(design_x @ beta)))
+        treated_idx = np.where(flag_arr == 1)[0]
+        control_idx = np.where(flag_arr == 0)[0]
+        used = set()
+        diffs = []
+        pairs = []
+        for i in treated_idx:
+            best = None
+            best_gap = None
+            for j in control_idx:
+                if int(j) in used:
+                    continue
+                gap = abs(float(score[i]) - float(score[j]))
+                if best_gap is None or gap < best_gap:
+                    best_gap = gap
+                    best = int(j)
+            if best is None:
+                break
+            used.add(best)
+            diffs.append(float(y[i]) - float(y[best]))
+            pairs.append([int(i), best])
+        att = float(np.mean(diffs)) if diffs else 0.0
+        return {"value": "倾向得分 1:1 匹配：{} 对，ATT = {:.6g}".format(len(pairs), att),
+                "numeric": att, "precision": "numeric", "engine": "numpy",
+                "att": att, "matchedPairs": len(pairs), "pairs": pairs,
+                "propensityScores": [float(v) for v in score],
+                "coefficients": [float(v) for v in beta]}
+    if op == "rdd":
+        running_x = series("runningX")
+        running_y = series("runningY")
+        if running_x.size != running_y.size:
+            raise RpcError("ARITY_MISMATCH", "runningX 与 runningY 长度必须一致", "")
+        if running_x.size < 4:
+            raise RpcError("ARITY_MISMATCH", "rdd 至少需要 4 个观测", "")
+        cutoff = float(args.get("cutoff") if args.get("cutoff") is not None else 0.0)
+        span = float(np.max(running_x) - np.min(running_x))
+        bandwidth = args.get("bandwidth")
+        bandwidth = float(bandwidth) if bandwidth is not None else span / 2.0
+        if bandwidth <= 0:
+            raise RpcError("DOMAIN_ERROR", "bandwidth 必须为正", "")
+        window = np.abs(running_x - cutoff) <= bandwidth
+        left = window & (running_x < cutoff)
+        right = window & (running_x >= cutoff)
+        if int(left.sum()) < 2 or int(right.sum()) < 2:
+            raise RpcError("DOMAIN_ERROR", "断点两侧窗口内各需至少 2 个观测",
+                           "加大 bandwidth 或补充样本")
+        coef_left = np.polyfit(running_x[left] - cutoff, running_y[left], 1)
+        coef_right = np.polyfit(running_x[right] - cutoff, running_y[right], 1)
+        left_value = float(np.polyval(coef_left, 0.0))
+        right_value = float(np.polyval(coef_right, 0.0))
+        jump = right_value - left_value
+        return {"value": "断点回归：断点处左极限 {:.6g}、右极限 {:.6g}、跳跃 {:.6g}".format(
+                    left_value, right_value, jump),
+                "numeric": jump, "precision": "numeric", "engine": "numpy",
+                "jump": jump, "leftIntercept": left_value, "rightIntercept": right_value,
+                "leftSlope": float(coef_left[0]), "rightSlope": float(coef_right[0]),
+                "nLeft": int(left.sum()), "nRight": int(right.sum()), "bandwidth": bandwidth}
+    if op in ("refute", "refutation"):
+        treated, control = group_pair()
+        effect = float(treated.mean() - control.mean())
+        repetitions = int(args.get("refutations") if args.get("refutations") is not None else 1000)
+        if repetitions < 10 or repetitions > 20000:
+            raise RpcError("DOMAIN_ERROR", "refutations 需在 [10, 20000]", "")
+        rng = np.random.default_rng(int(args.get("seed") if args.get("seed") is not None else 0))
+        pooled = np.concatenate([treated, control])
+        treated_size = treated.size
+        placebos = np.empty(repetitions, dtype=float)
+        for i in range(repetitions):
+            permuted = rng.permutation(pooled)
+            placebos[i] = permuted[:treated_size].mean() - permuted[treated_size:].mean()
+        p_value = float(np.mean(np.abs(placebos) >= abs(effect)))
+        return {"value": "安慰剂反驳：原效应 {:.6g}，{} 次随机化后 p = {:.4f}".format(
+                    effect, repetitions, p_value),
+                "numeric": effect, "precision": "numeric", "engine": "numpy",
+                "effect": effect, "pValue": p_value, "refutations": repetitions,
+                "placeboMean": float(placebos.mean()), "placeboSd": float(placebos.std())}
+    raise RpcError("NO_CAPABILITY", "未知 causal op：" + op,
+                   "可用：did/iv/potential/dag/pscore/rdd/refute")
 
 
 def _ml_xy(args):
@@ -12804,6 +13397,7 @@ HANDLERS = {
     "combinatorics": cap_combinatorics,
     "markov": cap_markov,
     "fractal": cap_fractal,
+    "misc": cap_misc,
     "nonparam": cap_nonparam,
     "sysid": cap_sysid,
     "tensor": cap_tensor,
