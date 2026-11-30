@@ -4,6 +4,30 @@
 
 ## [未发布]
 
+### W18：博弈、金融与密码（game / finance / crypto / dynamics 扩，17 项子能力）
+
+- `game` 扩 4 个 op：`dominance`（任意 n×m 严格劣势迭代消去，行取 max、列取 min，给消去顺序与约化矩阵）、
+  `shapley`（按位掩码给联盟值，权重 m!(n−m−1)!/n!，n≤12，给效率性与对称性）、
+  `sg`（Nim：单堆 SG 即石子数、异或判先手胜负、给一步制胜着法）、`evolutionary`（2×2 对称博弈的内部不动点 (a22−a12)/Δ 与演化稳定判据）；
+  不带 op 仍是原 nash/mixed。结构缺陷同批修：原函数开头无条件解析 `payoff` 且强制 2×2，Shapley/Nim 根本用不了 —— 改为按分支惰性解析。
+- `finance` 扩 6 个 op：`binomial`（CRR 二叉树，步数 1..20000，call/put）、`montecarlo`（GBM 终值，给标准误与 95% 区间，同 seed 可复现）、
+  `risk`（正态 VaR/CVaR 与 z 分位）、`greeks`（delta/gamma/vega/theta/rho，另给每 1% 波动的 vega 与每日 theta）、
+  `sde`（GBM 与 OU 路径 + 解析均值/方差）、`rates`（Vasicek/CIR 的期望利率、方差与 Vasicek 零息债解析价）；不带 op 仍是原 black_scholes/npv。
+- `crypto` 扩 4 个 op：`ecc_mul`（double-and-add 点乘）、`ecdsa`（签名 + 验签，并回显篡改消息后的验签结果）、
+  `dh`（Diffie-Hellman 双方公钥与共享密钥）、`sha256`（UTF-8 文本的 64 位十六进制摘要）；不带 op 仍是原 modpow/rsa/rsa_keygen/ecc_add。
+- `dynamics` 扩 3 个 op：`lorenz`（RK4 积分，给末状态与轨迹采样）、`poincare`（z 截面向上穿越，交点按线段插值而非取末状态）、
+  `chaos`（最大 Lyapunov 与混沌判据）；不带 op 仍是原 lyapunov/bifurcation。结构缺陷同批修：原函数开头无条件解析 `map`，Lorenz 用不了。
+- 修 3 处真缺陷：`dominance` 的 `rounds` 把最后空转的一轮也计入（报 4，实为 3 次消去）；
+  `sde` 的 OU 分支忽略传入的 `longRate`（静默按 drift=0 漂移）；`lyapunov` 只写 `numeric` 而不给 `maxLyapunov`（与 `chaos` 不一致）。
+- 实测锚点：SHA-256("abc") = ba7816bf…15ad 命中 NIST 向量；ECDSA 手算核验 s·k ≡ m+r·d (mod 19) 两侧同为 1；
+  DH(p=23, g=5) 公钥 8/19、共享密钥 2；二叉树 1/5/50/500 步 → 12.1623 / 10.8059 / 10.4107 / 10.4466，单调收敛到 BS 10.4506；
+  put-call 平价两侧同为 4.877058；VaR(95%) = 0.0164485 = z·sigma；call delta 0.63683、gamma 0.018762、vega 37.524；
+  三人对称博弈 Shapley 各 1/3 且效率性成立；Nim [3,4,5] 异或为 2、制胜着法 3→1；鹰鸽博弈内部不动点 0.5；
+  Lorenz 5000 步末状态 (8.8133, 12.9013, 20.9150)、z=27 截面穿越 69 次；logistic r=4 的 Lyapunov 0.6934 ≈ ln2，r=2.8 为 −0.2231 ≈ ln0.8。
+- 接线：`kernelKeys` 补 19 个参数（17 个新键 + `dt`/`text` 补漏），`PARAMETER_SPEC` 补 17 条，
+  并给 `steps`/`seed`/`x0`/`dt`/`confidence`/`initial` 补上 finance 与 dynamics 的用途；四项能力自述同步 op 清单。
+- 测试：新增 `test-v3/r144-kernel-w18.mjs`（103 项全绿，含未知 op / 未知 sdeType / 未知 rateModel 必须报错）；
+  `r126` 口径同步 ✓365 / ◐3 / ✗44、进入批次 15（W1–W18 共 229 项出列）。
 ### W17：信号与信息论（signalproc 扩 + info 扩，7 项子能力）
 
 - `signalproc` 扩 3 个 op：`window`（hann/hamming/blackman/kaiser/rectangular，给权重、相干增益、ENBW）、

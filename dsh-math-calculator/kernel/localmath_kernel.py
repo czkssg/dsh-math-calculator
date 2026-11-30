@@ -194,17 +194,21 @@ CAPABILITIES = {
                           "/solvency（正态近似 SCR，需 assets/liabilities/liabVol）"
                           "/multistate（Markov 多状态 P(t)=exp(Q t)，transRates 为方阵）"},
     "crypto": {"domain": "cryptography", "engine": "python/sympy",
-               "params": ["op", "p?", "q?", "m?", "e?", "n?", "a?", "b?", "point1?", "point2?"],
-               "desc": "op=modpow/rsa/rsa_keygen/ecc_add；ecc_add 的两点用 point1/point2（k 被 combinatorics 占用）；教学级实现"},
-    "finance": {"domain": "financial_math", "engine": "numpy",
-                "params": ["op", "spot", "strike", "time", "rate", "volatility?", "cashflows?"],
-                "desc": "op=black_scholes/npv；返回价格与希腊字母"},
+               "params": ["op", "p?", "q?", "m?", "e?", "n?", "a?", "b?", "d?", "text?",
+                          "point1?", "point2?", "privateA?", "privateB?"],
+               "desc": "op=modpow/rsa/rsa_keygen/ecc_add/ecc_mul/ecdsa/dh/sha256；椭圆曲线点用 point1 与 point2，私钥 d，随机数 e；教学级实现"},
+    "finance": {"domain": "financial_math", "engine": "numpy/scipy",
+                "params": ["op", "spot?", "strike?", "time?", "rate?", "volatility?", "cashflows?",
+                           "steps?", "simulations?", "seed?", "confidence?", "riskHorizon?", "drift?",
+                           "sdeType?", "rateModel?", "speed?", "longRate?", "x0?", "optionType?"],
+                "desc": "op=black_scholes/npv/binomial/montecarlo/risk/greeks/sde/rates；risk 给 VaR 与 CVaR，greeks 给五个希腊字母，sde 支持 gbm/ou，rates 支持 vasicek/cir"},
     "game": {"domain": "game_theory", "engine": "numpy",
-             "params": ["op", "payoff", "payoff2?"],
-             "desc": "op=nash（2×2 纯策略）/mixed（混合策略）"},
-    "dynamics": {"domain": "dynamical_systems", "engine": "numpy",
-                 "params": ["op", "map", "x0?", "steps?", "parameter?"],
-                 "desc": "op=lyapunov/bifurcation；map 为一维映射表达式（用 x 与 r）"},
+             "params": ["op", "payoff?", "payoff2?", "coalitionValues?", "players?", "piles?"],
+             "desc": "op=nash/mixed/dominance/shapley/sg/evolutionary；nash 与 mixed 需 2×2 payoff，shapley 用 coalitionValues 位掩码，sg 用 piles"},
+    "dynamics": {"domain": "dynamical_systems", "engine": "numpy/scipy",
+                 "params": ["op", "map?", "x0?", "steps?", "parameter?", "dt?", "initial?",
+                            "lorenzSigma?", "lorenzRho?", "lorenzBeta?", "section?"],
+                 "desc": "op=lyapunov/bifurcation/lorenz/poincare/chaos；lyapunov 与 bifurcation 用一维映射 map（x 与 r），lorenz 与 poincare 走洛伦兹系统"},
     "info": {"domain": "information_theory", "engine": "numpy",
              "params": ["op", "joint?", "probabilities?", "qProbabilities?", "error_rate?",
                         "bits?", "symbols?", "freqs?", "distortion?", "sourceVar?"],
@@ -5807,6 +5811,52 @@ def cap_actuarial(args):
 
 def cap_crypto(args):
     op = (args.get("op") or "").lower()
+
+    def _curve_params():
+        a = int(need(args, "a"))
+        b = int(need(args, "b"))
+        p = int(need(args, "p"))
+        if p <= 2:
+            raise RpcError("DOMAIN_ERROR", "素数 p 必须大于 2", "")
+        return a, b, p
+
+    def _add_point(pt1, pt2, a, p):
+        if pt1 is None:
+            return pt2
+        if pt2 is None:
+            return pt1
+        x1, y1 = pt1
+        x2, y2 = pt2
+        if x1 == x2 and (y1 + y2) % p == 0:
+            return None
+        if pt1 == pt2:
+            if y1 == 0:
+                return None
+            slope = (3 * x1 * x1 + a) * pow(2 * y1, -1, p) % p
+        else:
+            slope = (y2 - y1) * pow((x2 - x1) % p, -1, p) % p
+        x3 = (slope * slope - x1 - x2) % p
+        y3 = (slope * (x1 - x3) - y1) % p
+        return [x3 % p, y3 % p]
+
+    def _mul_point(factor, point, a, p):
+        if factor < 0:
+            raise RpcError("DOMAIN_ERROR", "点乘的标量必须非负", "")
+        result = None
+        addend = [int(point[0]) % p, int(point[1]) % p]
+        remaining = int(factor)
+        while remaining > 0:
+            if remaining & 1:
+                result = _add_point(result, addend, a, p)
+            addend = _add_point(addend, addend, a, p)
+            remaining >>= 1
+        return result
+
+    def _as_point(value, label):
+        if not isinstance(value, list) or len(value) != 2:
+            raise RpcError("ARITY_MISMATCH", label + " 需要 [x,y] 两个整数分量", "")
+        return [int(value[0]), int(value[1])]
+
     if op == "modpow":
         base = int(need(args, "m"))
         exponent = int(need(args, "e"))
@@ -5839,40 +5889,91 @@ def cap_crypto(args):
         return {"value": "{} ^ {} mod {} = {}".format(message, exponent, modulus, cipher),
                 "numeric": float(cipher), "precision": "exact", "engine": "python"}
     if op == "ecc_add":
-        a = int(need(args, "a"))
-        b = int(need(args, "b"))
-        p = int(need(args, "p"))
-        # 点用 point1/point2 传入；k 已被 combinatorics 占用（integer），不能复用
+        a, b, p = _curve_params()
         left = args.get("point1")
         right = args.get("point2")
         if not isinstance(left, list) or not isinstance(right, list):
-            raise RpcError("ARITY_MISMATCH", "ecc_add 需要 m 与 k 两个点 [x,y]", "")
-
-        def add(pt1, pt2):
-            if pt1 is None:
-                return pt2
-            if pt2 is None:
-                return pt1
-            x1, y1 = pt1
-            x2, y2 = pt2
-            if x1 == x2 and (y1 + y2) % p == 0:
-                return None
-            if pt1 == pt2:
-                if y1 == 0:
-                    return None
-                slope = (3 * x1 * x1 + a) * pow(2 * y1, -1, p) % p
-            else:
-                slope = (y2 - y1) * pow((x2 - x1) % p, -1, p) % p
-            x3 = (slope * slope - x1 - x2) % p
-            y3 = (slope * (x1 - x3) - y1) % p
-            return [x3, y3]
-
-        result = add([int(left[0]), int(left[1])], [int(right[0]), int(right[1])])
+            raise RpcError("ARITY_MISMATCH", "ecc_add 需要 point1 与 point2 两个点 [x,y]", "")
+        result = _add_point(_as_point(left, "point1"), _as_point(right, "point2"), a, p)
         if result is None:
             return {"value": "P + Q = 无穷远点 O", "numeric": 0, "precision": "exact", "engine": "python"}
         return {"value": "P + Q = ({}, {})（曲线 y²=x³+{}x+{} mod {}）".format(result[0], result[1], a, b, p),
                 "numeric": float(result[0]), "precision": "exact", "engine": "python", "point": result}
-    raise RpcError("NO_CAPABILITY", "未知 crypto op：" + op, "可用：modpow/rsa/rsa_keygen/ecc_add")
+    if op == "ecc_mul":
+        a, b, p = _curve_params()
+        factor = int(need(args, "e"))
+        base = _as_point(args.get("point1"), "ecc_mul 的基点 point1")
+        result = _mul_point(factor, base, a, p)
+        if result is None:
+            return {"value": "{}P = 无穷远点 O".format(factor), "numeric": 0,
+                    "precision": "exact", "engine": "python", "point": None, "factor": factor}
+        return {"value": "{}P = ({}, {})（曲线 y²=x³+{}x+{} mod {}）".format(
+                    factor, result[0], result[1], a, b, p),
+                "numeric": float(result[0]), "precision": "exact", "engine": "python",
+                "point": result, "factor": factor}
+    if op == "ecdsa":
+        a, b, p = _curve_params()
+        order = int(need(args, "n"))
+        base = _as_point(args.get("point1"), "ecdsa 的基点 point1")
+        private = int(need(args, "d")) % order
+        nonce = int(need(args, "e")) % order
+        digest = int(need(args, "m"))
+        if private == 0 or nonce == 0:
+            raise RpcError("DOMAIN_ERROR", "私钥与随机数不能为 0 mod n", "")
+        base_point = _mul_point(nonce, base, a, p)
+        if base_point is None:
+            raise RpcError("DOMAIN_ERROR", "kG 为无穷远点，换一个 k", "")
+        r = base_point[0] % order
+        s = (pow(nonce, -1, order) * (digest + r * private)) % order
+        if r == 0 or s == 0:
+            raise RpcError("DOMAIN_ERROR", "签名分量 r 或 s 为 0，换 k 或消息",
+                           "r={}, s={}".format(r, s))
+        public = _mul_point(private, base, a, p)
+
+        def _verify(value):
+            inverse = pow(s, -1, order)
+            u1 = (value * inverse) % order
+            u2 = (r * inverse) % order
+            left_point = _mul_point(u1, base, a, p)
+            right_point = _mul_point(u2, public, a, p)
+            combined = _add_point(left_point, right_point, a, p)
+            if combined is None:
+                return False
+            return combined[0] % order == r
+
+        accepted = _verify(digest)
+        rejected = _verify(digest + 1)
+        return {"value": "签名 (r={}, s={})；验签{}；篡改消息后验签{}".format(
+                    r, s, "通过" if accepted else "失败", "被拒" if not rejected else "仍通过"),
+                "numeric": float(r), "precision": "exact", "engine": "python",
+                "signature": [int(r), int(s)], "publicKey": public,
+                "verified": bool(accepted), "tamperVerified": bool(rejected)}
+    if op == "dh":
+        modulus = int(need(args, "p"))
+        generator = int(need(args, "m"))
+        priv_a = int(need(args, "privateA"))
+        priv_b = int(need(args, "privateB"))
+        if modulus <= 2 or generator <= 1:
+            raise RpcError("DOMAIN_ERROR", "Diffie-Hellman 要求 p > 2 且 g > 1", "")
+        pub_a = pow(generator, priv_a, modulus)
+        pub_b = pow(generator, priv_b, modulus)
+        shared_a = pow(pub_b, priv_a, modulus)
+        shared_b = pow(pub_a, priv_b, modulus)
+        return {"value": "A={}，B={}，共享密钥={}（双方一致：{}）".format(
+                    pub_a, pub_b, shared_a, "是" if shared_a == shared_b else "否"),
+                "numeric": float(shared_a), "precision": "exact", "engine": "python",
+                "publicA": pub_a, "publicB": pub_b, "shared": shared_a,
+                "agree": bool(shared_a == shared_b)}
+    if op == "sha256":
+        import hashlib
+        text_value = args.get("text")
+        if not isinstance(text_value, str):
+            raise RpcError("ARITY_MISMATCH", "sha256 需要 text 字符串", "")
+        digest = hashlib.sha256(text_value.encode("utf-8")).hexdigest()
+        return {"value": "SHA-256 = " + digest, "numeric": float(int(digest[:8], 16)),
+                "precision": "exact", "engine": "hashlib", "digest": digest}
+    raise RpcError("NO_CAPABILITY", "未知 crypto op：" + op,
+                   "可用：modpow/rsa/rsa_keygen/ecc_add/ecc_mul/ecdsa/dh/sha256")
 
 
 def cap_finance(args):
@@ -5881,13 +5982,24 @@ def cap_finance(args):
 
     op = (args.get("op") or "black_scholes").lower()
     rate = float(args.get("rate") or 0.0)
-    if op == "black_scholes":
+
+    def _option_inputs():
         spot = float(need(args, "spot"))
         strike = float(need(args, "strike"))
         time = float(need(args, "time"))
         volatility = float(args.get("volatility") if args.get("volatility") is not None else 0.2)
         if spot <= 0 or strike <= 0 or time <= 0 or volatility <= 0:
-            raise RpcError("DOMAIN_ERROR", "Black-Scholes 要求 S、K、T、σ 均为正", "")
+            raise RpcError("DOMAIN_ERROR", "期权参数要求 S、K、T、σ 均为正", "")
+        return spot, strike, time, volatility
+
+    def _option_kind():
+        kind = (args.get("optionType") or "call").lower()
+        if kind not in ("call", "put"):
+            raise RpcError("NO_CAPABILITY", "optionType 只能是 call 或 put", "")
+        return kind
+
+    if op == "black_scholes":
+        spot, strike, time, volatility = _option_inputs()
         d1 = (np.log(spot / strike) + (rate + 0.5 * volatility ** 2) * time) / (volatility * np.sqrt(time))
         d2 = d1 - volatility * np.sqrt(time)
         call = spot * norm.cdf(d1) - strike * np.exp(-rate * time) * norm.cdf(d2)
@@ -5910,21 +6022,208 @@ def cap_finance(args):
         value = float(sum(cf / (1.0 + rate) ** index for index, cf in enumerate(flows)))
         return {"value": "NPV = {:.6g}（利率 {:.3g}，{} 期）".format(value, rate, len(flows)),
                 "numeric": value, "precision": "numeric", "engine": "numpy"}
-    raise RpcError("NO_CAPABILITY", "未知 finance op：" + op, "可用：black_scholes/npv")
+    if op == "binomial":
+        spot, strike, time, volatility = _option_inputs()
+        kind = _option_kind()
+        steps_n = int(args.get("steps") or 200)
+        if steps_n < 1 or steps_n > 20000:
+            raise RpcError("DOMAIN_ERROR", "二叉树步数需在 1..20000", "")
+        dt = time / steps_n
+        up = float(np.exp(volatility * np.sqrt(dt)))
+        down = 1.0 / up
+        growth = float(np.exp(rate * dt))
+        prob = (growth - down) / (up - down)
+        if not 0.0 < prob < 1.0:
+            raise RpcError("DOMAIN_ERROR", "无风险概率越界（步长或参数不合理）", "p={:.4g}".format(prob))
+        values = [0.0] * (steps_n + 1)
+        for index in range(steps_n + 1):
+            price = spot * (up ** (steps_n - index)) * (down ** index)
+            if kind == "call":
+                values[index] = max(price - strike, 0.0)
+            else:
+                values[index] = max(strike - price, 0.0)
+        discount = 1.0 / growth
+        for level in range(steps_n - 1, -1, -1):
+            for index in range(level + 1):
+                values[index] = discount * (prob * values[index] + (1.0 - prob) * values[index + 1])
+        price_value = float(values[0])
+        return {"value": "{} 二叉树价 = {:.6f}（{} 步，u={:.6f}, p={:.6f}）".format(
+                    kind, price_value, steps_n, up, prob),
+                "numeric": price_value, "precision": "numeric", "engine": "numpy",
+                "steps": steps_n, "up": up, "down": down, "riskNeutralProb": float(prob),
+                "optionType": kind}
+    if op == "montecarlo":
+        spot, strike, time, volatility = _option_inputs()
+        kind = _option_kind()
+        simulations = int(args.get("simulations") or 100000)
+        if simulations < 100 or simulations > 5000000:
+            raise RpcError("DOMAIN_ERROR", "模拟路径数需在 100..5000000", "")
+        seed = int(args.get("seed") if args.get("seed") is not None else 42)
+        drift = float(args.get("drift") if args.get("drift") is not None else rate)
+        generator = np.random.default_rng(seed)
+        draws = generator.standard_normal(simulations)
+        terminal = spot * np.exp((drift - 0.5 * volatility ** 2) * time
+                                 + volatility * np.sqrt(time) * draws)
+        if kind == "call":
+            payoffs = np.maximum(terminal - strike, 0.0)
+        else:
+            payoffs = np.maximum(strike - terminal, 0.0)
+        discounted = np.exp(-rate * time) * payoffs
+        price_value = float(discounted.mean())
+        standard_error = float(discounted.std(ddof=1) / np.sqrt(simulations))
+        return {"value": "{} 蒙特卡洛价 = {:.6f} ± {:.6f}（{} 条路径，seed={}）".format(
+                    kind, price_value, standard_error, simulations, seed),
+                "numeric": price_value, "precision": "numeric", "engine": "numpy",
+                "standardError": standard_error, "simulations": simulations,
+                "lower95": float(price_value - 1.96 * standard_error),
+                "upper95": float(price_value + 1.96 * standard_error),
+                "optionType": kind}
+    if op == "risk":
+        volatility = float(need(args, "volatility"))
+        if volatility <= 0:
+            raise RpcError("DOMAIN_ERROR", "volatility 必须为正", "")
+        confidence = float(args.get("confidence") if args.get("confidence") is not None else 0.95)
+        if not 0.0 < confidence < 1.0:
+            raise RpcError("DOMAIN_ERROR", "置信水平须在 (0,1)", "")
+        drift = float(args.get("drift") if args.get("drift") is not None else 0.0)
+        horizon = float(args.get("riskHorizon") if args.get("riskHorizon") is not None else 1.0)
+        if horizon <= 0:
+            raise RpcError("DOMAIN_ERROR", "持有期须为正", "")
+        z_value = float(norm.ppf(confidence))
+        scale = volatility * np.sqrt(horizon)
+        var_value = float(-(drift * horizon - z_value * scale))
+        cvar_value = float(-(drift * horizon - scale * float(norm.pdf(z_value)) / (1.0 - confidence)))
+        return {"value": "VaR({:.1%}) = {:.6g}，CVaR = {:.6g}（σ={:.4g}, 持有期={:g}）".format(
+                    confidence, var_value, cvar_value, volatility, horizon),
+                "numeric": var_value, "precision": "numeric", "engine": "scipy",
+                "var": var_value, "cvar": cvar_value, "z": z_value,
+                "confidence": confidence, "horizon": horizon}
+    if op == "greeks":
+        spot, strike, time, volatility = _option_inputs()
+        kind = _option_kind()
+        sqrt_time = np.sqrt(time)
+        d1 = (np.log(spot / strike) + (rate + 0.5 * volatility ** 2) * time) / (volatility * sqrt_time)
+        d2 = d1 - volatility * sqrt_time
+        discount = np.exp(-rate * time)
+        if kind == "call":
+            delta = float(norm.cdf(d1))
+            theta = float(-spot * norm.pdf(d1) * volatility / (2.0 * sqrt_time)
+                          - rate * strike * discount * norm.cdf(d2))
+            rho = float(strike * time * discount * norm.cdf(d2))
+        else:
+            delta = float(norm.cdf(d1) - 1.0)
+            theta = float(-spot * norm.pdf(d1) * volatility / (2.0 * sqrt_time)
+                          + rate * strike * discount * norm.cdf(-d2))
+            rho = float(-strike * time * discount * norm.cdf(-d2))
+        gamma = float(norm.pdf(d1) / (spot * volatility * sqrt_time))
+        vega = float(spot * norm.pdf(d1) * sqrt_time)
+        return {"value": "{}：Δ={:.6f}，Γ={:.6g}，vega={:.6g}（每 1.0 波动率），θ={:.6g}，ρ={:.6g}".format(
+                    kind, delta, gamma, vega, theta, rho),
+                "numeric": delta, "precision": "numeric", "engine": "scipy",
+                "delta": delta, "gamma": gamma, "vega": vega, "theta": theta, "rho": rho,
+                "vegaPerPercent": vega / 100.0, "thetaPerDay": theta / 365.0,
+                "optionType": kind}
+    if op == "sde":
+        sde_type = (args.get("sdeType") or "gbm").lower()
+        initial = float(args.get("x0") if args.get("x0") is not None else 100.0)
+        drift = float(args.get("drift") if args.get("drift") is not None else 0.0)
+        volatility = float(need(args, "volatility"))
+        time = float(args.get("time") if args.get("time") is not None else 1.0)
+        steps_n = int(args.get("steps") or 252)
+        seed = int(args.get("seed") if args.get("seed") is not None else 42)
+        speed = float(args.get("speed") if args.get("speed") is not None else 1.0)
+        if sde_type in ("ou", "ornstein_uhlenbeck") and args.get("longRate") is not None:
+            # OU 的长期均值：优先用 longRate（与 rates 同义），避免传了 longRate 被静默丢掉
+            drift = float(args.get("longRate"))
+        if volatility <= 0 or time <= 0 or steps_n < 1:
+            raise RpcError("DOMAIN_ERROR", "σ、T 与步数均需为正", "")
+        generator = np.random.default_rng(seed)
+        dt = time / steps_n
+        increments = generator.standard_normal(steps_n) * np.sqrt(dt)
+        path = [float(initial)]
+        level = float(initial)
+        for increment in increments:
+            if sde_type == "gbm":
+                level = level * np.exp((drift - 0.5 * volatility ** 2) * dt
+                                       + volatility * increment)
+            elif sde_type in ("ou", "ornstein_uhlenbeck"):
+                level = level + speed * (drift - level) * dt + volatility * increment
+            else:
+                raise RpcError("NO_CAPABILITY", "未知 sdeType：" + sde_type, "可用：gbm/ou")
+            path.append(float(level))
+        if sde_type == "gbm":
+            analytic_mean = float(initial * np.exp(drift * time))
+            analytic_var = float(initial ** 2 * np.exp(2 * drift * time)
+                                 * (np.exp(volatility ** 2 * time) - 1.0))
+        else:
+            analytic_mean = float(drift + (initial - drift) * np.exp(-speed * time))
+            analytic_var = float(volatility ** 2 / (2.0 * speed) * (1.0 - np.exp(-2.0 * speed * time)))
+        stride = max(1, len(path) // 200)
+        sample = [[float(index * dt), float(value)] for index, value in enumerate(path) if index % stride == 0]
+        return {"value": "{} 路径末值 = {:.6f}（理论均值 {:.6f}，{} 步）".format(
+                    sde_type, float(path[-1]), analytic_mean, steps_n),
+                "numeric": float(path[-1]), "precision": "numeric", "engine": "numpy",
+                "terminal": float(path[-1]), "analyticMean": analytic_mean,
+                "analyticVariance": analytic_var, "steps": steps_n, "seed": seed,
+                "path": sample[:220]}
+    if op == "rates":
+        model = (args.get("rateModel") or "vasicek").lower()
+        speed = float(args.get("speed") if args.get("speed") is not None else 0.15)
+        long_rate = float(args.get("longRate") if args.get("longRate") is not None else 0.05)
+        volatility = float(args.get("volatility") if args.get("volatility") is not None else 0.01)
+        start_rate = float(args.get("x0") if args.get("x0") is not None else 0.03)
+        time = float(args.get("time") if args.get("time") is not None else 1.0)
+        if speed <= 0 or volatility <= 0 or time <= 0:
+            raise RpcError("DOMAIN_ERROR", "均值回复速度、波动率与期限均需为正", "")
+        decay = np.exp(-speed * time)
+        expected = float(long_rate + (start_rate - long_rate) * decay)
+        if model == "vasicek":
+            variance = float(volatility ** 2 / (2.0 * speed) * (1.0 - np.exp(-2.0 * speed * time)))
+            b_term = (1.0 - decay) / speed
+            log_a = ((long_rate - volatility ** 2 / (2.0 * speed ** 2)) * (b_term - time)
+                     - volatility ** 2 * b_term ** 2 / (4.0 * speed))
+            zcb = float(np.exp(log_a - b_term * start_rate))
+        elif model == "cir":
+            variance = float(start_rate * volatility ** 2 * decay * (1.0 - decay) / speed
+                             + long_rate * volatility ** 2 * (1.0 - decay) ** 2 / (2.0 * speed))
+            zcb = None
+        else:
+            raise RpcError("NO_CAPABILITY", "未知 rateModel：" + model, "可用：vasicek/cir")
+        return {"value": "{} 下 E[r({:g})] = {:.6f}，Var = {:.6g}".format(
+                    model, time, expected, variance)
+                    + ("" if zcb is None else "，零息债价 = {:.6f}".format(zcb)),
+                "numeric": expected, "precision": "numeric", "engine": "numpy",
+                "expectedRate": expected, "variance": variance, "zeroCouponBond": zcb,
+                "model": model, "time": time}
+    raise RpcError("NO_CAPABILITY", "未知 finance op：" + op,
+                   "可用：black_scholes/npv/binomial/montecarlo/risk/greeks/sde/rates")
 
 
 def cap_game(args):
+    import itertools
+    import math
+
     import numpy as np
 
     op = (args.get("op") or "nash").lower()
-    payoff = np.array(need_matrix(need(args, "payoff")), dtype=float)  # 行方收益
-    if payoff.shape != (2, 2):
-        raise RpcError("ARITY_MISMATCH", "payoff 必须是 2×2（行方收益）", "")
-    payoff2_raw = args.get("payoff2")
-    payoff2 = np.array(need_matrix(payoff2_raw), dtype=float) if payoff2_raw is not None else -payoff
-    if payoff2.shape != (2, 2):
-        raise RpcError("ARITY_MISMATCH", "payoff2 必须是 2×2（列方收益）", "")
+
+    def payoffs():
+        matrix = np.array(need_matrix(need(args, "payoff")), dtype=float)  # 行方收益
+        second_raw = args.get("payoff2")
+        second = (np.array(need_matrix(second_raw), dtype=float)
+                  if second_raw is not None else -matrix)
+        return matrix, second
+
+    def classic():
+        matrix, second = payoffs()
+        if matrix.shape != (2, 2):
+            raise RpcError("ARITY_MISMATCH", "payoff 必须是 2×2（行方收益）", "")
+        if second.shape != (2, 2):
+            raise RpcError("ARITY_MISMATCH", "payoff2 必须是 2×2（列方收益）", "")
+        return matrix, second
+
     if op == "nash":
+        payoff, payoff2 = classic()
         equilibria = []
         for row in range(2):
             for col in range(2):
@@ -5939,6 +6238,7 @@ def cap_game(args):
         return {"value": "纯策略纳什均衡：{}".format(text), "numeric": float(len(equilibria)),
                 "precision": "exact", "engine": "numpy", "equilibria": equilibria}
     if op == "mixed":
+        payoff, payoff2 = classic()
         # 2×2 混合均衡：行方让列方无差异，列方让行方无差异
         denom_row = payoff[0, 0] - payoff[0, 1] - payoff[1, 0] + payoff[1, 1]
         denom_col = payoff2[0, 0] - payoff2[1, 0] - payoff2[0, 1] + payoff2[1, 1]
@@ -5951,7 +6251,150 @@ def cap_game(args):
         return {"value": "混合均衡：行方 ({:.4g}, {:.4g})，列方 ({:.4g}, {:.4g})".format(p, 1 - p, q, 1 - q),
                 "numeric": float(p), "precision": "numeric", "engine": "numpy",
                 "rowMix": [float(p), float(1 - p)], "colMix": [float(q), float(1 - q)]}
-    raise RpcError("NO_CAPABILITY", "未知 game op：" + op, "可用：nash/mixed")
+    if op == "dominance":
+        payoff, payoff2 = payoffs()
+        if payoff.ndim != 2 or payoff2.shape != payoff.shape:
+            raise RpcError("ARITY_MISMATCH", "dominance 要求 payoff 与 payoff2 同形的二维矩阵",
+                           "payoff 形状 {}, payoff2 形状 {}".format(payoff.shape, payoff2.shape))
+        if payoff.shape[0] < 1 or payoff.shape[1] < 1:
+            raise RpcError("ARITY_MISMATCH", "payoff 不能为空矩阵", "")
+        rows = list(range(payoff.shape[0]))
+        cols = list(range(payoff.shape[1]))
+        eliminated_rows = []
+        eliminated_cols = []
+        rounds = 0
+        while True:
+            progress = False
+            for row in list(rows):
+                dominate = [other for other in rows
+                            if other != row
+                            and all(payoff[other, col] > payoff[row, col] + 1e-12 for col in cols)]
+                if dominate:
+                    rows.remove(row)
+                    eliminated_rows.append({"index": row, "dominatedBy": dominate[0]})
+                    rounds += 1
+                    progress = True
+                    break
+            if progress:
+                continue
+            for col in list(cols):
+                dominate = [other for other in cols
+                            if other != col
+                            and all(payoff2[row, other] > payoff2[row, col] + 1e-12 for row in rows)]
+                if dominate:
+                    cols.remove(col)
+                    eliminated_cols.append({"index": col, "dominatedBy": dominate[0]})
+                    rounds += 1
+                    progress = True
+                    break
+            if not progress:
+                break
+        values = [[float(payoff[row, col]) for col in cols] for row in rows]
+        return {"value": "严格劣势迭代消去：共 {} 次消去后剩 {} 行 {} 列".format(rounds, len(rows), len(cols)),
+                "numeric": float(len(rows) * len(cols)), "precision": "exact", "engine": "numpy",
+                "remainingRows": rows, "remainingCols": cols,
+                "eliminatedRows": eliminated_rows, "eliminatedCols": eliminated_cols,
+                "rounds": rounds, "reducedPayoff": values}
+    if op == "shapley":
+        values = need_number_list(need(args, "coalitionValues"), "coalitionValues")
+        size = len(values)
+        if size < 2 or size & (size - 1) != 0:
+            raise RpcError("ARITY_MISMATCH", "coalitionValues 长度必须是 2 的幂（按联盟位掩码排列）",
+                           "当前长度 {}".format(size))
+        count = int(round(math.log2(size)))
+        if count > 12:
+            raise RpcError("DOMAIN_ERROR", "联盟数上限 12（2^12 = 4096 个联盟）",
+                           "当前 {}".format(count))
+        players_arg = args.get("players")
+        if isinstance(players_arg, list) and players_arg:
+            if len(players_arg) != count:
+                raise RpcError("ARITY_MISMATCH", "players 个数须等于 log2(coalitionValues 长度)",
+                               "players {} 个，应为 {}".format(len(players_arg), count))
+            labels = [str(name) for name in players_arg]
+        else:
+            labels = ["P{}".format(index + 1) for index in range(count)]
+        table = [float(value) for value in values]
+        shares = []
+        for player in range(count):
+            bit = 1 << player
+            total = 0.0
+            for mask in range(size):
+                if mask & bit:
+                    continue
+                members = bin(mask).count("1")
+                weight = (math.factorial(members) * math.factorial(count - members - 1)
+                          / math.factorial(count))
+                total += weight * (table[mask | bit] - table[mask])
+            shares.append(float(total))
+        grand = table[size - 1]
+        total_share = float(sum(shares))
+        efficient = abs(total_share - grand) < 1e-9
+        symmetry = None
+        if count >= 2:
+            symmetry = all(abs(shares[a] - shares[b]) < 1e-9
+                           for a in range(count) for b in range(a + 1, count)
+                           if all(table[mask | (1 << a)] - table[mask]
+                                  == table[mask | (1 << b)] - table[mask]
+                                  for mask in range(size)
+                                  if not mask & (1 << a) and not mask & (1 << b)))
+        return {"value": "Shapley 值：" + "，".join(
+                    "{}={:.6g}".format(labels[index], shares[index]) for index in range(count)),
+                "numeric": shares[0], "precision": "numeric", "engine": "numpy",
+                "shapley": shares, "players": labels, "grandCoalitionValue": grand,
+                "sum": total_share, "efficient": bool(efficient), "symmetric": symmetry}
+    if op == "sg":
+        piles = [int(value) for value in need_number_list(need(args, "piles"), "piles")]
+        if not piles:
+            raise RpcError("ARITY_MISMATCH", "piles 不能为空", "")
+        if any(pile < 0 for pile in piles):
+            raise RpcError("DOMAIN_ERROR", "堆大小不能为负", "")
+        grundy = [int(pile) for pile in piles]  # Nim 单堆的 SG 值就是堆大小
+        nim_sum = 0
+        for value in grundy:
+            nim_sum ^= value
+        win = nim_sum != 0
+        move = None
+        if win:
+            for index, value in enumerate(grundy):
+                target = value ^ nim_sum
+                if target < value:
+                    move = {"pile": index, "from": int(value), "to": int(target)}
+                    break
+        return {"value": ("先手必胜" if win else "先手必败")
+                    + "（SG 异或 = {}）".format(nim_sum),
+                "numeric": float(nim_sum), "precision": "exact", "engine": "numpy",
+                "grundy": grundy, "nimSum": int(nim_sum), "firstPlayerWins": bool(win),
+                "winningMove": move, "totalPiles": len(grundy)}
+    if op == "evolutionary":
+        payoff, _ = classic()
+        # 2×2 对称博弈（鹰鸽）：行列同一收益矩阵
+        a11, a12 = float(payoff[0, 0]), float(payoff[0, 1])
+        a21, a22 = float(payoff[1, 0]), float(payoff[1, 1])
+        denom = (a11 - a12) - (a21 - a22)
+        interior = None
+        interior_stable = False
+        if abs(denom) > 1e-12:
+            fixed = (a22 - a12) / denom
+            if 0.0 < fixed < 1.0:
+                interior = float(fixed)
+                interior_stable = denom < 0.0
+        if a11 > a21:
+            monomorphic = "策略 1 是演化稳定策略（对角占优）"
+        elif a22 > a12:
+            monomorphic = "策略 2 是演化稳定策略（对角占优）"
+        else:
+            monomorphic = "无纯策略演化稳定策略（需混合）"
+        text = "鹰鸽演化博弈：内部不动点 x={}".format(
+            "无" if interior is None else "{:.6g}".format(interior))
+        if interior is not None:
+            text += "（{}）".format("演化稳定" if interior_stable else "不稳定")
+        text += "；" + monomorphic
+        return {"value": text, "numeric": interior if interior is not None else 0.0,
+                "precision": "numeric", "engine": "numpy",
+                "interiorFixedPoint": interior, "interiorStable": bool(interior_stable),
+                "stabilityDenominator": float(denom), "monomorphicConclusion": monomorphic}
+    raise RpcError("NO_CAPABILITY", "未知 game op：" + op,
+                   "可用：nash/mixed/dominance/shapley/sg/evolutionary")
 
 
 def cap_dynamics(args):
@@ -5959,14 +6402,21 @@ def cap_dynamics(args):
     import sympy as sp
 
     op = (args.get("op") or "lyapunov").lower()
-    expression = need(args, "map")
     x = sp.Symbol("x")
     r = sp.Symbol("r")
-    parsed = symbolize(expression)
-    f = sp.lambdify((x, r), parsed, "numpy")
-    parameter = float(args.get("parameter") if args.get("parameter") is not None else 3.7)
-    if op == "lyapunov":
-        steps = int(args.get("steps") or 2000)
+    map_cache = {}
+
+    def mapping():
+        if "parsed" not in map_cache:
+            parsed = symbolize(need(args, "map"))
+            map_cache["parsed"] = parsed
+            map_cache["f"] = sp.lambdify((x, r), parsed, "numpy")
+            map_cache["df"] = sp.diff(parsed, x)
+        return map_cache["parsed"], map_cache["f"], map_cache["df"]
+
+    def max_lyapunov(steps):
+        parsed, f, df = mapping()
+        parameter = float(args.get("parameter") if args.get("parameter") is not None else 3.7)
         x0 = float(args.get("x0") if args.get("x0") is not None else 0.1)
         current = x0
         for _ in range(200):  # 预热
@@ -5975,7 +6425,7 @@ def cap_dynamics(args):
         count = 0
         for _ in range(steps):
             try:
-                derivative = float(sp.diff(parsed, x).subs({x: current, r: parameter}))
+                derivative = float(df.subs({x: current, r: parameter}))
             except Exception:  # noqa: BLE001
                 break
             if abs(derivative) > 1e-12:
@@ -5984,10 +6434,49 @@ def cap_dynamics(args):
             current = float(f(current, parameter))
         if count == 0:
             raise RpcError("DOMAIN_ERROR", "导数处处为 0，无法估计 Lyapunov 指数", "换一个映射")
-        value = total / count
+        return total / count, count, parameter
+
+    def lorenz_inputs():
+        sigma = float(args.get("lorenzSigma") if args.get("lorenzSigma") is not None else 10.0)
+        rho = float(args.get("lorenzRho") if args.get("lorenzRho") is not None else 28.0)
+        beta = float(args.get("lorenzBeta") if args.get("lorenzBeta") is not None else 8.0 / 3.0)
+        initial_raw = args.get("initial")
+        if isinstance(initial_raw, list) and len(initial_raw) == 3:
+            start = [float(value) for value in initial_raw]
+        else:
+            start = [1.0, 1.0, 1.0]
+        dt = float(args.get("dt") if args.get("dt") is not None else 0.01)
+        steps = int(args.get("steps") or 5000)
+        if dt <= 0 or steps < 1 or steps > 200000:
+            raise RpcError("DOMAIN_ERROR", "dt 需为正，步数需在 1..200000", "")
+        return sigma, rho, beta, start, dt, steps
+
+    def lorenz_run(sigma, rho, beta, start, dt, steps):
+        def rhs(state):
+            px, py, pz = state
+            return np.array([sigma * (py - px), px * (rho - pz) - py, px * py - beta * pz])
+
+        state = np.array(start, dtype=float)
+        trail = [[float(state[0]), float(state[1]), float(state[2])]]
+        stride = max(1, steps // 400)
+        for step in range(steps):
+            k1 = rhs(state)
+            k2 = rhs(state + 0.5 * dt * k1)
+            k3 = rhs(state + 0.5 * dt * k2)
+            k4 = rhs(state + dt * k3)
+            state = state + dt / 6.0 * (k1 + 2.0 * k2 + 2.0 * k3 + k4)
+            if (step + 1) % stride == 0:
+                trail.append([float(state[0]), float(state[1]), float(state[2])])
+        return state, trail
+
+    if op == "lyapunov":
+        steps = int(args.get("steps") or 2000)
+        value, count, parameter = max_lyapunov(steps)
         return {"value": "Lyapunov 指数 ≈ {:.4g}（r={}，{} 步）".format(value, parameter, count),
-                "numeric": float(value), "precision": "numeric", "engine": "numpy"}
+                "numeric": float(value), "precision": "numeric", "engine": "numpy",
+                "maxLyapunov": float(value), "parameter": parameter}
     if op == "bifurcation":
+        parsed, f, df = mapping()
         steps = int(args.get("steps") or 200)
         r_min = float(args.get("x0") if args.get("x0") is not None else 2.5)
         r_max = float(args.get("parameter") if args.get("parameter") is not None else 4.0)
@@ -6002,7 +6491,56 @@ def cap_dynamics(args):
         return {"value": "分岔图 {} 个点（r ∈ [{}, {}]）".format(len(points), r_min, r_max),
                 "numeric": float(len(points)), "precision": "numeric", "engine": "numpy",
                 "points": points[:2000]}
-    raise RpcError("NO_CAPABILITY", "未知 dynamics op：" + op, "可用：lyapunov/bifurcation")
+    if op == "lorenz":
+        sigma, rho, beta, start, dt, steps = lorenz_inputs()
+        state, trail = lorenz_run(sigma, rho, beta, start, dt, steps)
+        return {"value": "Lorenz 积分 {} 步（dt={}）：末状态 = ({:.4f}, {:.4f}, {:.4f})".format(
+                    steps, dt, float(state[0]), float(state[1]), float(state[2])),
+                "numeric": float(state[0]), "precision": "numeric", "engine": "numpy",
+                "terminal": [float(state[0]), float(state[1]), float(state[2])],
+                "sigma": sigma, "rho": rho, "beta": beta, "dt": dt, "steps": steps,
+                "initial": start, "trajectory": trail[:420]}
+    if op == "poincare":
+        sigma, rho, beta, start, dt, steps = lorenz_inputs()
+        section = float(args.get("section") if args.get("section") is not None else 27.0)
+        def rhs(state):
+            px, py, pz = state
+            return np.array([sigma * (py - px), px * (rho - pz) - py, px * py - beta * pz])
+
+        state = np.array(start, dtype=float)
+        crossings = []
+        for _ in range(steps):
+            previous_state = state.copy()
+            previous = state[2]
+            k1 = rhs(state)
+            k2 = rhs(state + 0.5 * dt * k1)
+            k3 = rhs(state + 0.5 * dt * k2)
+            k4 = rhs(state + dt * k3)
+            state = state + dt / 6.0 * (k1 + 2.0 * k2 + 2.0 * k3 + k4)
+            if previous < section <= state[2]:
+                span = state[2] - previous
+                share = 1.0 if span <= 0 else (section - previous) / span
+                crossing = [float(previous_state[0] + share * (state[0] - previous_state[0])),
+                            float(previous_state[1] + share * (state[1] - previous_state[1]))]
+                crossings.append(crossing)
+        if not crossings:
+            raise RpcError("DOMAIN_ERROR", "选定截面内未发生向上穿越，请换截面或增加步数",
+                           "section={}".format(section))
+        return {"value": "Poincaré 截面 z={}：{} 个穿越点".format(section, len(crossings)),
+                "numeric": float(len(crossings)), "precision": "numeric", "engine": "numpy",
+                "section": section, "crossingCount": len(crossings),
+                "crossings": crossings[:200], "steps": steps, "dt": dt}
+    if op == "chaos":
+        steps = int(args.get("steps") or 2000)
+        value, count, parameter = max_lyapunov(steps)
+        verdict = "混沌（最大 Lyapunov 指数为正）" if value > 1e-6 else (
+            "周期或定点（指数不为正）" if value < -1e-6 else "临界（指数约为 0）")
+        return {"value": "最大 Lyapunov 指数 ≈ {:.4g} → {}".format(value, verdict),
+                "numeric": float(value), "precision": "numeric", "engine": "numpy",
+                "maxLyapunov": float(value), "parameter": parameter,
+                "chaotic": bool(value > 1e-6), "samples": count, "verdict": verdict}
+    raise RpcError("NO_CAPABILITY", "未知 dynamics op：" + op,
+                   "可用：lyapunov/bifurcation/lorenz/poincare/chaos")
 
 
 def cap_info(args):

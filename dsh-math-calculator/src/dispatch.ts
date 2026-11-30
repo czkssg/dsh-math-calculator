@@ -924,6 +924,27 @@ export function dispatchNew(operation: string, rawArgs: Record<string, unknown>)
         'ku',
         'tu',
         'd',
+        // W18 博弈、金融与密码：洛伦兹参数与截面、Shapley 联盟值、Nim 堆、蒙特卡洛次数、
+        // SDE 与利率模型参数、DH 双方私钥、sha256 输入文本；dt 同时供 dynamics 的积分步长
+        'lorenzSigma',
+        'lorenzRho',
+        'lorenzBeta',
+        'section',
+        'players',
+        'coalitionValues',
+        'piles',
+        'simulations',
+        'sdeType',
+        'rateModel',
+        'speed',
+        'longRate',
+        'optionType',
+        'riskHorizon',
+        'privateA',
+        'privateB',
+        'drift',
+        'dt',
+        'text',
 ])
       // degree 不再改写成 order：PCE/doe 需要真.degree（内置 regression 走 non-kernel 分支不受影响）
       const aliases: Record<string, string> = { expression: 'expr', variable: 'var' }
