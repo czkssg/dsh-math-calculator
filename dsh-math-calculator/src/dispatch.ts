@@ -38,7 +38,7 @@ import { judgeScaling } from './features/deduction/scaling.js'
 import { lookupAnchor } from './features/deduction/anchor.js'
 import { runExtractNumbers } from './features/graph/extract-numbers.js'
 import { runUnitsAudit } from './features/graph/units-audit.js'
-import { routeDomain } from './features/routing/domain.js'
+import { routeCacheStats, routeDomain } from './features/routing/domain.js'
 import { looksLikeProse, renderTriage, triageTask } from './triage.js'
 import { dispatchType } from './features/routing/type-dispatch.js'
 import { resolveSymbolic, pickSymbolic, SYMBOLIC_ROUTES } from './features/routing/symbolic.js'
@@ -47,7 +47,7 @@ import { planPipeline, resolveRefs, type PipelineStep } from './features/couplin
 import { verifyPair } from './features/coupling/verifier.js'
 import { runTimelineCheck } from './features/graph/timeline-check.js'
 import { loadStateBook, saveStateBook } from './io/state-store.js'
-import { buildEngine } from './core/engine.js'
+import { buildEngine, rebuildEngine, resolveDataHome } from './core/engine.js'
 import { CalcError } from './core/errors.js'
 import { evaluateBatch, evaluateOne } from './features/numeric/evaluate.js'
 import { runRandom } from './features/numeric/random-op.js'
@@ -99,6 +99,7 @@ import { runConstants } from './features/deduction/constants-op.js'
 import { runQuantities } from './features/numeric/quantities-op.js'
 import { runBalance } from './features/graph/balance-op.js'
 import { runCustom } from './features/numeric/custom-op.js'
+import { opUnitCustom } from './features/numeric/unit-custom-op.js'
 import { runFormulaTable } from './features/formulas/formula-table-op.js'
 import { runHelp, type HelpTopic } from './features/help.js'
 import { runWorkspace } from './features/workspace.js'
@@ -846,9 +847,15 @@ export function dispatchNew(operation: string, rawArgs: Record<string, unknown>)
       if (triage !== undefined) {
         lines.push('', '  ' + renderTriage(triage))
       }
+      /**
+       * 域判定带 LRU 缓存（`features/routing/cache.ts`）。
+       * 把命中情况放进 value —— 排查「同一表达式两次判定不同」时用得着；
+       * 不写进正文，路由诊断的正文该保持干净。
+       */
+      const routeCache = routeCacheStats()
       return {
         result: lines.join('\n'),
-        value: { domain, type: typed, symbolic, triage: triage ?? null },
+        value: { domain, type: typed, symbolic, triage: triage ?? null, cache: routeCache },
       } as never
     }
 
@@ -1616,6 +1623,28 @@ export function dispatchNew(operation: string, rawArgs: Record<string, unknown>)
       return toOutcome(convertUnits(buildEngine(), value, from, to, bool(args, 'terse') === true, displayPrecisionOf(args)))
     }
 
+    /**
+     * 自设单位（`features/numeric/unit-custom-op.ts`）。
+     *
+     * ## 为什么动作参数叫 `action2`
+     *
+     * `action` 已被工具层占用为「operation 选择器」——同一个键不能既选操作又选子动作。
+     * 所以这里读 `action2`，并把它归一成 opUnitCustom 认识的 `action` 再传下去。
+     *
+     * ## 为什么增删要重建引擎
+     *
+     * 自设单位注册在引擎的 UnitTables 里；旧实例里没有新单位，
+     * 不重建的话 `5 @维尔 to km` 会报「不认识单位」。
+     */
+    case 'unit_custom': {
+      const sub = typeof args['action2'] === 'string' && args['action2'].trim() !== ''
+        ? args['action2'].trim()
+        : 'list'
+      const outcome = opUnitCustom(buildEngine(), { ...args, action: sub }, { home: resolveDataHome() })
+      if (outcome.needsRebuild === true) rebuildEngine()
+      return outcome as never
+    }
+
     case 'currency': {
       const file = dataOf<CurrencyFile>('currencies', 'currencies.json', { currencies: [] })
       return toOutcome(runCurrency(file, {
@@ -2027,6 +2056,7 @@ export const MIGRATED_OPERATIONS = [
   'pipeline',
   'random',
   'currency',
+  'unit_custom',
   // 推演与对账（第 6 步）
   'world',
   'derivation',

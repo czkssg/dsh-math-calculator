@@ -8,7 +8,7 @@ whenToUse: 用户提到世界观、架空设定、推演、星球参数、重力
 
 ## 这是什么工具
 
-`math_execute` 一个工具 68 个 operation。它的定位是**带约束检查的推演引擎**，不是计算器。
+`math_execute` 一个工具 69 个 operation。它的定位是**带约束检查的推演引擎**，不是计算器。
 
 三条不可违反的性质：
 
@@ -108,11 +108,12 @@ whenToUse: 用户提到世界观、架空设定、推演、星球参数、重力
 
 | 想做什么 | op | 关键参数 |
 |---|---|---|
-| 真实地球历表 | `astro` | `action:"rise-set"（或 "sun" / "moon"）` + `date/lat/lon`；**日照时长用当日 5 分钟高度扫描**（极昼 24h/极夜 0h，正午高度取当日最大值）；**按当地日切窗口**，时区按经度推算（每 15°=1h）或显式 timezoneMinutes（UTC+8=480） |
+| 真实地球历表 | `astro` | `action:"rise-set"（或 "sun" / "moon"）` + `date/lat/lon`；**日照时长用当日 5 分钟高度扫描**（极昼 24h/极夜 0h）；**按当地日切窗口**，时区按经度推算（15°=1h）或 timezoneMinutes（UTC+8=480） |
 | 任意天体轨道 / 双星 / 行星系统 | `astro` | `action:"orbit"（或 "binary" / "system"）` |
 | 引力与相对论 | `astro` | `action:"gravity"（或 "relativity"）` + `massKg/radiusM` |
 | 历法推导 / 换算 / from-world | `astro` | `action:"calendar"（或 "calendar-convert" / "world-calendar"）` |
 | 观测精度 → 科技 | `astro` | `action:"tech"` + `{device,precision}` |
+| 气候模型外推自证 | `astro` | `action:"solar-validation"`（金星判适用范围外） |
 
 ### manage：帮助与工作区
 
@@ -120,6 +121,7 @@ whenToUse: 用户提到世界观、架空设定、推演、星球参数、重力
 |---|---|---|
 | 能力目录 / 某节全文 / 按任务搜 | `help` | 不带参=目录；`helpTopic:"矩阵"`；`helpQuery:"..."` |
 | 工作区变量 / 切换世界 / 导出 | `workspace` | `action2:"set"（或 "list" / "export" / "import"）` |
+| 自设单位增删查 | `unit_custom` | `action2:"add/list/remove/check"`+`unit:{display,dimension,factor}`；同名可覆盖，撞标准单位硬拒 |
 | **自动入库** | 任意 op | 加 `saveAs:"记录名"` → 成功结果自动写进统一数据层（失败不入库） |
 | **数据检索（全文）** | `data` | `dataAction:"search", query:"关键词"`（minisearch + 中文分词）；`dataAction:"migrate"` 把旧 workspace/归档导入统一库（幂等） |
 | **全球地图（地形/地质/国家）** | `world-map` | ★`worldTopology:"sphere"`（球体，经度环绕——**跨 180° 经线不绕远路**）或 `"plane"`（天圆地方）；`mapDistance:{from,to}` 查两点实际距离（球体用大圆） | `{mapWidth,mapHeight,seed,seaLevel(陆地目标占比),mountainScale,riverCount,nationCount,mineralDensity,edits,ascii}` → 高度场/地形分类/河流/矿产/国家边界（Voronoi）+ **精细 ASCII 地图（ascii，默认 120×60，含高度带/河矿/国界与图例）**；`edits:[{x,y,height,seaLevel,nation,mineral}]` 改地形/国界/矿产（1–3，0 清除）。★ **随机大陆只作相对位置与距离校验，不作真实底图**；**多尺度**：首都/经济中心/国界段各附局部放大图（value.focusMaps）；**真实地球历史节点** earthNode:"medieval/pre-ww1/pre-ww2/cold-war"（默认文本地图；layers 多层成图，海拔 10 带）；**预存真实地球** earthEra:"1500/…/2000"（简化轮廓）；**地图模型** mapModel:save/load/list + modelName；**导出** export:"txt/md/json/**svg（推荐）**"；SVG 支持 viewBox 放大 |

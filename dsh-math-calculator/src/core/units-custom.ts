@@ -154,15 +154,23 @@ export interface ValidateResult {
  *   ② 显示名含括号/空格 → 归一可能出错
  * ```
  *
+ * ## 撞标准单位与覆盖自己，处置不同
+ *
+ * 注册名撞上**标准单位**是硬错（`1 m` 不能变成自设单位）；
+ * 撞上**自己以前注册的那个**只是覆盖，属于正常重来，给提示即可。
+ * 这两类必须分开，否则 `add` 之后再 `check` 同一份定义会莫名其妙报冲突。
+ *
  * @param unit - 待校验的单位（部分字段可缺）
- * @param existingNames - 已有的标准单位名（小写）
+ * @param existingNames - 已有的**标准**单位名（小写，不含自设单位）
  * @param existingSameFactor - 「量纲:因子」相同的已有单位名
+ * @param own - 自己的自设单位名与显示名（小写），缺省视为没有
  * @returns 校验结果
  */
 export function validateCustomUnit(
   unit: Partial<CustomUnit>,
   existingNames: Set<string>,
   existingSameFactor: Map<string, string>,
+  own?: { names: Set<string>; displays: Set<string> },
 ): ValidateResult {
   const problems: string[] = []
   const warnings: string[] = []
@@ -191,11 +199,17 @@ export function validateCustomUnit(
     problems.push('factor 必须大于 0（收到 ' + factor + '）')
   }
 
-  /** ③ 名字冲突。 */
-  if (existingNames.has(name.toLowerCase())) {
+  /** ③ 名字冲突：撞标准单位是硬错，覆盖自己只是提示。 */
+  const lowerName = name.toLowerCase()
+  if (existingNames.has(lowerName)) {
     problems.push(
-      '注册名「' + name + '」与已有单位冲突。' +
+      '注册名「' + name + '」与已有标准单位冲突。' +
         '自设单位不能覆盖标准单位 —— 那会让 `1 m` 不再是 1 m。换个名字。',
+    )
+  } else if (own !== undefined && own.names.has(lowerName)) {
+    warnings.push(
+      '已有一个自设单位用注册名「' + name + '」。' +
+        '再 add 会覆盖它（想改 factor 重来就是这样）；要并存请换个显示名。',
     )
   }
   /**
@@ -209,11 +223,25 @@ export function validateCustomUnit(
    * 后果极隐蔽：`1 m to cm` 会得到自设单位的换算值，
    * 而不是 100 cm。且不会报任何错。
    */
-  if (display !== '' && existingNames.has(display.toLowerCase())) {
+  const lowerDisplay = display.toLowerCase()
+  if (display !== '' && existingNames.has(lowerDisplay)) {
     problems.push(
-      '显示名「' + display + '」与已有单位同名。' +
+      '显示名「' + display + '」与已有标准单位同名。' +
         '这会让 `1 ' + display + '` 被替换成你自设的单位 —— ' +
         '标准单位就被顶掉了。换个显示名。',
+    )
+  } else if (display !== '' && own !== undefined && own.names.has(lowerDisplay)) {
+    /**
+     * 显示名撞**自己另一个单位的注册名**同样是硬错：
+     * 归一阶段会把 `1 uX1ohqcut` 改写成新单位，等于把旧单位的换算顶掉。
+     */
+    problems.push(
+      '显示名「' + display + '」与你的另一个自设单位的注册名相同。' +
+        '归一阶段它会被改写成这个新单位，旧单位的换算就错了。换个显示名。',
+    )
+  } else if (display !== '' && own !== undefined && own.displays.has(lowerDisplay)) {
+    warnings.push(
+      '显示名「' + display + '」已被你的自设单位使用，add 会覆盖那个单位。',
     )
   }
   /**
@@ -264,16 +292,22 @@ export function registerCustomUnit(math: MathJsInstance, unit: CustomUnit): stri
   }
   const definition = unit.factor + ' ' + base
   try {
-    math.createUnit(unit.name, { definition })
-  } catch (error) {
     /**
-     * 已存在同名单位时 mathjs 会抛。这不该发生（校验已拦），
-     * 但若并发注册则可能撞上 —— 报出来而不是静默跳过。
+     * ## `override: true` 是「改了 factor 重来」的必需项
+     *
+     * 同名自设单位已存在时 mathjs 默认抛
+     * `Cannot create unit "x": a unit with that name already exists`。
+     * 于是「覆盖同名自设单位」在语义上被允许、在实现上却走不通（实测踩到）。
+     *
+     * 校验层已把**标准单位名**判成硬错，能走到这里的同名只可能是
+     * 用户自己的自设单位，覆盖它不会顶掉 `1 m`。
      */
+    math.createUnit(unit.name, definition, { override: true })
+  } catch (error) {
     throw new CalcError(
       'invalid_argument',
       '注册「' + unit.name + '」失败：' + (error instanceof Error ? error.message : String(error)),
-      '可能是同名单位已存在。用 action:"list" 查看已注册的自设单位。',
+      '用 action:"list" 查看已注册的自设单位；若名字确实冲突，换个显示名再来。',
     )
   }
   return unit.name

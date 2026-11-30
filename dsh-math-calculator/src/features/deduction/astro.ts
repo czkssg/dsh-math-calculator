@@ -16,6 +16,7 @@
  */
 
 import { CalcError } from '../../core/errors.js'
+import { validateAgainstSolarSystem } from './solar-validation.js'
 
 /** 输入。 */
 export interface AstroInput {
@@ -113,7 +114,7 @@ export async function runAstro(input: AstroInput = {}): Promise<AstroOutcome> {
   const A = await import('astronomy-engine')
   const observer = new A.Observer(lat, lon, elevation)
   /** orbit / binary 是通用二体模型（可架空），其余是真实地球历表。 */
-  const isGeneric = ['orbit', 'binary', 'system', 'gravity', 'relativity', 'calendar', 'calendar-convert', 'tech', 'world-calendar'].includes(action)
+  const isGeneric = ['orbit', 'binary', 'system', 'gravity', 'relativity', 'calendar', 'calendar-convert', 'tech', 'world-calendar', 'solar-validation'].includes(action)
   const lines: string[] = [isGeneric ? '═══ 天文（通用轨道模型）═══' : '═══ 天文历表（地球）═══', '']
   lines.push('  观测点 ' + lat.toFixed(2) + '°, ' + lon.toFixed(2) + '°，海拔 ' + elevation + ' m')
   lines.push('  时刻 ' + date.toISOString())
@@ -297,6 +298,36 @@ export async function runAstro(input: AstroInput = {}): Promise<AstroOutcome> {
     return { result: lines.join('\n'), value: { lat, lon, date: date.toISOString(), moon: { phaseAngle: phase, illuminated: lit, magnitude: illum.mag } } }
   }
 
+  /**
+   * ## 太阳系外推验证
+   *
+   * 用地球标定的气候模型去预测火星/金星/泰坦的均温，
+   * **故意留一个会崩的**（金星 92 atm 超级温室）。
+   * 验证的价值不在「都准」，而在量出模型对参数域外推的边界 ——
+   * 类地准、金星崩，才说明这是「类地气候拟合」而不是万能气候模型。
+   */
+  if (action === 'solar-validation') {
+    const report = validateAgainstSolarSystem()
+    lines.push('', '【太阳系外推验证（地球标定模型 → 其他天体）】')
+    lines.push('  ' + '天体'.padEnd(10) + '预测 K'.padEnd(14) + '实测 K'.padEnd(14) + '误差 K'.padEnd(14) + '判定')
+    for (const check of report.checks) {
+      const signed = (check.errorK >= 0 ? '+' : '') + check.errorK.toFixed(1)
+      lines.push('  ' + check.name.padEnd(10) + check.predictedK.toFixed(1).padEnd(14)
+        + check.observedK.toFixed(1).padEnd(14) + signed.padEnd(14) + check.verdict)
+    }
+    lines.push('')
+    for (const note of report.notes) lines.push('  · ' + note)
+    return {
+      result: lines.join('\n'),
+      value: {
+        checks: report.checks,
+        goodCount: report.goodCount,
+        maxErrorK: report.maxErrorK,
+        notes: report.notes,
+      },
+    }
+  }
+
   if (action === 'rise-set') {
     /**
      * ## 按「当地日」切窗口（不是 UTC 日）
@@ -358,5 +389,5 @@ export async function runAstro(input: AstroInput = {}): Promise<AstroOutcome> {
     return { result: lines.join('\n'), value: { lat, lon, date: date.toISOString(), timezoneMinutes: offsetMinutes, rise: riseInDay?.date.toISOString() ?? null, set: setInDay?.date.toISOString() ?? null, dayLengthHours: dayLength, noonAltitude: maxAlt, polar: polarKind !== '' } }
   }
 
-  throw new CalcError('unknown_argument', '不认识的 astro 动作「' + action + '」', '可用：sun（太阳位置）/ rise-set（日出日落）/ moon（月相）/ position（同 sun）。')
+  throw new CalcError('unknown_argument', '不认识的 astro 动作「' + action + '」', '可用：sun（太阳位置）/ rise-set（日出日落）/ moon（月相）/ position（同 sun）/ solar-validation（太阳系外推验证）。')
 }

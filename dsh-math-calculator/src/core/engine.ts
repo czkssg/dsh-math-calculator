@@ -816,7 +816,7 @@ function normalizeEraUnitsInText(source: string): string {
  *
  * @returns 数据目录绝对路径
  */
-function resolveDataHome(): string {
+export function resolveDataHome(): string {
   const env = process.env['DSH_MATH_CALC_HOME']
   if (typeof env === 'string' && env.trim() !== '') return env
   /**

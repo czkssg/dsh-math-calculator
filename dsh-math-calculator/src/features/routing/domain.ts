@@ -10,6 +10,7 @@
  */
 
 import { parse } from 'mathjs'
+import { RouteCache, routeKey } from './cache.js'
 
 /** 计算域标签。 */
 export type DomainName =
@@ -149,14 +150,63 @@ export interface DomainRouteResult {
 }
 
 /**
- * 判定表达式应落到哪个域。
+ * 域判定缓存（LRU 1024 项）。
+ *
+ * ## 为什么值得缓存
+ *
+ * 一次判定要把整条表达式 `parse` 一遍再跑十几个谓词 —— 长公式（几百字符）
+ * 是毫秒级，而 `evaluate` / `route` / `calc` 每条输入都要判一次。
+ * 键里的「注册表版本」直接取谓词表长度：谓词表一改旧键自然失效，
+ * 不用另外维护一个会忘记 bump 的版本号。
+ */
+const routeCache = new RouteCache<DomainRouteResult>(1024)
+/** 缓存命中次数（`routeCacheStats` 用）。 */
+let routeCacheHits = 0
+
+/**
+ * 判定表达式应落到哪个域（带缓存）。
+ *
+ * 缓存命中也返回同一结果 —— 调用方都只读，不会改坏缓存对象。
+ *
+ * @param source - 表达式原文
+ * @returns 域路由结果
+ */
+export function routeDomain(source: string): DomainRouteResult {
+  const key = routeKey(source, 'domain', DOMAIN_PREDICATES.length, 0)
+  const cached = routeCache.get(key)
+  if (cached !== undefined) {
+    routeCacheHits += 1
+    return cached
+  }
+  const fresh = routeDomainUncached(source)
+  routeCache.set(key, fresh)
+  return fresh
+}
+
+/**
+ * 路由缓存统计（`route` 的输出会带上，便于确认缓存真在工作）。
+ *
+ * @returns 命中次数与当前条目数
+ */
+export function routeCacheStats(): { hits: number; size: number } {
+  return { hits: routeCacheHits, size: routeCache.size }
+}
+
+/** 清空路由缓存（测试用；也用于「改了单位/域注册表」之后）。 */
+export function clearRouteCache(): void {
+  routeCache.clear()
+  routeCacheHits = 0
+}
+
+/**
+ * 不做缓存的域判定（`routeDomain` 的内核）。
  *
  * 谓词内部异常一律视为不命中；最后一条兜底谓词恒为真，因此不会返回 null。
  *
  * @param source - 表达式原文
  * @returns 域路由结果
  */
-export function routeDomain(source: string): DomainRouteResult {
+function routeDomainUncached(source: string): DomainRouteResult {
   const trace: string[] = []
   let node: unknown = null
   try {

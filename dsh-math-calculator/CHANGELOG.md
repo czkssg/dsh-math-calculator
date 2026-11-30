@@ -5,6 +5,35 @@
 ## [未发布]
 
 
+### 新增：四个「写了没接线」的模块接上真实入口
+
+**问题**：`src/` 里有四个模块实现完整、注释齐全、测试直接 import，但产品代码零调用 —— 声明了却没有入口，AI 永远看不到。
+
+| 模块 | 之前 | 现在 |
+|---|---|---|
+| `src/features/numeric/unit-custom-op.ts` | 无 `unit_custom` operation | 新增 `unit_custom`：`action2` = add / list / remove / check，自设单位落盘（`DSH_MATH_CALC_HOME`），重启仍在 |
+| `src/core/units-default-policy.ts` | 只被两条注释提到 | `units` 换算对 15 个有争议裸名（gallon / ton / ft / btu …）附口径提示与 `value.defaults` |
+| `src/features/routing/cache.ts` | route 每次重算 | `routeDomain` 走 LRU（1024），`value.cache` 给 `{hits,size}`，`routeCacheStats()` / `clearRouteCache()` 可观测 |
+| `src/features/deduction/solar-validation.ts` | 零引用 | `astro` 新增 `action:"solar-validation"`：拿地球/火星/金星/泰坦四个锚点自证气候拟合 |
+
+**实测锚点**：
+
+- 太阳系外推：地球 +4.7 K、火星 +3.9 K、泰坦 −3.4 K 判 good；金星 −118.9 K 判 `out-of-domain`（92 atm 超级温室，线性温室模型表达不了）；`goodCount` 3、`maxErrorK` 118.905。
+- 单位默认口径：`gallon → 4.54609 L` 附「默认国际（英制 Imperial）加仑」提示，`gallonus → 3.785411784 L` 无提示（成对，证明提示只给裸名）。
+- 自设单位：`{display:"维尔", dimension:"length", factor:1200}` → 注册名 `uX1ohqcut`、`1 维尔 = 1200 m`，落盘、list、remove 全通。
+
+### 修：自设单位「改了重来」走不通 —— 两个缺陷
+
+**缺陷①（校验）**：add 成功后用同一份定义再 `check`，报「注册名与已有单位冲突。自设单位不能覆盖标准单位」。根因是 `collectExisting()` 把自己的自设单位也算进「已有」，而 `validateCustomUnit()` 对撞名一律当硬错 —— 与 `appendCustomUnit` 注释写的「同名则替换（便于改了重来）」自相矛盾。顺带发现 mathjs 的 `Unit.UNITS` 会把注册过的自设单位也收进去，光从 `customUnits` 里剔不够。
+
+**改法**：`validateCustomUnit()` 加第 4 参 `own`（自设单位自己的注册名与显示名）。撞**标准单位**仍是硬错；撞**自己的**上一个自设单位只给 warning「再 add 会覆盖它」。显示名撞自己的注册名仍判硬错 —— 归一阶段会把 `1 uX1ohqcut` 改写成新单位，旧换算会错。
+
+**缺陷②（注册）**：校验放行后 `math.createUnit(name, { definition })` 仍抛 `Cannot create unit "…": a unit with that name already exists`。改走 mathjs 三参签名 `createUnit(name, definition, { override: true })`（`options.override` 时先 `deleteUnit`）。
+
+**结果**：`r152-orphan-wiring.mjs` 45 项全绿，含成对断言 —— `display:"kg"` 硬拒且文案含「标准单位」，改 factor 覆盖后 `count` 仍为 1、list 显示新倍数。
+
+**文档**：`astro` 与 `units` 两节 help 补【模型外推自证】【自设单位】；SKILL 的 operation 数 68 → 69，新增两行能力。help 里 `{operation:...}` 片段会被 `r62` 抽出来真跑，`remove` 示例在空表上必失败，所以写成不带该格式的说明文字。
+
 ### 修：world 对齐测试放行「输入回显」（14 项红转绿）
 
 **现象**：全量 213 套 / 5387 项里，`deduction-world-parity` 单套报 14 项红，全部长得像 `inputs.planetMass: type old=undefined new=number`。

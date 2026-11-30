@@ -64,9 +64,13 @@ export interface UnitCustomOutcome {
 function collectExisting(engine: Engine): {
   names: Set<string>
   sameFactor: Map<string, string>
+  ownNames: Set<string>
+  ownDisplays: Set<string>
 } {
   const names = new Set<string>()
   const sameFactor = new Map<string, string>()
+  const ownNames = new Set<string>()
+  const ownDisplays = new Set<string>()
 
   /**
    * 从 mathjs 的单位表取全部名字。
@@ -82,14 +86,23 @@ function collectExisting(engine: Engine): {
     for (const key of Object.keys(unitTable)) names.add(key.toLowerCase())
   }
   /**
-   * 自己的自设单位也算进去 —— 否则用户可以重复注册同一个名字，
-   * 后一次会静默覆盖前一次。
+   * 自己的自设单位**单列**，不混进标准单位名前。
+   *
+   * 混进去会误判：`add` 之后再 `check` 同一份定义，
+   * 注册名撞上的是**刚注册的它自己**，却报「自设单位不能覆盖标准单位」。
+   * 撞标准单位与覆盖自己，处置完全不同 —— 前者硬错，后者只是提醒。
    */
   for (const unit of engine.customUnits) {
-    names.add(unit.name.toLowerCase())
+    ownNames.add(unit.name.toLowerCase())
+    if (unit.display !== '') ownDisplays.add(unit.display.trim().toLowerCase())
     sameFactor.set(unit.dimension + ':' + unit.factor, unit.display)
   }
-  return { names, sameFactor }
+  /**
+   * mathjs 的 `Unit.UNITS` 会把注册过的自设单位也收进去，
+   * 所以标准单位名要**扣掉**自己那批，否则它们又混回来了。
+   */
+  for (const own of ownNames) names.delete(own)
+  return { names, sameFactor, ownNames, ownDisplays }
 }
 
 /**
@@ -110,6 +123,7 @@ function readUnitArg(args: Record<string, unknown>): Partial<CustomUnit> {
   else if (typeof source['name'] === 'string') out.display = source['name']
 
   if (typeof source['dimension'] === 'string') out.dimension = source['dimension']
+  else if (typeof source['unitDimension'] === 'string') out.dimension = source['unitDimension']
   if (source['factor'] !== undefined) out.factor = Number(source['factor'])
   if (typeof source['note'] === 'string') out.note = source['note']
   if (typeof source['baseUnit'] === 'string') out.baseUnit = source['baseUnit']
@@ -228,7 +242,10 @@ export function opUnitCustom(
 
   const partial = readUnitArg(args)
   const existing = collectExisting(engine)
-  const check = validateCustomUnit(partial, existing.names, existing.sameFactor)
+  const check = validateCustomUnit(partial, existing.names, existing.sameFactor, {
+    names: existing.ownNames,
+    displays: existing.ownDisplays,
+  })
 
   if (!check.ok) {
     const lines: string[] = ['✗ 这个单位注册不了：', '']

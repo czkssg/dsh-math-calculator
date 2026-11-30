@@ -29,6 +29,7 @@ import type { Engine } from '../../core/engine.js'
 import { restoreSanitizedUnitNames } from '../../core/engine.js'
 import { CalcError } from '../../core/errors.js'
 import { fmtNumber, FMT, trimDecimal, restoreCjkUnitNames, restoreCustomUnitNames } from '../../core/format.js'
+import { defaultNotice } from '../../core/units-default-policy.js'
 
 /** mathjs 的量纲位序（M,L,T,I,Theta,J,N）与 SI 基准单位。 */
 const DIM_ORDER = ['M', 'L', 'T', 'I', 'Theta', 'J', 'N'] as const
@@ -155,10 +156,26 @@ export function convertUnits(
     }
   }
 
+  /**
+   * ## 裸名的默认指向必须说出来
+   *
+   * `1 gallon to L` 到底是国际加仑还是美制加仑？`1 ton to kg` 是 907 还是 1016？
+   * 同一个「英制」名下，长度用国际、容积用美制、干量用英制 —— 作者无从预期。
+   *
+   * 所以默认按**国际标准（1959 年国际码磅协定）**，并在 notice 里点名依据；
+   * 要另一套就写具名变体（`美制加仑` / `gallonus` / `短吨`），那时不再提示。
+   */
+  const policyNotes: string[] = []
+  for (const unit of [from, to]) {
+    const note = defaultNotice(unit.trim().toLowerCase())
+    if (note !== '' && !policyNotes.includes(note)) policyNotes.push(note)
+  }
+
   if (terse) {
     return {
       result: value + ' ' + from + ' = ' + text,
-      value: { value, from, to, result: numeric },
+      value: { value, from, to, result: numeric, defaults: policyNotes },
+      ...(policyNotes.length > 0 ? { notice: policyNotes.join('；') } : {}),
     }
   }
 
@@ -223,7 +240,9 @@ export function convertUnits(
       text,
       steps,
       warnings,
+      defaults: policyNotes,
     },
+    ...(policyNotes.length > 0 ? { notice: policyNotes.join('；') } : {}),
   }
 }
 
