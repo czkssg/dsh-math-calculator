@@ -870,6 +870,10 @@ export function dispatchNew(operation: string, rawArgs: Record<string, unknown>)
         'na', 'nc', 'blockRows',
         // W12 一阶逻辑与证明搜索：prover 的前提/结论/个体域/搜索上限
         'conclusion', 'domain', 'maxSteps',
+        // W13 ODE 边界值/事件/特征值、FEM 网格与系数、积分方程正则化与基
+        'event', 'bvp', 'sl', 'mesh', 'coefficients', 'exact', 'rounds', 'grading',
+        'regLambda', 'regTol', 'quadWeights', 'basisA', 'basisB',
+        'modeCount', 'levelCount', 'baseNodes',
 ])
       // degree 不再改写成 order：PCE/doe 需要真.degree（内置 regression 走 non-kernel 分支不受影响）
       const aliases: Record<string, string> = { expression: 'expr', variable: 'var' }

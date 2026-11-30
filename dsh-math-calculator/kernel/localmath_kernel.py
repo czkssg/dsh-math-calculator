@@ -75,8 +75,11 @@ CAPABILITIES = {
     "fft": {"domain": "signal", "engine": "numpy", "params": ["data", "inverse?"],
             "desc": "离散傅里叶变换；返回前 16 个非零分量"},
     "ode_num": {"domain": "differential_equations", "engine": "scipy",
-                "params": ["system", "initial", "var?", "t0?", "t1?", "samples?"],
-                "desc": "数值 ODE（solve_ivp RK45），system 形如 {\"y\": \"-k*y\"}"},
+                "params": ["op?", "system", "initial", "var?", "t0?", "t1?", "samples?",
+                           "event?", "bvp?", "sl?", "modeCount?"],
+                "desc": "数值 ODE；不带 op 为 solve_ivp RK45 初值问题；op=stiff（Radau+刚度比）"
+                        "/events（event 表达式零点，须给 event）/bvp（p,q,r,f 与 left/right 边界）"
+                        "/sl（Sturm–Liouville 广义特征值，modeCount 取前几阶）"},
     "special": {"domain": "special_functions", "engine": "sympy/scipy",
                 "params": ["op", "x", "n?", "y?"],
                 "desc": "op=besselj/bessely/erf/erfc/gamma/beta/digamma；beta 需要 y"},
@@ -100,8 +103,12 @@ CAPABILITIES = {
             "params": ["signal", "dictionary", "sparsity?"],
             "desc": "正交匹配追踪，从少量观测恢复稀疏系数"},
     "integral_eq": {"domain": "integral_equations", "engine": "numpy",
-                    "params": ["kernel", "rhs"],
-                    "desc": "第二类 Fredholm 积分方程数值解（Nyström + 求积）"},
+                    "params": ["op?", "kernel", "rhs", "quadWeights?", "exact?", "regLambda?",
+                               "regTol?", "basisA?", "basisB?"],
+                    "desc": "核方程数值解；不带 op 为 Fredholm 第二类（Nyström）；"
+                            "op=fredholm_first（病态第一类，regLambda 走 Tikhonov、否则 TSVD）"
+                            "/volterra（下三角核）/nystrom（自定义 quadWeights，可与 exact 比误差）"
+                            "/degenerate（K=Σa_k(t)b_k(s)，给 basisA/basisB）"},
     "fuzzy": {"domain": "fuzzy_math", "engine": "numpy",
               "params": ["op", "a", "b?", "alpha?"],
               "desc": "op=union/intersection/complement/alpha_cut/cardinality"},
@@ -168,8 +175,11 @@ CAPABILITIES = {
                           "trials?", "delta?"],
                "desc": "op=tucker/hosvd、rank（数值 CP 秩）、completion（含 null 的补全）、contract（einsum 收缩）、dictionary（K-SVD）、rip（常数估计）、recovery（恢复保证）"},
     "fem": {"domain": "finite_element", "engine": "numpy",
-            "params": ["nodes", "source?", "left?", "right?"],
-            "desc": "1D 泊松 −u''=f 的线性有限元解，Dirichlet 边界"},
+            "params": ["op?", "mesh?", "coefficients?", "source?", "left?", "right?", "nodes?",
+                       "exact?", "rounds?", "grading?", "levelCount?", "baseNodes?"],
+            "desc": "1D 线性元；不带 op 为 −u''=f（Dirichlet，left/right 为边界值）；"
+                    "op=mesh（网格生成，grading 为等比）/variational（装配 K/M/F）"
+                    "/error（与 exact 比 L2/H1 并给收敛阶）/adaptive（按单元残差二分加密）"},
     "actuarial": {"domain": "actuarial", "engine": "numpy",
                   "params": ["op", "qx", "rate?", "age?"],
                   "desc": "op=life_table/annuity/reserve"},
@@ -1643,9 +1653,12 @@ def cap_fft(args):
             "engine": "numpy", "magnitudes": [float(m) for m in magnitudes]}
 
 
-def cap_ode_num(args):
-    import numpy as np
-    from scipy.integrate import solve_ivp
+# ── W13：PDE 与积分方程数值（ode_num / fem / integral_eq 扩 op） ──
+
+def _ode_problem(args):
+    """解析 ode_num 的公共输入：system/initial/var/t0/t1/samples。"""
+    import numpy as np  # noqa: F401
+    import sympy as sp
 
     system = args.get("system")
     if not isinstance(system, dict) or not system:
@@ -1655,14 +1668,296 @@ def cap_ode_num(args):
         raise RpcError("ARITY_MISMATCH", "ode_num 需要 initial 对象", '例如 {"y": 1}')
     var = str(args.get("var") or "t")
     names = list(system.keys())
+    sym = sp.Symbol(var)
+    subs = {name: sp.Symbol(name) for name in names}
     exprs = [symbolize(str(system[name])) for name in names]
-    sym = __import__("sympy").Symbol(var)
-    subs = {name: __import__("sympy").Symbol(name) for name in names}
-    funcs = [__import__("sympy").lambdify([sym] + [subs[n] for n in names], e, "numpy") for e in exprs]
+    funcs = [sp.lambdify([sym] + [subs[n] for n in names], e, "numpy") for e in exprs]
     y0 = [float(initial.get(name, 0.0)) for name in names]
     t0 = float(args.get("t0") if args.get("t0") is not None else 0.0)
     t1 = float(args.get("t1") if args.get("t1") is not None else 1.0)
     samples = int(args.get("samples") or 21)
+    return {"names": names, "var": var, "sym": sym, "funcs": funcs, "y0": y0,
+            "t0": t0, "t1": t1, "samples": samples}
+
+
+def _ode_stiff(args):
+    """刚性方程：Radau（隐式 Runge-Kutta）求解，并给出刚度比。"""
+    import numpy as np
+    from scipy.integrate import solve_ivp
+
+    prob = _ode_problem(args)
+    names, var, funcs, y0 = prob["names"], prob["var"], prob["funcs"], prob["y0"]
+    t0, t1, samples = prob["t0"], prob["t1"], prob["samples"]
+
+    def rhs(_t, y):
+        return [float(f(_t, *y)) for f in funcs]
+
+    try:
+        sol = solve_ivp(rhs, (t0, t1), y0, method="Radau", t_eval=np.linspace(t0, t1, samples))
+    except Exception as exc:  # noqa: BLE001
+        raise RpcError("DOMAIN_ERROR", "Radau 求解失败：" + str(exc), "检查方程与初值")
+    if not sol.success:
+        raise RpcError("NO_CONVERGENCE", "Radau 未收敛：" + str(sol.message), "缩短区间或放宽容差")
+    # 数值 Jacobian 的特征值估计刚度比（只在初值处，够用）
+    base = np.array(y0, dtype=float)
+    jac = np.zeros((len(base), len(base)))
+    delta = 1e-6 * (1.0 + np.abs(base))
+    for column in range(len(base)):
+        shifted = base.copy()
+        shifted[column] += delta[column]
+        f_plus = np.array([float(f(t0, *shifted)) for f in funcs])
+        f_base = np.array([float(f(t0, *base)) for f in funcs])
+        jac[:, column] = (f_plus - f_base) / delta[column]
+    eigen = np.linalg.eigvals(jac)
+    magnitudes = np.abs(eigen)
+    positive = magnitudes[magnitudes > 1e-12]
+    if positive.size >= 2:
+        ratio = float(positive.max() / positive.min())
+        stiff = bool(ratio > 1e3)
+        ratio_text = "{:.3g}".format(ratio)
+        stiff_text = "刚性" if stiff else "非刚性"
+    else:
+        ratio = None
+        stiff = None
+        ratio_text = "不适用（{} 个特征值）".format(int(positive.size))
+        stiff_text = "单状态或退化，不足以判定刚性"
+    lines = []
+    for idx in range(0, samples, max(1, samples // 5)):
+        point = "{}={:.4g}".format(var, float(sol.t[idx]))
+        values = " ".join("{}={:.6g}".format(n, float(sol.y[i][idx])) for i, n in enumerate(names))
+        lines.append(point + " " + values)
+    return {"value": " | ".join(lines) + "；刚度比 ≈ {}（{}）".format(ratio_text, stiff_text),
+            "numeric": float(sol.y[0][-1]), "precision": "numeric", "engine": "scipy+Radau",
+            "stiffnessRatio": None if ratio == float("inf") else ratio, "stiff": stiff,
+            "eigenvalues": [[float(v.real), float(v.imag)] if abs(v.imag) > 1e-12 else float(v.real)
+                            for v in eigen]}
+
+
+def _ode_events(args):
+    """事件检测：找 event(t, y) 的零点（含方向），brentq 精化。"""
+    import numpy as np
+    from scipy.integrate import solve_ivp
+    from scipy.optimize import brentq
+    import sympy as sp
+
+    prob = _ode_problem(args)
+    names, var, funcs, y0 = prob["names"], prob["var"], prob["funcs"], prob["y0"]
+    t0, t1, samples = prob["t0"], prob["t1"], prob["samples"]
+    event_text = args.get("event")
+    if not event_text:
+        raise RpcError("ARITY_MISMATCH", "events 需要 event 表达式", '例如 event:"y-0.5"')
+    expr = symbolize(str(event_text))
+    syms = [sp.Symbol(var)] + [sp.Symbol(n) for n in names]
+    event_func = sp.lambdify(syms, expr, "numpy")
+
+    def rhs(_t, y):
+        return [float(f(_t, *y)) for f in funcs]
+
+    dense = np.linspace(t0, t1, max(200, samples * 20))
+    try:
+        sol = solve_ivp(rhs, (t0, t1), y0, method="RK45", dense_output=True, t_eval=dense,
+                        rtol=1e-10, atol=1e-12)
+    except Exception as exc:  # noqa: BLE001
+        raise RpcError("DOMAIN_ERROR", "事件检测积分失败：" + str(exc), "检查方程")
+    if not sol.success:
+        raise RpcError("NO_CONVERGENCE", "事件检测未收敛：" + str(sol.message), "")
+    values = np.array([float(event_func(float(t), *[float(v) for v in sol.y[:, i]]))
+                       for i, t in enumerate(sol.t)])
+    roots = []
+    for i in range(len(values) - 1):
+        left, right = values[i], values[i + 1]
+        if left == 0.0:
+            roots.append(float(sol.t[i]))
+            continue
+        if left * right < 0.0:
+            lo, hi = float(sol.t[i]), float(sol.t[i + 1])
+
+            def g(t, _lo=lo, _hi=hi):
+                yv = sol.sol(t)
+                return float(event_func(float(t), *[float(v) for v in yv]))
+
+            try:
+                roots.append(float(brentq(g, lo, hi, xtol=1e-12, maxiter=100)))
+            except ValueError:
+                roots.append(0.5 * (lo + hi))
+    roots = [r for r in roots if t0 - 1e-12 <= r <= t1 + 1e-12]
+    if not roots:
+        return {"value": "区间 [{}, {}] 内 event {} 无零点".format(t0, t1, event_text),
+                "numeric": float(t1), "precision": "numeric", "engine": "scipy",
+                "events": [], "eventCount": 0}
+    first = roots[0]
+    states = sol.sol(first)
+    detail = "；".join("{:.6g}".format(r) for r in roots[:6])
+    return {"value": "事件 {} 零点 {} 个：{}（首个 {}={:.6g}）".format(
+                event_text, len(roots), detail, var, first),
+            "numeric": float(first), "precision": "numeric", "engine": "scipy",
+            "events": [float(r) for r in roots],
+            "eventCount": len(roots),
+            "firstState": {n: float(states[i]) for i, n in enumerate(names)}}
+
+
+def _ode_bvp(args):
+    """二阶线性边值问题 p(x)u'' + q(x)u' + r(x)u = f(x)，有限差分。"""
+    import numpy as np
+
+    spec = args.get("bvp")
+    if not isinstance(spec, dict) or not spec:
+        raise RpcError("ARITY_MISMATCH", "bvp 需要对象",
+                       '例如 {"p":1,"q":0,"r":-1,"f":0,"left":{"type":"dirichlet","value":0},"right":{"type":"dirichlet","value":0}}')
+    nodes = int(spec.get("nodes") or args.get("nodes") or 101)
+    if nodes < 3:
+        raise RpcError("ARITY_MISMATCH", "bvp 的 nodes 至少 3", "")
+    left = float(args.get("left") if args.get("left") is not None else 0.0)
+    right = float(args.get("right") if args.get("right") is not None else 1.0)
+    x = np.linspace(left, right, nodes)
+    h = (right - left) / (nodes - 1)
+
+    def column(key, default):
+        raw = spec.get(key, default)
+        if isinstance(raw, list):
+            arr = np.array([float(v) for v in raw], dtype=float)
+            if arr.size == 1:
+                return np.full(nodes, float(arr[0]))
+            if arr.size != nodes:
+                raise RpcError("ARITY_MISMATCH", key + " 长度必须为 1 或 nodes", "当前 " + str(arr.size))
+            return arr
+        return np.full(nodes, float(raw))
+
+    p, q, r, f = column("p", 1.0), column("q", 0.0), column("r", 0.0), column("f", 1.0)
+    a_mat = np.zeros((nodes, nodes))
+    b_vec = np.zeros(nodes)
+    for i in range(1, nodes - 1):
+        a_mat[i, i - 1] = p[i] / h ** 2 - q[i] / (2 * h)
+        a_mat[i, i] = -2.0 * p[i] / h ** 2 + r[i]
+        a_mat[i, i + 1] = p[i] / h ** 2 + q[i] / (2 * h)
+        b_vec[i] = f[i]
+
+    def apply_boundary(index, side_key, left_side):
+        """Dirichlet 直接置行；Neumann/Robin 用虚拟点法保持二阶。"""
+        side = spec.get(side_key) or {}
+        kind = str(side.get("type") or "dirichlet").lower()
+        value = float(side.get("value") if side.get("value") is not None else 0.0)
+        a_mat[index, :] = 0.0
+        if kind == "dirichlet":
+            a_mat[index, index] = 1.0
+            b_vec[index] = value
+            return kind
+        if kind not in ("neumann", "robin"):
+            raise RpcError("INVALID_ARGUMENT", "未知边界类型：" + kind,
+                           "可用：dirichlet / neumann / robin")
+        alpha = float(side.get("alpha") or 0.0) if kind == "robin" else 0.0
+        edge = 0 if left_side else nodes - 1
+        inner = 1 if left_side else nodes - 2
+        c = 2.0 * p[edge] / h ** 2
+        d = 2.0 * p[edge] / h
+        if left_side:
+            # 虚拟点 u_{-1}=u_1-2h·g 代入，行写成 u_0 在左、u_1 在右
+            a_mat[index, index] = -c + d * alpha
+            a_mat[index, inner] = c
+            b_vec[index] = f[edge] + d * value
+        else:
+            a_mat[index, index] = -c - d * alpha
+            a_mat[index, inner] = c
+            b_vec[index] = f[edge] - d * value
+        return kind
+
+    left_kind = apply_boundary(0, "left", True)
+    right_kind = apply_boundary(nodes - 1, "right", False)
+    try:
+        u = np.linalg.solve(a_mat, b_vec)
+    except np.linalg.LinAlgError:
+        raise RpcError("DOMAIN_ERROR", "边值问题矩阵奇异", "检查 p 是否恒为 0 或边界条件缺失")
+    residual = float(np.max(np.abs(a_mat @ u - b_vec)))
+    mid = nodes // 2
+    precision_note = "Neumann/Robin 用虚拟点法，二阶" if ("neumann" in (left_kind, right_kind) or "robin" in (left_kind, right_kind)) else "全二阶"
+    return {"value": "BVP（{} 节点，h={:.4g}，{}/{} 边界，{}）：u(0)={:.6g}，u(中)={:.6g}，u(1)={:.6g}".format(
+                nodes, h, left_kind, right_kind, precision_note, float(u[0]), float(u[mid]), float(u[-1])),
+            "numeric": float(u[mid]), "precision": "numeric", "engine": "numpy",
+            "solution": [float(v) for v in u], "grid": [float(v) for v in x],
+            "residual": residual, "nodeCount": nodes}
+
+
+def _ode_sl(args):
+    """Sturm–Liouville：-(p u')' + q u = λ w u，Dirichlet 零边界，有限差分广义特征值。"""
+    import numpy as np
+    from scipy.linalg import eigh
+
+    spec = args.get("sl")
+    if not isinstance(spec, dict) or not spec:
+        spec = {}
+    nodes = int(spec.get("nodes") or args.get("nodes") or 101)
+    if nodes < 4:
+        raise RpcError("ARITY_MISMATCH", "sl 的 nodes 至少 4", "")
+    modes = int(spec.get("modes") or args.get("modeCount") or 3)
+    if modes < 1 or modes > nodes - 2:
+        raise RpcError("ARITY_MISMATCH", "modes 必须在 1..nodes-2", "")
+    left = float(args.get("left") if args.get("left") is not None else 0.0)
+    right = float(args.get("right") if args.get("right") is not None else 1.0)
+    h = (right - left) / (nodes - 1)
+
+    def column(key, default):
+        raw = spec.get(key, default)
+        if isinstance(raw, list):
+            arr = np.array([float(v) for v in raw], dtype=float)
+            if arr.size == 1:
+                return np.full(nodes, float(arr[0]))
+            if arr.size != nodes:
+                raise RpcError("ARITY_MISMATCH", key + " 长度必须为 1 或 nodes", "")
+            return arr
+        return np.full(nodes, float(raw))
+
+    p, q, w = column("p", 1.0), column("q", 0.0), column("w", 1.0)
+    inner = nodes - 2
+    a_mat = np.zeros((inner, inner))
+    b_mat = np.zeros((inner, inner))
+    for i in range(inner):
+        node = i + 1
+        p_left = 0.5 * (p[node] + p[node - 1])
+        p_right = 0.5 * (p[node] + p[node + 1])
+        if i > 0:
+            a_mat[i, i - 1] = -p_left / h ** 2
+        a_mat[i, i] = (p_left + p_right) / h ** 2 + q[node]
+        if i < inner - 1:
+            a_mat[i, i + 1] = -p_right / h ** 2
+        b_mat[i, i] = w[node]
+    try:
+        eigenvalues, eigenvectors = eigh(a_mat, b_mat)
+    except Exception as exc:  # noqa: BLE001
+        raise RpcError("DOMAIN_ERROR", "广义特征值求解失败：" + str(exc), "检查 w 是否恒正")
+    order = np.argsort(eigenvalues)[:modes]
+    picked = eigenvalues[order]
+    vectors = []
+    for column_index in order:
+        full = np.zeros(nodes)
+        full[1:-1] = eigenvectors[:, column_index]
+        vectors.append([float(v) for v in full])
+    detail = "；".join("λ{}={:.6g}".format(i + 1, float(v)) for i, v in enumerate(picked))
+    return {"value": "Sturm–Liouville（{} 节点，h={:.4g}）前 {} 阶：{}".format(nodes, h, modes, detail),
+            "numeric": float(picked[0]), "precision": "numeric", "engine": "scipy",
+            "eigenvalues": [float(v) for v in picked], "eigenvectors": vectors,
+            "nodeCount": nodes}
+
+
+def cap_ode_num(args):
+    import numpy as np
+    from scipy.integrate import solve_ivp
+
+    op = (args.get("op") or "").lower()
+    if op in ("stiff", "radau", "bdf"):
+        return _ode_stiff(args)
+    if op in ("events", "event"):
+        return _ode_events(args)
+    if op in ("bvp", "boundary"):
+        return _ode_bvp(args)
+    if op in ("sl", "sturm_liouville", "sturm"):
+        return _ode_sl(args)
+    if op:
+        raise RpcError("NO_CAPABILITY", "未知 ode_num op：" + op,
+                       "可用：stiff/events/bvp/sl（不传 op 为 RK45 初值问题）")
+
+    prob = _ode_problem(args)
+    names, var, funcs, y0 = prob["names"], prob["var"], prob["funcs"], prob["y0"]
+    t0, t1, samples = prob["t0"], prob["t1"], prob["samples"]
 
     def rhs(_t, y):
         return [float(f(_t, *y)) for f in funcs]
@@ -1681,8 +1976,6 @@ def cap_ode_num(args):
     return {"value": " | ".join(lines), "numeric": float(sol.y[0][-1]), "precision": "numeric",
             "engine": "scipy"}
 
-
-# ── 扩展能力（M5，零新依赖） ──────────────────────────────────
 
 def cap_special(args):
     import sympy as sp
@@ -2214,28 +2507,179 @@ def cap_omp(args):
             "support": chosen, "coefficients": [float(c) for c in coef]}
 
 
-def cap_integral_eq(args):
-    import numpy as np
+# ── W13：integral_eq 扩 op（Fredholm 第一类 / Volterra / Nyström / 退化核） ──
 
+def _ieq_kernel(args):
+    import numpy as np
     kernel = np.array(need_matrix(need(args, "kernel")), dtype=float)
     rhs = np.array(need_number_list(need(args, "rhs"), "rhs"), dtype=float)
+    if kernel.ndim != 2 or kernel.shape[0] != kernel.shape[1]:
+        raise RpcError("ARITY_MISMATCH", "kernel 必须是方阵", "当前 " + str(kernel.shape))
     n = rhs.size
     if kernel.shape != (n, n):
         raise RpcError("ARITY_MISMATCH", "kernel 必须是 n×n 方阵（n = rhs 长度）",
                        "当前 " + str(kernel.shape) + " vs " + str(n))
-    # Nyström + 等权中点求积：∫₀¹ K(t,s)x(s)ds ≈ (1/n)·Σ K(t_i,t_j)x(t_j)
-    weight = 1.0 / n
-    system = np.eye(n) - weight * kernel
+    return kernel, rhs, n
+
+
+def _ieq_weights(args, n):
+    import numpy as np
+    raw = args.get("quadWeights")
+    if raw is None:
+        return np.full(n, 1.0 / n)
+    weights = np.array([float(v) for v in raw], dtype=float)
+    if weights.size != n:
+        raise RpcError("ARITY_MISMATCH", "quadWeights 长度必须等于 n", "当前 " + str(weights.size))
+    return weights
+
+
+def _ieq_fredholm2(args):
+    import numpy as np
+    kernel, rhs, n = _ieq_kernel(args)
+    weights = _ieq_weights(args, n)
+    system = np.eye(n) - kernel * weights[np.newaxis, :]
     try:
         solution = np.linalg.solve(system, rhs)
     except np.linalg.LinAlgError:
         raise RpcError("DOMAIN_ERROR", "积分方程奇异（I − wK 不可逆）",
                        "检查核是否使谱半径 ≥ 1（此时无唯一解）")
     residual = float(np.max(np.abs(system @ solution - rhs)))
-    return {"value": "解 x（前 8 点）：" + ", ".join("{:.6g}".format(float(v)) for v in solution[:8])
-                    + "；残差 {:.3g}".format(residual),
+    return {"value": "Fredholm 第二类解 x（前 8 点）：" + ", ".join(
+                "{:.6g}".format(float(v)) for v in solution[:8]) + "；残差 {:.3g}".format(residual),
             "numeric": float(np.max(np.abs(solution))), "precision": "numeric", "engine": "numpy",
-            "solution": [float(v) for v in solution]}
+            "solution": [float(v) for v in solution], "residual": residual}
+
+
+def _ieq_fredholm1(args):
+    """Fredholm 第一类：Kw = f，病态；用 TSVD 或 Tikhonov 正则化。"""
+    import numpy as np
+    kernel, rhs, n = _ieq_kernel(args)
+    weights = _ieq_weights(args, n)
+    operator = kernel * weights[np.newaxis, :]
+    u_mat, singular, vt_mat = np.linalg.svd(operator)
+    reg_lambda = args.get("regLambda")
+    reg_tol = args.get("regTol")
+    if reg_lambda is not None:
+        lam = float(reg_lambda)
+        if lam < 0:
+            raise RpcError("INVALID_ARGUMENT", "regLambda 不能为负", "")
+        # Tikhonov：x = V diag(s/(s²+λ²)) Uᵀ f
+        factors = singular / (singular ** 2 + lam ** 2)
+        solution = vt_mat.T @ (factors * (u_mat.T @ rhs))
+        method = "tikhonov(λ={:.3g})".format(lam)
+    else:
+        tol = float(reg_tol) if reg_tol is not None else max(operator.shape) * np.finfo(float).eps * singular[0]
+        keep = singular > tol
+        factors = np.where(keep, 1.0 / np.where(keep, singular, 1.0), 0.0)
+        solution = vt_mat.T @ (factors * (u_mat.T @ rhs))
+        method = "tsvd(保留 {} 个)".format(int(keep.sum()))
+    residual = float(np.linalg.norm(operator @ solution - rhs))
+    if singular[-1] > 0:
+        condition = float(singular[0] / singular[-1])
+        condition_text = "{:.3g}".format(condition)
+    else:
+        condition = None
+        condition_text = "秩亏（最小奇异值为 0）"
+    return {"value": "Fredholm 第一类（{}）：条件数 {}，残差 {:.3g}，解范数 {:.3g}".format(
+                method, condition_text, residual, float(np.linalg.norm(solution))),
+            "numeric": float(np.linalg.norm(solution)), "precision": "numeric", "engine": "numpy",
+            "solution": [float(v) for v in solution], "residual": residual,
+            "singularValues": [float(v) for v in singular],
+            "conditionNumber": condition, "regularization": method}
+
+
+def _ieq_volterra(args):
+    """Volterra：K(t,s) 在 s>t 时为零，积分域 s ∈ [0,t]。"""
+    import numpy as np
+    kernel, rhs, n = _ieq_kernel(args)
+    weights = _ieq_weights(args, n)
+    lower = np.tril(kernel, k=0)  # 只保留 s <= t（行 t、列 s）
+    system = np.eye(n) - lower * weights[np.newaxis, :]
+    try:
+        solution = np.linalg.solve(system, rhs)
+    except np.linalg.LinAlgError:
+        raise RpcError("DOMAIN_ERROR", "Volterra 方程奇异", "检查下三角核")
+    residual = float(np.max(np.abs(system @ solution - rhs)))
+    return {"value": "Volterra 第二类解 x（前 8 点）：" + ", ".join(
+                "{:.6g}".format(float(v)) for v in solution[:8]) + "；残差 {:.3g}".format(residual),
+            "numeric": float(np.max(np.abs(solution))), "precision": "numeric", "engine": "numpy",
+            "solution": [float(v) for v in solution], "residual": residual}
+
+
+def _ieq_nystrom(args):
+    """Nyström：自定义求积节点/权重，可选与 exact 比较得出误差。"""
+    import numpy as np
+    kernel, rhs, n = _ieq_kernel(args)
+    weights = _ieq_weights(args, n)
+    system = np.eye(n) - kernel * weights[np.newaxis, :]
+    try:
+        solution = np.linalg.solve(system, rhs)
+    except np.linalg.LinAlgError:
+        raise RpcError("DOMAIN_ERROR", "Nyström 方程组奇异", "换节点或检查核")
+    residual = float(np.max(np.abs(system @ solution - rhs)))
+    exact = args.get("exact")
+    max_error = None
+    if exact is not None:
+        exact_values = np.array([float(v) for v in exact], dtype=float)
+        if exact_values.size != n:
+            raise RpcError("ARITY_MISMATCH", "exact 长度必须等于 n", "当前 " + str(exact_values.size))
+        max_error = float(np.max(np.abs(solution - exact_values)))
+    text = "Nyström 解 x（前 8 点）：" + ", ".join("{:.6g}".format(float(v)) for v in solution[:8])
+    text += "；残差 {:.3g}".format(residual)
+    if max_error is not None:
+        text += "；与精确解最大偏差 {:.3g}".format(max_error)
+    return {"value": text, "numeric": float(np.max(np.abs(solution))),
+            "precision": "numeric", "engine": "numpy", "solution": [float(v) for v in solution],
+            "residual": residual, "maxError": max_error}
+
+
+def _ieq_degenerate(args):
+    """退化核 K(t,s)=Σ a_k(t)b_k(s)：化 k×k 线性系统。"""
+    import numpy as np
+    rhs = np.array(need_number_list(need(args, "rhs"), "rhs"), dtype=float)
+    n = rhs.size
+    basis_a = np.array(need_matrix(need(args, "basisA")), dtype=float)
+    basis_b = np.array(need_matrix(need(args, "basisB")), dtype=float)
+    if basis_a.ndim != 2 or basis_b.ndim != 2:
+        raise RpcError("ARITY_MISMATCH", "basisA/basisB 必须是二维矩阵", "")
+    if basis_a.shape[0] != n or basis_b.shape[0] != n:
+        raise RpcError("ARITY_MISMATCH", "basisA/basisB 行数必须等于 n", "n=" + str(n))
+    if basis_a.shape[1] != basis_b.shape[1]:
+        raise RpcError("ARITY_MISMATCH", "basisA 与 basisB 的列数（k）必须一致",
+                       "当前 " + str(basis_a.shape) + " vs " + str(basis_b.shape))
+    weights = _ieq_weights(args, n)
+    k = basis_a.shape[1]
+    gram = np.eye(k) - (basis_b.T * weights) @ basis_a
+    try:
+        coefficients = np.linalg.solve(gram, (basis_b.T * weights) @ rhs)
+    except np.linalg.LinAlgError:
+        raise RpcError("DOMAIN_ERROR", "退化核系统奇异（I − BᵀWA 不可逆）", "")
+    solution = rhs + basis_a @ coefficients
+    operator = basis_a @ (basis_b.T * weights)  # 离散核 K = A·W·Bᵀ
+    full_residual = float(np.max(np.abs(rhs - (solution - operator @ solution))))
+    return {"value": "退化核（k={}）系数 {}".format(k, ", ".join("{:.6g}".format(float(v)) for v in coefficients))
+                    + "；解（前 8 点）：" + ", ".join("{:.6g}".format(float(v)) for v in solution[:8]),
+            "numeric": float(np.max(np.abs(solution))), "precision": "numeric", "engine": "numpy",
+            "solution": [float(v) for v in solution], "coefficients": [float(v) for v in coefficients],
+            "residual": full_residual, "rank": k}
+
+
+def cap_integral_eq(args):
+    op = (args.get("op") or "").lower()
+    if op in ("fredholm_first", "first_kind", "first"):
+        return _ieq_fredholm1(args)
+    if op in ("volterra",):
+        return _ieq_volterra(args)
+    if op in ("nystrom", "nyström"):
+        return _ieq_nystrom(args)
+    if op in ("degenerate", "degenerate_kernel"):
+        return _ieq_degenerate(args)
+    if op in ("fredholm_second", "second_kind", "second"):
+        return _ieq_fredholm2(args)
+    if op:
+        raise RpcError("NO_CAPABILITY", "未知 integral_eq op：" + op,
+                       "可用：fredholm_first/volterra/nystrom/degenerate（不传 op 为 Fredholm 第二类）")
+    return _ieq_fredholm2(args)
 
 
 def cap_fuzzy(args):
@@ -4404,47 +4848,281 @@ def cap_ml(args):
     return handler(args)
 
 
+# ── W13：fem 扩 op（mesh / variational / error / adaptive） ──
+
+def _arr1d(raw, label):
+    import numpy as np
+    if raw is None:
+        raise RpcError("ARITY_MISMATCH", label + " 缺失", "")
+    try:
+        arr = np.array([float(v) for v in raw], dtype=float)
+    except Exception:
+        raise RpcError("INVALID_ARGUMENT", label + " 必须是数字数组", "")
+    if arr.ndim != 1:
+        raise RpcError("INVALID_ARGUMENT", label + " 必须是一维数组", "")
+    if not np.all(np.isfinite(arr)):
+        raise RpcError("INVALID_ARGUMENT", label + " 含非有限值", "")
+    return arr
+
+
+def _fem_expr(text, default):
+    """把符号表达式编译成标量函数；缺省给常值。"""
+    import sympy as sp
+    if text is None or text == "":
+        return lambda x: float(default), None
+    if isinstance(text, (int, float)):
+        value = float(text)
+        return lambda x: value, None
+    x = sp.Symbol("x")
+    expr = symbolize(str(text))
+    func = sp.lambdify(x, expr, "numpy")
+    return (lambda v: float(func(v))), expr
+
+
+def _fem_grid(args):
+    """解析网格：mesh{a,b,nodes,grading}，兼容顶层 nodes/left/right。"""
+    import numpy as np
+    mesh = args.get("mesh")
+    if not isinstance(mesh, dict):
+        mesh = {}
+    # 注意：顶层的 left/right 是 Dirichlet 边界值，不是区间端点；端点只认 mesh.a / mesh.b
+    a = float(mesh.get("a") if mesh.get("a") is not None else 0.0)
+    b = float(mesh.get("b") if mesh.get("b") is not None else 1.0)
+    if not (b > a):
+        raise RpcError("INVALID_ARGUMENT", "网格要求 b > a", "当前 a={}，b={}".format(a, b))
+    count = int(mesh.get("nodes") or args.get("nodes") or 11)
+    if count < 3:
+        raise RpcError("ARITY_MISMATCH", "nodes 至少 3", "")
+    grading = float(mesh.get("grading") or args.get("grading") or 1.0)
+    if grading <= 0:
+        raise RpcError("INVALID_ARGUMENT", "grading 必须为正", "")
+    if abs(grading - 1.0) < 1e-12:
+        nodes = np.linspace(a, b, count)
+    else:
+        # 等比网格：第 i 个单元长度 h0 * grading^i
+        weights = np.array([grading ** i for i in range(count - 1)], dtype=float)
+        steps = np.concatenate(([0.0], np.cumsum(weights)))
+        nodes = a + (b - a) * steps / steps[-1]
+    return nodes
+
+
+def _fem_assemble(nodes, p_func, q_func, f_func):
+    """一维线性元装配：∫p u'v' + ∫q uv = ∫f v（p 为传导系数，q 为反应系数）。"""
+    import numpy as np
+    n = len(nodes)
+    stiff = np.zeros((n, n))
+    mass = np.zeros((n, n))
+    load = np.zeros(n)
+    for element in range(n - 1):
+        left, right = float(nodes[element]), float(nodes[element + 1])
+        h = right - left
+        mid = 0.5 * (left + right)
+        pv = float(p_func(mid))
+        qv = float(q_func(mid))
+        fv = float(f_func(mid))
+        local_k = pv / h * np.array([[1.0, -1.0], [-1.0, 1.0]])
+        local_m = qv * h / 6.0 * np.array([[2.0, 1.0], [1.0, 2.0]])
+        local_f = fv * h / 2.0 * np.array([1.0, 1.0])
+        for i in range(2):
+            load[element + i] += local_f[i]
+            for j in range(2):
+                stiff[element + i, element + j] += local_k[i, j]
+                mass[element + i, element + j] += local_m[i, j]
+    return stiff, mass, load
+
+
+def _fem_apply_dirichlet(matrix, load, left_value, right_value):
+    import numpy as np
+    n = matrix.shape[0]
+    matrix = matrix.copy()
+    load = load.copy()
+    for index, value in ((0, left_value), (n - 1, right_value)):
+        matrix[index, :] = 0.0
+        matrix[index, index] = 1.0
+        load[index] = float(value)
+    return matrix, load
+
+
+def _fem_solve(args, nodes=None):
+    import numpy as np
+    if nodes is None:
+        nodes = _fem_grid(args)
+    coefficients = args.get("coefficients")
+    if not isinstance(coefficients, dict):
+        coefficients = {}
+    p_func, _ = _fem_expr(coefficients.get("p", 1.0), 1.0)
+    q_func, _ = _fem_expr(coefficients.get("q", 0.0), 0.0)
+    if q_func(0.0) < 0:
+        pass  # 允许负反应系数，但会导致不定方程
+    source = args.get("source")
+    if source is None:
+        source = coefficients.get("f", 1.0)
+    f_func, _ = _fem_expr(source, 1.0)
+    left_value = float(args.get("left") if args.get("left") is not None else 0.0)
+    right_value = float(args.get("right") if args.get("right") is not None else 0.0)
+    stiff, mass, load = _fem_assemble(nodes, p_func, q_func, f_func)
+    system = stiff + mass
+    system, load = _fem_apply_dirichlet(system, load, left_value, right_value)
+    try:
+        solution = np.linalg.solve(system, load)
+    except np.linalg.LinAlgError:
+        raise RpcError("DOMAIN_ERROR", "有限元矩阵奇异", "检查 p 与 q 是否让方程退化")
+    return {"nodes": nodes, "stiff": stiff, "mass": mass, "load": load,
+            "system": system, "solution": solution}
+
+
+def _fem_mesh(args):
+    import numpy as np
+    nodes = _fem_grid(args)
+    gaps = np.diff(nodes)
+    return {"value": "网格 {} 节点 / {} 单元：h ∈ [{:.4g}, {:.4g}]，总长 {:.6g}".format(
+                len(nodes), len(nodes) - 1, float(gaps.min()), float(gaps.max()),
+                float(nodes[-1] - nodes[0])),
+            "numeric": float(len(nodes) - 1), "precision": "exact", "engine": "numpy",
+            "nodes": [float(v) for v in nodes], "elements": len(nodes) - 1,
+            "minH": float(gaps.min()), "maxH": float(gaps.max()),
+            "ratios": [float(gaps[i + 1] / gaps[i]) for i in range(len(gaps) - 1)][:10]}
+
+
+def _fem_variational(args):
+    import numpy as np
+    result = _fem_solve(args)
+    nodes, solution = result["nodes"], result["solution"]
+    stiff, mass, load = result["stiff"], result["mass"], result["load"]
+    energy = float(solution @ (stiff + mass) @ solution)
+    mid = len(nodes) // 2
+    return {"value": "变分形式装配 {}×{}：刚度范数 {:.6g}，质量范数 {:.6g}，载荷范数 {:.6g}，u(中)={:.6g}".format(
+                stiff.shape[0], stiff.shape[1], float(np.linalg.norm(stiff)),
+                float(np.linalg.norm(mass)), float(np.linalg.norm(load)), float(solution[mid])),
+            "numeric": float(solution[mid]), "precision": "numeric", "engine": "numpy+fem",
+            "solution": [float(v) for v in solution],
+            "stiffness": [[float(v) for v in row] for row in stiff],
+            "mass": [[float(v) for v in row] for row in mass],
+            "load": [float(v) for v in load],
+            "energy": energy, "nodes": [float(v) for v in nodes]}
+
+
+def _fem_error(args):
+    import numpy as np
+    exact_text = args.get("exact")
+    if not exact_text:
+        raise RpcError("ARITY_MISMATCH", "error 需要 exact 精确解表达式", '例如 exact:"x*(2-x)/2"')
+    exact_func, _ = _fem_expr(exact_text, 0.0)
+    import sympy as sp
+    x = sp.Symbol("x")
+    exact_expr = symbolize(str(exact_text))
+    derivative_func = sp.lambdify(x, sp.diff(exact_expr, x), "numpy")
+    coarse_levels = int(args.get("levelCount") or 4)
+    base_nodes = int(args.get("baseNodes") or 5)
+    rows = []
+    for level in range(coarse_levels):
+        count = base_nodes * (2 ** level)
+        mesh_spec = args.get("mesh") if isinstance(args.get("mesh"), dict) else {}
+        grid_a = float(mesh_spec.get("a", 0.0))
+        grid_b = float(mesh_spec.get("b", 1.0))
+        nodes = np.linspace(grid_a, grid_b, count)
+        solution = _fem_solve(args, nodes=nodes)["solution"]
+        exact_values = np.array([float(exact_func(float(v))) for v in nodes])
+        diff = solution - exact_values
+        trap = getattr(np, "trapezoid", None) or np.trapz
+        l2 = float(np.sqrt(abs(trap(diff ** 2, nodes))))
+        derivative_numeric = np.gradient(solution, nodes)
+        derivative_exact = np.array([float(derivative_func(float(v))) for v in nodes])
+        h1 = float(np.sqrt(abs(trap((derivative_numeric - derivative_exact) ** 2, nodes))))
+        rows.append({"nodes": count, "h": float(nodes[1] - nodes[0]), "l2": l2, "h1": h1})
+    rates = []
+    h1_rates = []
+    for i in range(1, len(rows)):
+        span = np.log(rows[i - 1]["h"] / rows[i]["h"])
+        if rows[i]["l2"] > 0 and rows[i - 1]["l2"] > 0:
+            rates.append(float(np.log(rows[i - 1]["l2"] / rows[i]["l2"]) / span))
+        if rows[i]["h1"] > 0 and rows[i - 1]["h1"] > 0:
+            h1_rates.append(float(np.log(rows[i - 1]["h1"] / rows[i]["h1"]) / span))
+    detail = "；".join("h={:.4g} L2={:.3g}".format(r["h"], r["l2"]) for r in rows)
+    l2_rate = float(np.mean(rates)) if rates else None
+    h1_rate = float(np.mean(h1_rates)) if h1_rates else None
+    return {"value": "误差估计：{}；L2 收敛阶 ≈ {}".format(
+                detail, "{:.2f}".format(l2_rate) if l2_rate is not None else "无法估计"),
+            "numeric": rows[-1]["l2"], "precision": "numeric", "engine": "numpy+fem",
+            "levels": rows, "l2Rate": l2_rate, "h1Rate": h1_rate,
+            "note": "H1 半范数用节点差商近似，阶数供量级参考"}
+
+
+def _fem_adaptive(args):
+    import numpy as np
+    rounds = int(args.get("rounds") or 4)
+    if rounds < 1 or rounds > 12:
+        raise RpcError("INVALID_ARGUMENT", "rounds 必须在 1..12", "")
+    nodes = _fem_grid(args)
+    history = []
+    for _ in range(rounds):
+        result = _fem_solve(args, nodes=nodes)
+        solution = result["solution"]
+        coefficients = args.get("coefficients")
+        if not isinstance(coefficients, dict):
+            coefficients = {}
+        p_func, _ = _fem_expr(coefficients.get("p", 1.0), 1.0)
+        q_func, _ = _fem_expr(coefficients.get("q", 0.0), 0.0)
+        source = args.get("source")
+        if source is None:
+            source = coefficients.get("f", 1.0)
+        f_func, _ = _fem_expr(source, 1.0)
+        indicators = []
+        r_func, _ = _fem_expr(coefficients.get("r", 0.0), 0.0)
+        for element in range(len(nodes) - 1):
+            left, right = float(nodes[element]), float(nodes[element + 1])
+            h = right - left
+            mid = 0.5 * (left + right)
+            lo, hi = max(element - 1, 0), min(element + 2, len(nodes) - 1)
+            second = (solution[hi] - 2.0 * solution[element] + solution[lo]) / h ** 2
+            first = (solution[element + 1] - solution[element]) / h
+            residual = abs(float(f_func(mid)) - float(p_func(mid)) * second
+                           - float(q_func(mid)) * first - float(r_func(mid)) * float(solution[element]))
+            indicators.append(residual * h ** 0.5)
+        history.append({"nodes": len(nodes), "maxIndicator": float(max(indicators)),
+                        "meanSolution": float(np.mean(solution)), "mid": float(solution[len(solution) // 2])})
+        target = int(np.argmax(indicators))
+        new_nodes = list(nodes)
+        new_nodes.insert(target + 1, 0.5 * (float(nodes[target]) + float(nodes[target + 1])))
+        nodes = np.array(new_nodes, dtype=float)
+    final = _fem_solve(args, nodes=nodes)["solution"]
+    mid = len(nodes) // 2
+    return {"value": "自适应加密 {} 轮：{} → {} 节点，u(中)={:.6g}".format(
+                rounds, history[0]["nodes"], len(nodes), float(final[mid])),
+            "numeric": float(final[mid]), "precision": "numeric", "engine": "numpy+fem",
+            "history": history, "nodeCount": len(nodes),
+            "nodes": [float(v) for v in nodes], "solution": [float(v) for v in final]}
+
+
 def cap_fem(args):
     import numpy as np
 
-    nodes = int(args.get("nodes") or 11)
-    if nodes < 3:
-        raise RpcError("ARITY_MISMATCH", "nodes 至少 3", "")
-    source = args.get("source")
-    left = float(args.get("left") if args.get("left") is not None else 0.0)
-    right = float(args.get("right") if args.get("right") is not None else 0.0)
-    if isinstance(source, list):
-        if len(source) != nodes:
-            raise RpcError("ARITY_MISMATCH", "source 长度必须等于 nodes", "")
-        f_nodes = np.array([float(v) for v in source])
-    else:
-        f_nodes = np.full(nodes, float(source) if source is not None else 1.0)
-    h = 1.0 / (nodes - 1)
-    a_mat = np.zeros((nodes, nodes))
-    b_vec = np.zeros(nodes)
-    for element in range(nodes - 1):  # 线性元，刚度 1/h·[[1,-1],[-1,1]]，载荷 3 点 Simpson
-        stiffness = np.array([[1.0, -1.0], [-1.0, 1.0]]) / h
-        idx = [element, element + 1]
-        for i in range(2):
-            for j in range(2):
-                a_mat[idx[i], idx[j]] += stiffness[i, j]
-        f_left, f_mid, f_right = f_nodes[element], 0.5 * (f_nodes[element] + f_nodes[element + 1]), f_nodes[element + 1]
-        local = (h / 6.0) * np.array([f_left + 4 * f_mid * 0.5, f_right + 4 * f_mid * 0.5])
-        b_vec[idx[0]] += h / 6.0 * (f_left + 2 * f_mid)
-        b_vec[idx[1]] += h / 6.0 * (2 * f_mid + f_right)
-    # Dirichlet 边界
-    for boundary, value in ((0, left), (nodes - 1, right)):
-        a_mat[boundary, :] = 0.0
-        a_mat[boundary, boundary] = 1.0
-        b_vec[boundary] = value
-    try:
-        solution = np.linalg.solve(a_mat, b_vec)
-    except np.linalg.LinAlgError:
-        raise RpcError("DOMAIN_ERROR", "有限元刚度矩阵奇异", "检查边界条件")
-    return {"value": "1D 泊松 FEM（{} 节点，h={:.4g}）：u(0)={:.4g}，u(0.5)={:.6g}，u(1)={:.4g}".format(
-                nodes, h, float(solution[0]), float(solution[nodes // 2]), float(solution[-1])),
-            "numeric": float(solution[nodes // 2]), "precision": "numeric", "engine": "numpy",
-            "solution": [float(v) for v in solution]}
+    op = (args.get("op") or "").lower()
+    if op in ("mesh", "grid"):
+        return _fem_mesh(args)
+    if op in ("variational", "variational_form", "assemble"):
+        return _fem_variational(args)
+    if op in ("error", "estimate"):
+        return _fem_error(args)
+    if op in ("adaptive", "refine", "amr"):
+        return _fem_adaptive(args)
+    if op:
+        raise RpcError("NO_CAPABILITY", "未知 fem op：" + op,
+                       "可用：mesh/variational/error/adaptive（不传 op 为 1D 泊松线性元）")
+
+    result = _fem_solve(args)
+    nodes, solution = result["nodes"], result["solution"]
+    mid = len(nodes) // 2
+    if not np.all(np.isfinite(solution)):
+        raise RpcError("DOMAIN_ERROR", "有限元解出现非有限值", "检查系数")
+    points = [(i, float(nodes[i]), float(solution[i]))
+              for i in range(0, len(nodes), max(1, len(nodes) // 5))]
+    detail = "；".join("u({:.4g})={:.6g}".format(x, u) for _, x, u in points)
+    return {"value": "1D 泊松 FEM（{} 节点，h={:.4g}）：{}".format(
+                len(nodes), float(nodes[1] - nodes[0]), detail),
+            "numeric": float(solution[mid]), "precision": "numeric", "engine": "numpy+fem",
+            "solution": [float(v) for v in solution],
+            "nodes": [float(v) for v in nodes]}
 
 
 def cap_actuarial(args):

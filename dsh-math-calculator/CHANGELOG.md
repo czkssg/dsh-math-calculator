@@ -4,6 +4,17 @@
 
 ## [未发布]
 
+### W13：PDE 与积分方程数值（ode_num / fem / integral_eq 各扩 op，12 项子能力）
+
+- `ode_num` 扩 4 个 op：`stiff`（Radau 隐式积分 + 数值 Jacobian 特征值算刚度比；单状态判不出时明说「不适用」，不硬给 `stiff=false`）、`events`（RK45 `dense_output` + 变号检测 + `brentq` 精化到 1e-12）、`bvp`（p*u'' + q*u' + r*u = f 的有限差分，Dirichlet/Neumann/Robin 三类边界，Neumann 用虚拟点法保持二阶）、`sl`（Sturm-Liouville 广义特征值 `eigh(A,B)`）；不带 op 仍是 RK45 初值问题。
+- `fem` 扩 4 个 op：`mesh`（等比网格 `grading`）、`variational`（返回 K/M/F 与能量）、`error`（与 `exact` 比 L2/H1 并给收敛阶）、`adaptive`（按单元残差二分加密）；不带 op 仍是 1D 泊松线性元。
+- `integral_eq` 扩 4 个 op：`fredholm_first`（SVD + Tikhonov/TSVD 正则化，秩亏时条件数报 `null` 而不是 `Infinity`）、`volterra`（下三角核）、`nystrom`（自定义 `quadWeights`，可与 `exact` 比误差）、`degenerate`（K = sum_k a_k(t) b_k(s) 化 k x k 系统）；不带 op 仍是 Fredholm 第二类。
+- 修掉 9 个真缺陷，最隐蔽的两个：`_fem_grid` 把顶层 `left`/`right`（其实是 Dirichlet 边界值）当成区间端点，网格恒退化为 [0,0]；Neumann 左边界既用了一阶差分又把符号写反，且 `apply_boundary` 第三参传数值 `0.0` 被当 falsy 走进右边界分支。另把 `_ieq_degenerate` 的残差从恒 0 的假计算改成真残差（I - B^T W A）。
+- 实测锚点：y' = -y 到 y=0.5 的时刻 ln2 = 0.693147；-u'' = 1 的中点 u = 1/8；左 Neumann 解析 (1-x^2)/2 逐点吻合；-u'' = lambda*u 的 lambda1 = 9.86879（pi^2 = 9.86960）；sin(pi*x) 的 FEM L2 收敛阶 2.02；Volterra 解 [1.5, 3.75, 7.125]；退化核解 [2, 2, 2]。
+- 接线：`kernelKeys` 与 `PARAMETER_SPEC` 各补 16 个参数（`event`/`bvp`/`sl`/`mesh`/`coefficients`/`exact`/`rounds`/`grading`/`regLambda`/`regTol`/`quadWeights`/`basisA`/`basisB`/`modeCount`/`levelCount`/`baseNodes`）——漏一个就会被 dispatch 静默丢弃，参数根本到不了内核。
+- 内核 `capabilities` 自述同步：三项的参数与 op 说明一并更新，否则「先查再用」会给出过期清单，AI 永远不知道新 op 存在。
+- `test-v3/r134-kernel-w13.mjs` 59 项全绿；`r126` 计数同步 ✓294 / ◐17 / ✗100、进入批次 86；`docs/子能力穷举清单.md` 的 #14/#32/#39 共 12 项转 ✓。
+
 ### 内核能力查询即 help：能力表退出技能文档
 
 - `{operation:"kernel", capability:"capabilities"}` 支持 `query`：按能力名 / 说明 / 领域子串过滤，返回 `{capabilities, total, query, expanded}`；省略 query 仍返回全部 72 项（向后兼容 r110/r111/r124）。

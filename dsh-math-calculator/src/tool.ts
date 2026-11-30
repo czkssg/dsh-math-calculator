@@ -714,6 +714,23 @@ const PARAMETER_SPEC = {
   singular: { type: 'boolean', description: 'verify：含奇异点或振荡时置 true，跳过互验（不是失败）' },
   conditionNumber: { type: 'number', description: 'verify：条件数 > 1e8 时放宽相对容差到 1e-6，并在说明里标注病态' },
   magnitude: { type: 'number', description: 'verify：显式指定结果量级，覆盖「按两值较大者推断」' },
+  // W13：ODE 边值/事件/特征值、FEM 网格与系数、积分方程正则化
+  event: { type: 'string', description: 'ode_num events：事件表达式，如 "y-0.5"' },
+  bvp: { type: 'json', description: 'ode_num bvp：{p,q,r,f,nodes,left:{type,value,alpha?},right:{...}}' },
+  sl: { type: 'json', description: 'ode_num sl：{nodes,modes,p,q,w}，Dirichlet 零边界' },
+  mesh: { type: 'json', description: 'fem mesh：{a,b,nodes,grading}；grading≠1 为等比网格' },
+  coefficients: { type: 'json', description: 'fem coefficients：{p,q,r}（可给符号表达式如 "1+x"）' },
+  exact: { type: 'json', description: 'fem error 的精确解表达式；integral_eq nystrom 的精确解数组' },
+  rounds: { type: 'integer', description: 'fem adaptive：加密轮数（1..12）' },
+  grading: { type: 'number', description: 'fem mesh：相邻单元长度比（默认 1）' },
+  regLambda: { type: 'number', description: 'integral_eq fredholm_first：Tikhonov 正则化参数' },
+  regTol: { type: 'number', description: 'integral_eq fredholm_first：TSVD 奇异值截断阈值' },
+  quadWeights: { type: 'json', description: 'integral_eq：求积权重数组（默认等权 1/n）' },
+  basisA: { type: 'json', description: 'integral_eq degenerate：核分解 a_k(t) 的矩阵（n×k）' },
+  basisB: { type: 'json', description: 'integral_eq degenerate：核分解 b_k(s) 的矩阵（n×k）' },
+  modeCount: { type: 'integer', description: 'ode_num sl：求前几个特征模态' },
+  levelCount: { type: 'integer', description: 'fem error：网格加密层数' },
+  baseNodes: { type: 'integer', description: 'fem error：最粗网格节点数' },
 } as const
 
 /** 插件名。 */
