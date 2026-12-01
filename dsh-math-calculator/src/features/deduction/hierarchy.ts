@@ -292,8 +292,8 @@ export function runHierarchy(input: HierarchyInput | undefined): HierarchyOutcom
   if (!isChain && !isTopology) {
     throw new CalcError(
       'missing_params',
-      'hierarchy 需要 levels/tree（等比链）或 nodes（自由拓扑）之一',
-      '等比链适合规整编制；不等比/跨级/兵种混合/缺编请用 nodes + parent。',
+      'hierarchy 需要 levels/tree（等比链）或 nodes（自由拓扑）之一；levels 是层级名称数组（如 ["师","团","营"]），不是层数',
+      '等比链：{hierarchy:{levels:["师","团","营"], tree:[3,3], base:10}}（tree 长度 = levels.length−1）；不等比/跨级/兵种混合/缺编用 nodes + parent。',
     )
   }
 

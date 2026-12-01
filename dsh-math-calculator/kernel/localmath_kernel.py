@@ -1040,7 +1040,7 @@ def _optimize_default(args):
 def _opt_bounds(n, raw, np):
     """把 bounds 参数规整成 n 维 (lo, hi) 列表；缺省为 (0, inf)。"""
     if raw is None:
-        return [(0.0, None)] * n
+        return [(0.0, float("inf"))] * n
     if isinstance(raw, list) and raw and isinstance(raw[0], list):
         if len(raw) != n:
             raise RpcError("ARITY_MISMATCH", "bounds 每个变量一组 [lo, hi]", "例如 [[0, 4], [0, 4]]")
@@ -1052,7 +1052,7 @@ def _opt_bounds(n, raw, np):
             hi = None if pair[1] is None else float(pair[1])
             out.append((lo, hi))
         return out
-    return [(0.0, None)] * n
+    return [(0.0, float("inf"))] * n
 
 
 def _optimize_integer(args):
@@ -1104,7 +1104,8 @@ def _optimize_integer(args):
             integrality[i] = 1
     try:
         res = milp(c=sign * cost, constraints=constraints, integrality=integrality,
-                   bounds=Bounds([b[0] for b in bounds], [b[1] for b in bounds]))
+                   bounds=Bounds([(-np.inf if b[0] is None else b[0]) for b in bounds],
+                                 [(np.inf if b[1] is None else b[1]) for b in bounds]))
     except Exception as exc:  # noqa: BLE001
         raise RpcError("DOMAIN_ERROR", "整数规划求解失败：" + str(exc), "检查约束是否可行")
     if res.x is None:
@@ -1667,6 +1668,9 @@ def cap_number_theory(args):
     if op == "nextprime":
         value = int(sp.nextprime(n))
         return {"value": str(value), "numeric": float(value), "precision": "exact", "engine": "sympy"}
+    if op == "":
+        raise RpcError("ARITY_MISMATCH", "number_theory 需要 op",
+                       "可用：factor/isprime/divisors/totient/nextprime/crt/contfrac/legendre/jacobi/primroot/dlog/diophantine")
     raise RpcError("NO_CAPABILITY", "未知 number_theory op：" + op,
                    "可用：factor/isprime/divisors/totient/nextprime/crt/contfrac/legendre/jacobi/primroot/dlog/diophantine")
 

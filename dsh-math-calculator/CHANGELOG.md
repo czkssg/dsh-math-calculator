@@ -4,6 +4,22 @@
 
 ## [未发布]
 
+### 修：整数规划全不可用 + topology 顶层参数被丢弃（第十批压测产物）
+
+一轮「真实场景」压测（蒸汽列车热力学、99 层编制、木星物理、方舟列车动能等 19 次调用）
+发现 1 个真缺陷与 3 处「参数说明与实现不一致」：
+
+| 问题 | 根因 | 修复 |
+|---|---|---|
+| 内核整数规划**全部失败**（`HiGHS Status 2: Model error`） | `_opt_bounds` 缺省返回 `(0.0, None)`，而 `scipy.optimize.Bounds` 的上界不接受 `None`（要 `np.inf`）——只要没显式给上界就必然报错 | 缺省改 `(0.0, inf)`；`Bounds(...)` 调用处再兜底 `None → ±inf`。实测 max `x=[2, 2] 目标 10`、min `x=[0, 0]` |
+| `topology` 的顶层 `kind` / `levels` 被**静默丢弃** | `tool.ts` 把 `kind`/`levels`/`area` 都声明成 structure 的顶层别名，但 `dispatch.ts` 的别名合并列表只有 `area` | 别名表补 `kind`/`levels`；顶层 `kind` 自动注入 `building`/`vehicle` 对象（嵌套漏写 `kind` 也能用） |
+| `hierarchy` 把「层数」当 `levels` 时提示含糊 | 入口 `missing_params` 只说「需要 levels/tree」，没点明 `levels` 是**名称数组** | 消息与 hint 补「levels 是层级名称数组（如 ["师","团","营"]），不是层数」+ 可复制示例 |
+| `kernel number_theory` 缺 `op` 时消息是「未知 number_theory op：」 | `op` 为空也落进「未知」分支 | 空 `op` 改报 `ARITY_MISMATCH`「number_theory 需要 op」，hint 列全部可用 op |
+
+**新增守护** `test-v3/r160-param-contract.mjs`（12 项）：MILP 默认无上界可解（max / min / 结构化
+`solution`）、显式 `null` 上界无界时给 `no_solution` 而非 `internal`、structure 三种写法（顶层 kind + 嵌套、
+扁平、规范嵌套）与载具扁平、`hierarchy` 数字 `levels` 的提示与 99 层 `3^99` 不溢出、数论缺 `op` 的 hint。
+
 ### 修：主动提醒的注入形状违反宿主契约（5 个会话日志整份无法加载）
 
 **事故**（2026-12-01，另一会话定位）：插件在 `agent/pre-step` 里往消息流追加提醒，

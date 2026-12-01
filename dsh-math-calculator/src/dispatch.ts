@@ -607,10 +607,16 @@ export function dispatchNew(operation: string, rawArgs: Record<string, unknown>)
       if (topologyBase === undefined) return withNotice(runTopology(inherit.args as never), inherit.note)
       /** 顶层别名并进 topology 对象（schema 声明了 area/massKg/fromPoint 等别名）。 */
       const mergedTopology = { ...topologyBase }
-      for (const key of ['area', 'massKg', 'speedKph', 'energyJ', 'energyPerKmJ', 'fromPoint', 'toPoint', 'obstacles', 'gridKm', 'safetyKm']) {
+      for (const key of ['kind', 'levels', 'area', 'massKg', 'speedKph', 'energyJ', 'energyPerKmJ', 'fromPoint', 'toPoint', 'obstacles', 'gridKm', 'safetyKm']) {
         if (mergedTopology[key] === undefined && inherit.args[key] !== undefined) mergedTopology[key] = inherit.args[key]
       }
       if (mergedTopology['world'] === undefined && inherit.args['world'] !== undefined) mergedTopology['world'] = inherit.args['world']
+      /** 顶层 kind 补进 building/vehicle 对象：schema 说 kind 是 structure 的顶层别名，
+       *  两种写法（扁平 / 嵌套漏 kind）都应能用，避免「不认识的 kind undefined」。 */
+      for (const slot of ['building', 'vehicle']) {
+        const node = mergedTopology[slot] as Record<string, unknown> | undefined
+        if (node !== undefined && node !== null && typeof node === 'object' && node['kind'] === undefined && typeof mergedTopology['kind'] === 'string') node['kind'] = mergedTopology['kind']
+      }
       return withNotice(runTopology(mergedTopology as never), inherit.note)
     }
 

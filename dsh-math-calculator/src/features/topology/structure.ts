@@ -142,5 +142,5 @@ export function assessStructure(input: BuildingInput | VehicleInput | undefined)
   }
   if (input.kind === 'building') return assessBuilding(input)
   if (input.kind === 'vehicle') return assessVehicle(input)
-  throw new CalcError('unknown_argument', '不认识的 kind「' + String((input as { kind?: string }).kind) + '」', '可用：building / vehicle。')
+  throw new CalcError('unknown_argument', '不认识的 kind「' + String((input as { kind?: string }).kind) + '」', '可用：building / vehicle。嵌套写法要把 kind 写在对象里：{building:{kind:"building",floors:10,footprintM2:800}}；扁平写法把 kind 放外面：{action:"structure",kind:"building",levels:10,area:800}。')
 }
