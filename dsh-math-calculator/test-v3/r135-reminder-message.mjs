@@ -56,7 +56,7 @@ try {
   assert('数据汇总类请求必须注入提醒', Array.isArray(out.messages) && out.messages.length === 2, String(out.messages && out.messages.length))
   const reminder = Array.isArray(out.messages) && out.messages.length === 2 ? out.messages[1] : {}
   assert('提醒消息有非空字符串 id', typeof reminder.id === 'string' && reminder.id.length > 0, String(reminder.id))
-  assert('提醒消息 role 是 system', reminder.role === 'system', String(reminder.role))
+  assert('提醒消息 role 是 user（user/message 通道只收 user）', reminder.role === 'user', String(reminder.role))
   assert('提醒消息有 source.kind（session-reference 会读它）', reminder.source && typeof reminder.source.kind === 'string' && reminder.source.kind.length > 0, JSON.stringify(reminder.source))
   assert('提醒消息 content 是块数组（mailbox 会对它 flatMap）', Array.isArray(reminder.content) && reminder.content.length > 0, JSON.stringify(reminder.content))
   const block = Array.isArray(reminder.content) ? reminder.content[0] : null

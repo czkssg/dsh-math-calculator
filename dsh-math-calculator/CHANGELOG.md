@@ -4,6 +4,71 @@
 
 ## [未发布]
 
+### 修：主动提醒的注入形状违反宿主契约（5 个会话日志整份无法加载）
+
+**事故**（2026-12-01，另一会话定位）：插件在 `agent/pre-step` 里往消息流追加提醒，
+写的是 `{ id, role: 'system', content: [块], source: { kind: 'system' } }`。
+宿主持久化成 `user/message` 事件时按 role 硬校验（`message must have role "user"`），
+第一条违规就中断 —— 于是**整份会话打不开**，且没有任何提示告诉用户是插件干的。
+全库 277 个会话日志中 5 个受影响、37 条注入记录（提醒文本共 7,927 字符）。
+
+**同一事故的第二个缺陷**：节流状态 `sessionStates` 只是进程内 `Map`，
+DSH 每次重启就清空 ——「每会话最多 3 次」实际变成「每进程最多 3 次」。
+ad4749dd 的 25 条记录正是「3 条一组 × 跨 7 个时段」的形状，用户完全感知不到。
+
+**本轮按《注入红线》把纪律落进代码**（12 条 MUST，逐条对应）：
+
+| 红线 | 改动 |
+|---|---|
+| M1 消息必须由宿主构造 | 动态取 `@deepseek-ai/dsh-llm` 的 `createUserMessage({content, source})`，role 与 id 由宿主补齐；`src/index.ts` 里手写 `role:` 字面量归零 |
+| M2 kind 带命名空间 | `source.kind = 'dsh-math-calculator:reminder'` |
+| M3 source 带 revision | `source.revision` = 提醒正文 sha1 前 12 位（同文案可判等） |
+| M4 幂等来自已提交历史 | 新增 `injectionUsage(messages)`，从消息上下文里数本插件注入的条数与字符，不再只靠内存 Map |
+| M5 只在 `enter` 且非空 | 原逻辑保留并加注释 |
+| M6 await 后复查 abort | `aborted(payload)` 在 next / 建文案 / 取构造器 / 返回前各查一次 |
+| M7 失败必须留痕 | 新增 `injectionLog(level, code, detail)`；原 `catch { return { kind: 'reject' } }` 改为先打 error 再降级 |
+| M8 双预算 | `DetectorConfig.maxCharsPerSession`（默认 **1200**）+ 次数上限，两道闸都查 |
+| M9 不自称系统消息 | 提醒首行 `【系统提示 · …】` → `【提示 · …】`（这条消息其实是 user 角色，显示在用户头像下） |
+| M10 总开关 | `DSH_MATH_CALC_NO_INJECT=1` 时不注册 pre-step（静态提示仍在） |
+| M11 失败降级不阻断 | 拿不到 `createUserMessage` 就 `return decision`，只打 `injection-degraded-to-section` 日志 |
+
+**顺带修掉报告里的 P0-4**：`test/hook.mjs` 三条历史失败断言拿 `String(块数组)` 断文案，
+得到 `[object Object]` —— 改成先 `filter(b => b.type === 'text')` 再拼接，该套件从 22/3 变 **25/0**。
+
+**新增守护** `test-v3/r159-injection-contract.mjs`（24 项）：静态扫描「`role:` 字面量 = 0」
+「注入走 createUserMessage」「总开关包住钩子注册」「catch 分支有留痕」，行为断言 role/id/kind/revision、
+文案不以「【系统」开头、历史已有 3 条不再注入、单条 1300 字符触发字符闸、aborted 不注入、
+空 messages / 非 enter 原样返回、成对反例（简单算术、已用过插件）。
+`r135` 17/0、`r150` 88/0、`r151` 46/0、`test/detector` 38/0、`test/triage` 50 项、`test/generalization` 42 项全过。
+### 修：纯三次方程解不出来（algebrite 给的是符号根，没退数值根）
+
+**来源**：压力测试第九批（蒸汽列车朋克 / 末日最小移动居所）。用户问「一万吨庇护所
+按 4:1:1 的长宽高，尺寸多大」，写成 `4*x*x*x = 10000`，工具回
+`错误[no_solution]: 这个方程没有找到实数解` —— 可 `x = 13.572088` 明摆着是解，
+而且 `x^3 = 8`、`x^3 - 2500 = 0`、`x*x*x = 8` 四种写法一起失败，`x^2 = 4` 却正常。
+
+**根因两层**：
+
+1. `Algebrite.roots` 对纯三次式给的是符号式 —— `x^3-8` 返回
+   `[-3/2+(-1)^(1/3)+1/2*i*3^(1/2), 3/2+(-1)^(1/3)-1/2*i*3^(1/2), -2*(-1)^(1/3)]`，
+   `parseRootList` 一个都认不出（`values` 为空）。旧代码只在结果串为空或 `[]` 时才退
+   `Algebrite.nroots`，符号式非空 → 永远不走数值根 → 误报「没有实数解」。
+2. `Algebrite.nroots` 的复根带尾部省略号（`-1.000000...-1.732051...*i`），
+   `parseComplex` 的正则认不出省略号，复根被丢（只修①会得到「1 个解」）。
+
+**改法**（`src/features/numeric/algebra.ts`）：`values` 初始化即解析，判据由
+「结果串为空 / `[]`」改成「`values.length === 0`」；`parseComplex` 先剥 `...` 再解析；
+删掉末尾那个已不可能走到的 `else { values = parseRootList(text) }` 分支。
+
+**顺手纠的文案**：原 notice 对所有含复根的方程一律说「解含复数根 —— 实数域内该方程无解」，
+把**有实根**的 `x^3 = 8`、`x^3 + x = 10` 也说成无解。改为按实数根个数分支：
+有实根时写「另有 N 个复数根（不在实数轴上）；要实数解就取其中的实根。」，
+全复根（如 `x^2 + 1 = 0`）才保留原文案。
+
+**实测**：`x^3 = 8` → `x = 2，x = -1-1.732051i，x = -1+1.732051i`；
+`4x^3 = 10000` → `x = 13.572088`（回代与 2500 差 < 0.01）；
+`x^2 = 4` → `x = -2，x = 2` 且无 notice。新增 `test-v3/r158-solve-cubic.mjs`（20 项）
+守护四种写法、复根语义、二次/一次/无解/恒等/多未知数回归与回代精度。
 ### 修：units 的四类缺口（采集报告 84 条失败里的真问题）
 
 **来源**：`D:/0cengxu/5-数学工具测试/使用频率采集结果/04_报告/终极反馈报告.md`

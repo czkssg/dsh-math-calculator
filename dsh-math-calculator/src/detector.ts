@@ -56,6 +56,8 @@ export interface DetectorConfig {
   maxPromptsPerSession: number
   /** 提醒后的冷却步数。默认 2。 */
   cooldownSteps: number
+  /** 每会话累计注入字符上限（次数上限管不住日志膨胀，必须有第二道闸）。默认 1200。 */
+  maxCharsPerSession: number
   /** 是否启用。默认 true。 */
   enabled: boolean
 }
@@ -66,6 +68,7 @@ export const DEFAULT_DETECTOR_CONFIG: DetectorConfig = {
   minDigitDensity: 0.04,
   maxPromptsPerSession: 3,
   cooldownSteps: 2,
+  maxCharsPerSession: 1200,
   enabled: true,
 }
 
@@ -817,17 +820,20 @@ export function buildReminderMessage(detection: DetectionResult): string {
    *
    * 注意措辞不出现「禁止」「必须」这类硬指令 —— 本插件的风格是
    * 「说明代价」，把选择权留给作者。
+   *
+   * ⚠️ 不写「【系统提示 …】」：这条消息在宿主里是 **user 角色**，会显示在
+   * 用户头像下。声称自己是系统消息既不真实，也让作者以为是自己说的。
    */
   const forced = detection.demandClass === 'forced'
   const lines: string[] = forced
     ? [
-        '【系统提示 · 这类计算建议用 math_execute】',
+        '【提示 · 这类计算建议用 math_execute】',
         '',
         '检测到涉及数据汇总/精确计算的需求。这类内容人工推容易出错，',
         '而且错了通常看不出来 —— 建议直接调用 math_execute：',
       ]
     : [
-        '【系统提示 · 数学计算器可用】',
+        '【提示 · 数学计算器可用】',
         '',
         '检测到这一段可能涉及数值计算。可以用 math_execute 而不是心算或估算：',
       ]

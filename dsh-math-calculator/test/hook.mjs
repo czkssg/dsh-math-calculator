@@ -77,11 +77,12 @@ console.log('-- 2. 钩子能插入提醒（计算需求）--')
     String(decision.messages.length))
 
   const reminder = decision.messages[decision.messages.length - 1]
-  assert('最后一条是提醒', reminder.role === 'system', reminder.role)
-  assert('提醒内容提到 math_execute', String(reminder.content).includes('math_execute'),
-    String(reminder.content).slice(0, 80))
-  assert('提醒内容提到公式/常数等能力',
-    /公式|常数|推演|高精度/.test(String(reminder.content)))
+  const reminderText = Array.isArray(reminder.content)
+    ? reminder.content.filter((b) => b && b.type === 'text').map((b) => String(b.text ?? '')).join('\n')
+    : String(reminder.content ?? '')
+  assert('最后一条是提醒', reminder.role === 'user', reminder.role)
+  assert('提醒内容提到 math_execute', reminderText.includes('math_execute'), reminderText.slice(0, 80))
+  assert('提醒内容提到公式/常数等能力', /公式|常数|推演|高精度/.test(reminderText), reminderText.slice(0, 80))
 }
 
 console.log('-- 3. 非计算需求不打扰 --')
@@ -156,8 +157,10 @@ console.log('-- 4b. 仅有系统提示时仍应提醒（关键回归）--')
   )
   assert('只有系统提示时仍插入提醒', decision.messages.length === 3, String(decision.messages.length))
   const reminder = decision.messages[decision.messages.length - 1]
-  assert('插入的是提醒', reminder.role === 'system' && String(reminder.content).includes('math_execute'),
-    String(reminder.content).slice(0, 60))
+  const reminderText = Array.isArray(reminder.content)
+    ? reminder.content.filter((b) => b && b.type === 'text').map((b) => String(b.text ?? '')).join('\n')
+    : String(reminder.content ?? '')
+  assert('插入的是提醒', reminder.role === 'user' && reminderText.includes('math_execute'), reminderText.slice(0, 60))
 }
 
 console.log('-- 4c. 正文提到 math_execute 也不算「用过」--')
