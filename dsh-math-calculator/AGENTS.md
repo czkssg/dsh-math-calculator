@@ -44,6 +44,7 @@ npm run preflight  # 自检（版本三处一致、清单声明等）
 全量测试：`npm run test:report`——逐套运行并写出 `test-v3/test-report.json`（AI 可直接读：
 逐套项数、总数、失败清单、最近运行时间）。改过 `src/` 必须先 `npm run build`。
 旧 `run-all-tests.mjs` 在部分环境会撞 `spawn EPERM`；以 `test:report` 为准。
+**全量测试交子代理执行**，主 AI 不自己跑；子代理只回报 `summaryText`（套件数 / 项数 / 全绿与否）、失败清单与 `test-report.json` 的 `generatedAt` 与路径，**不贴原始日志、不把完整 JSON 明细读进主上下文**（会大量消耗上下文）。
 
 ## 四、已知的坑（都踩过）
 
