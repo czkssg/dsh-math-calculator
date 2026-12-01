@@ -818,10 +818,9 @@ def cap_stats(args):
         alpha_level = float(args.get("alpha") if args.get("alpha") is not None else 0.05)
         rng = np.random.default_rng(seed)
         estimate = float(arr.mean() if stat_kind == "mean" else np.median(arr))
-        boot = np.empty(draws)
-        for i in range(draws):
-            sample = rng.choice(arr, size=arr.size, replace=True)
-            boot[i] = float(sample.mean() if stat_kind == "mean" else np.median(sample))
+        idx = rng.integers(0, arr.size, size=(draws, arr.size))
+        samples = arr[idx]
+        boot = samples.mean(axis=1) if stat_kind == "mean" else np.median(samples, axis=1)
         pct_lower, pct_upper = (float(v) for v in np.percentile(boot, [100 * alpha_level / 2, 100 * (1 - alpha_level / 2)]))
         basic_lower = 2 * estimate - pct_upper
         basic_upper = 2 * estimate - pct_lower
@@ -4119,15 +4118,15 @@ def _kriging_variogram(args):
     coords = points[:, :2]
     values = points[:, 2]
     n = values.size
-    pairs_lag = []
-    pairs_gamma = []
-    for i in range(n):
-        for j in range(i + 1, n):
-            lag = float(np.hypot(coords[i, 0] - coords[j, 0], coords[i, 1] - coords[j, 1]))
-            pairs_lag.append(lag)
-            pairs_gamma.append(0.5 * float(values[i] - values[j]) ** 2)
-    lags_all = np.array(pairs_lag)
-    gammas_all = np.array(pairs_gamma)
+    if n >= 2:
+        from scipy.spatial.distance import pdist
+        lags_all = pdist(coords)  # 上三角压缩距离，顺序同 np.triu_indices(n, 1)
+        iu = np.triu_indices(n, 1)
+        dv = values[:, None] - values[None, :]
+        gammas_all = 0.5 * dv[iu] ** 2
+    else:
+        lags_all = np.empty(0, dtype=float)
+        gammas_all = np.empty(0, dtype=float)
     span = float(np.max(lags_all)) if lags_all.size else 1.0
     bin_count = int(args.get("binCount") or min(8, max(2, n - 1)))
     if bin_count < 2:
@@ -12072,26 +12071,46 @@ def cap_cox(args):
 
     def evaluate(beta):
         risk = np.exp(sorted_covariates @ beta)
-        s0 = np.zeros(1)
-        s1 = np.zeros(feature_count)
-        s2 = np.zeros((feature_count, feature_count))
         score = np.zeros(feature_count)
         info = np.zeros((feature_count, feature_count))
         loglik = 0.0
-        for start, end in group_bounds:
-            for idx in range(start, end):
-                weight = risk[idx]
-                s0[0] += weight
-                s1 += weight * sorted_covariates[idx]
-                s2 += weight * np.outer(sorted_covariates[idx], sorted_covariates[idx])
-            deaths = int(sorted_events[start:end].sum())
-            if deaths == 0:
-                continue
-            mean = s1 / s0[0]
-            event_rows = sorted_covariates[start:end][sorted_events[start:end] == 1]
-            loglik += float(np.sum(event_rows @ beta)) - deaths * float(np.log(s0[0]))
-            score += np.sum(event_rows, axis=0) - deaths * mean
-            info += deaths * (s2 / s0[0] - np.outer(mean, mean))
+        if feature_count <= 32:
+            # 每组风险集 = 排序后 [0:end) 的前缀和，一次 cumsum 取代风险集内层循环
+            cs0 = np.cumsum(risk)
+            cs1 = np.cumsum(risk[:, None] * sorted_covariates, axis=0)
+            wouter = risk[:, None, None] * (sorted_covariates[:, :, None] * sorted_covariates[:, None, :])
+            cs2 = np.cumsum(wouter, axis=0)
+            for start, end in group_bounds:
+                e = end - 1
+                s0 = float(cs0[e])
+                s1 = cs1[e]
+                s2 = cs2[e]
+                deaths = int(sorted_events[start:end].sum())
+                if deaths == 0:
+                    continue
+                mean = s1 / s0
+                event_rows = sorted_covariates[start:end][sorted_events[start:end] == 1]
+                loglik += float(np.sum(event_rows @ beta)) - deaths * float(np.log(s0))
+                score += np.sum(event_rows, axis=0) - deaths * mean
+                info += deaths * (s2 / s0 - np.outer(mean, mean))
+        else:
+            s0 = np.zeros(1)
+            s1 = np.zeros(feature_count)
+            s2 = np.zeros((feature_count, feature_count))
+            for start, end in group_bounds:
+                for idx in range(start, end):
+                    weight = risk[idx]
+                    s0[0] += weight
+                    s1 += weight * sorted_covariates[idx]
+                    s2 += weight * np.outer(sorted_covariates[idx], sorted_covariates[idx])
+                deaths = int(sorted_events[start:end].sum())
+                if deaths == 0:
+                    continue
+                mean = s1 / s0[0]
+                event_rows = sorted_covariates[start:end][sorted_events[start:end] == 1]
+                loglik += float(np.sum(event_rows @ beta)) - deaths * float(np.log(s0[0]))
+                score += np.sum(event_rows, axis=0) - deaths * mean
+                info += deaths * (s2 / s0[0] - np.outer(mean, mean))
         return loglik, score, info
 
     beta = np.zeros(feature_count)
@@ -15328,11 +15347,67 @@ HANDLERS = {
 }
 
 
+# 四类重计算能力的事前规模阈值：超阈值只提示、不阻断（客户端仍保留 30s 超时兜底）。
+_KERNEL_SIZE_LIMITS = {
+    "linalg_square": 500,     # det/inv/eig/svd/norm 为 O(n^3)
+    "fft_points": 1 << 20,    # FFT 1,048,576 点
+    "mcmc_samples": 1000000,  # MCMC 总采样步数
+    "kriging_points": 2000,   # variogram O(n^2) / predict 求逆 O(n^3)
+}
+
+
+def _budget_notice(capability: str, a: dict):
+    """四类重计算能力的输入规模提示：超过阈值返回提示文案，否则 None。
+
+    只提示、不阻断——大输入本身合法，只是可能很慢；阈值用于提前告知调用方，
+    避免等到客户端 30s 超时被误判为内核卡死。任何异常都吞掉返回 None（提示不能影响计算）。
+    """
+    try:
+        if capability == "linalg":
+            op = str(a.get("op") or "").lower()
+            if op in ("inv", "det", "eig", "svd", "norm"):
+                matrix = a.get("matrix")
+                if isinstance(matrix, list) and matrix and isinstance(matrix[0], list):
+                    rows, cols = len(matrix), len(matrix[0])
+                    if max(rows, cols) > _KERNEL_SIZE_LIMITS["linalg_square"]:
+                        return "矩阵 {}×{} 较大，{} 为 O(n³)，可能耗时数十秒；建议降维/分块，注意客户端 30 秒超时。".format(rows, cols, op)
+        elif capability == "fft":
+            data = a.get("data")
+            if isinstance(data, list) and len(data) > _KERNEL_SIZE_LIMITS["fft_points"]:
+                return "FFT 输入 {} 点，超过 {}；超大变换建议离线批处理或分段。".format(len(data), _KERNEL_SIZE_LIMITS["fft_points"])
+        elif capability == "mcmc":
+            op = str(a.get("op") or "mh").lower()
+            total = 0
+            for key in ("steps", "samples", "particles"):
+                value = a.get(key)
+                if isinstance(value, (int, float)):
+                    total = max(total, int(value))
+            if op in ("rhat", "diagnostic", "convergence"):
+                chains = a.get("chains")
+                if isinstance(chains, list):
+                    total = max(total, sum(len(c) for c in chains if isinstance(c, list)))
+            if total > _KERNEL_SIZE_LIMITS["mcmc_samples"]:
+                return "MCMC 总采样约 {}，超过 {}；链过长会显著变慢，建议减少 steps/samples 或分批。".format(total, _KERNEL_SIZE_LIMITS["mcmc_samples"])
+        elif capability == "kriging":
+            samples = a.get("samplePoints")
+            if isinstance(samples, list) and len(samples) > _KERNEL_SIZE_LIMITS["kriging_points"]:
+                return "克里金样本 {} 个，超过 {}；variogram 为 O(n²)、predict 求逆为 O(n³)，可能数十秒。".format(len(samples), _KERNEL_SIZE_LIMITS["kriging_points"])
+    except Exception:  # noqa: BLE001
+        return None
+    return None
+
+
 def call(capability: str, args: dict) -> dict:
     handler = HANDLERS.get(capability)
     if handler is None:
         raise RpcError("NO_CAPABILITY", "未知能力：" + capability, "可用：" + ", ".join(HANDLERS))
-    return handler(args or {})
+    result = handler(args or {})
+    notice = _budget_notice(capability, args or {})
+    if notice and isinstance(result, dict):
+        result = dict(result)
+        existing = result.get("notice")
+        result["notice"] = (existing + " " + notice) if existing else notice
+    return result
 
 
 def handle(request: dict) -> dict:

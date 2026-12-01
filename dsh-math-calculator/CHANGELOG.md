@@ -4,6 +4,40 @@
 
 ## [未发布]
 
+### 性能：内核四类重计算输入加规模提示 + 三处热点向量化（GPU 评估 P1 落地）
+
+GPU 适配评估结论是「不建议 GPU 化、改走 P1 软件优化」。本轮落地其中风险可控的两项：
+
+- **规模提示（只提示不阻断）**：`kernel/localmath_kernel.py` 新增 `_KERNEL_SIZE_LIMITS`
+  （linalg 方阵 >500、FFT >2^20 点、MCMC 总采样 >1e6、kriging 样本 >2000）与 `_budget_notice`，
+  在 `call()` 里对超阈输入附加中文提示（透传 `outcome.notice` → 最终 `notice`），让调用方在
+  30 s 超时前就知道「这个规模会很慢」，避免被误判为内核卡死。大输入本身合法，仍照算。
+- **三处热点向量化（等价验证）**：`_kriging_variogram` 双 for → `pdist`+`triu_indices`；
+  `cap_stats` bootstrap → 一次 `rng.integers` 批量重采样；`cap_cox` 偏似然（特征 ≤32）→ 前缀 `cumsum`。
+  自检覆盖样本范围，结果与旧实现 allclose / 逐位一致。
+
+守护：`test-v3/r163-perf-budget.mjs`（15 项）——源码静态断言四个阈值与判据、端到端 linalg/fft
+的「小输入放行 + 大输入提示 + 提示不阻断」。BigNumber→float64 主路径因会降精度、破坏精确断言，
+本轮不改，待确认是否接受精度变化。
+
+### 测试：16 个能力的 27 个 op 子命令可复现锚点（r164，第十三批压测产物）
+
+能力级 74/74 已全覆盖，缺口在 op 粒度。盘点出 29 个未显式守护的 op（2 个为别名/待修文档，其余 27 个
+可立即给手算锚点），新增 `test-v3/r164-op-coverage.mjs`（27 项）：
+
+- linalg：svd 奇异值 4,3；norm Frobenius=5
+- stats：ttest_ind 同组 t=0 p=1；pearsonr r=1；spearmanr ρ=1；norm_ppf(0.975)=1.95996
+- number_theory：divisors(12)=6 个；nextprime(10)=11
+- special：bessely Y0(1)≈0.088257；erfc(1)≈0.157299；gamma(5)=24；digamma(1)=-γ≈-0.577216
+- combinatorics：5!=120；第一类 Stirling(4,2)=11；分拆 p(5)=7
+- nonparam：kstest 单点 D=0.5；sysid：AR(1) a≈0.5 R²=1
+- fuzzy：alpha_cut(0.5)=[0,1,1,1] 基数 3；survival：weibull 形状 k≈2.453
+- ML：logreg 线性可分系数>0 准确率 1；actuarial：rate=0 准备金 V0=1.71 V1=0.81
+- crypto：rsa 65^17 mod 3233=2790；signalproc：lowpass 直流增益 1、moving_average 中心=3
+- transform：ilaplace 1/s→Heaviside(t)、ifourier 返回符号；plot：surface 2×2 返回 SVG
+
+无 Python 时整套跳过并输出「通过 0，失败 0」。
+
 ### 测试：克里金/有限元/证明等 16 项领域能力的可复现锚点（r162，第十二批压测产物）
 
 与 r161 同类：这批能力都在内核 Python 里且不是顶层 operation，必须 `{ operation: "kernel", capability: "<名>", ... }` 路由。新增 `test-v3/r162-domain-coverage-2.mjs`（17 项），每条取一个可独立手算/解析锚点：
