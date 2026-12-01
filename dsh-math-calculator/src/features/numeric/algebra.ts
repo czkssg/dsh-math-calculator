@@ -279,10 +279,16 @@ export function solveEquation(engine: Engine, equation: string): AlgebraOutcome 
     text = ''
   }
 
-  /** 精确根失败或结果为空时，退回数值根。 */
-  let values: Array<number | { re: number; im: number }> = []
+  /**
+   * 精确根解析不出数值时也要退数值根。
+   *
+   * algebrite 对纯三次式（`x^3-8`、`x^3-2500`）给的是 `-2*(-1)^(1/3)` 这类符号式，
+   * parseRootList 一个都认不出 —— 旧逻辑只在 text 为空时才退 nroots，于是把
+   * 「有三个实/复根」误报成「没有实数解」。
+   */
+  let values: Array<number | { re: number; im: number }> = parseRootList(text)
   let numericNotice: string | undefined
-  if (text === '' || text === '[]') {
+  if (values.length === 0) {
     try {
       text = Algebrite.nroots(source, variable).toString()
       values = parseRootList(text)
@@ -303,8 +309,6 @@ export function solveEquation(engine: Engine, equation: string): AlgebraOutcome 
       values = scanned
       numericNotice = '这是超越方程：用数值扫描求的实根（范围 ±1e4，精度约 1e-9）。'
     }
-  } else {
-    values = parseRootList(text)
   }
 
   if (values.length === 0) {
@@ -318,7 +322,16 @@ export function solveEquation(engine: Engine, equation: string): AlgebraOutcome 
   const isComplex = values.some((v) => typeof v !== 'number')
   const shown = values.map((v) => (typeof v === 'number' ? String(v) : formatComplex(v)))
 
-  const complexNotice = isComplex ? '解含复数根 —— 实数域内该方程无解。' : undefined
+  /**
+   * 含复根 ≠ 实数域无解：`x^3=8` 有实根 2，另两个是复根。
+   * 旧文案一律说「实数域内无解」，把有实根的方程也说成无解（用户会被误导）。
+   */
+  const realCount = values.filter((v) => typeof v === 'number').length
+  const complexNotice = !isComplex
+    ? undefined
+    : realCount > 0
+      ? '另有 ' + (values.length - realCount) + ' 个复数根（不在实数轴上）；要实数解就取其中的实根。'
+      : '解含复数根 —— 实数域内该方程无解。'
   const notice = numericNotice === undefined
     ? complexNotice
     : complexNotice === undefined ? numericNotice : complexNotice + ' ' + numericNotice
@@ -520,7 +533,8 @@ function parseRootList(text: string): Array<number | { re: number; im: number }>
  * @returns 复数；解析失败返回 null
  */
 function parseComplex(text: string): { re: number; im: number } | null {
-  const cleaned = text.replace(/\s/g, '').replace(/\*i/g, 'i')
+  /** nroots 输出带尾部省略号（`1.732051...*i`），先剥掉再匹配。 */
+  const cleaned = text.replace(/\s/g, '').replace(/\.\.\./g, '').replace(/\*i/g, 'i')
   /** 纯虚数 `±1i` / `±ai` / `i`。 */
   const pureImag = /^([+-]?\d*\.?\d*)i$/.exec(cleaned)
   if (pureImag !== null) {
