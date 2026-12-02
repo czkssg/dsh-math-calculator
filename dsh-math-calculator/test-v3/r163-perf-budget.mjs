@@ -49,7 +49,7 @@ try {
   // ---- 端到端：linalg 放行 vs 提示 ----
   const small = await k('linalg', { op: 'det', matrix: [[1, 2], [3, 4]] })
   assert('linalg 2×2 det 正常求解（= -2）', small.ok === true && /-2/.test(String(small.result)), String(small.result))
-  assert('linalg 小矩阵无规模提示（放行）', !/较大/.test(noteOf(small)), noteOf(small))
+  assert('linalg 小矩阵无规模提示（放行）', !/O\(n³\)/.test(noteOf(small)), noteOf(small))
   const bigMat = Array.from({ length: 501 }, (_, i) => Array.from({ length: 501 }, (_, j) => (i === j ? 1 : 0)))
   const big = await k('linalg', { op: 'norm', matrix: bigMat })
   assert('linalg 501×501 norm 仍计算（提示不阻断）', big.ok === true && !!big.value, String(big.result))

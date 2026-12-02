@@ -4,6 +4,32 @@
 
 ## [未发布]
 
+### 修：复合单位显示被冷门单一名污染（第 5 次复发，黑名单改反向白名单）
+
+第十四批真实场景压测发现：`10 kN/m * (6 m)^2 / 8`、`45 kN*m` 显示成 `4.5e-40 foe`
+（超新星能量）或 `0.039… erauDonumOttoman`（奥斯曼面积）——数值对，但单位是 mathjs
+随手挑的冷门单一名，读者完全看不懂。
+
+- 根因：`src/core/format.ts` 的 `normalizeDisplayedUnit` 用黑名单 `OBSCURE_NAMES`
+  枚举（tonf/Ba/cfm/raddose…）抓冷门单位，而 mathjs 能挑的单位是无穷的，黑名单
+  永远追不上——这是同一坑第 5 次复发。
+- 修法：改**反向白名单**。补全标准量纲表（面积 m^2、体积 m^3、密度 kg/m^3），
+  新增常用单位保护集 `COMMON_DISPLAY_UNITS`（约百项，m/km/J/kJ/kN/m/s/km/h/mph…）；
+  判据改为「单一具名单位 + 该量纲有标准写法 + 名字不在保护集 → 归约到标准写法」。
+  `km/h`、`kJ`、`mph` 等用户常见或显式 `to` 的单位一律不动。
+- 细化（防回归）：cz 前缀的中文古制合成单位名（`担`→`cz1s68`）、用户命名空间单位（如 `zli`）
+  也必须受保护。做法是加 `!/^cz[0-9a-z]+$/`、`!/^cn[a-z]+$/` 两条正则豁免，并由 `src/service.ts`
+  的 `registerUnits` 在创建单位后调用 `registerProjectUnitName(name)` 登记到 `PROJECT_UNIT_NAMES`
+  集合（`src/core/format.ts` 导出）。注意数据表单位不能进保护集——`src/data/units.json` 本身收录了
+  `foe`，若把数据表名字都登记保护，`45 kN*m` 又会显示 4.5e-40 foe（踩过一次）。
+- 结果显示：以上表达式现在显示 `45000 J` / `45 kJ` / `36 m^2`；`45 kJ`、`1 kJ`、
+  `10 kN/m` 保持不变。
+
+守护：`test-v3/r165-unit-display.mjs`（20 项）——静态断言反向白名单与面积/体积键，
+成对断言「冷门单一名→标准写法」与「常见单位/显式 to 不被改」，并核对 `1 km/h`
+数值 = 0.27777778 m/s、正文已按 displayPrecision 截断（`value` 数据通道保留 BigNumber
+全精度，不作为显示守护对象）。
+
 ### 性能：内核四类重计算输入加规模提示 + 三处热点向量化（GPU 评估 P1 落地）
 
 GPU 适配评估结论是「不建议 GPU 化、改走 P1 软件优化」。本轮落地其中风险可控的两项：

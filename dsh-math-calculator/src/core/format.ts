@@ -289,6 +289,9 @@ const STANDARD_DIMENSION_UNITS: Record<string, string> = {
   '1,0,0,0,0,0,0,0,0': 'kg',
   '0,1,-1,0,0,0,0,0,0': 'm/s',
   '0,2,-2,0,0,0,0,0,0': 'm^2/s^2',
+  '0,2,0,0,0,0,0,0,0': 'm^2',
+  '0,3,0,0,0,0,0,0,0': 'm^3',
+  '1,-3,0,0,0,0,0,0,0': 'kg/m^3',
   '1,-1,-2,0,0,0,0,0,0': 'Pa',
   '1,2,-2,0,0,0,0,0,0': 'J',
   '1,2,-3,0,0,0,0,0,0': 'W',
@@ -297,8 +300,48 @@ const STANDARD_DIMENSION_UNITS: Record<string, string> = {
   '0,3,-1,0,0,0,0,0,0': 'm^3/s',
 }
 
+/** 用户会显式 to 的常用单位保护集：这些显示名一律不归约（见 normalizeDisplayedUnit）。 */
+const COMMON_DISPLAY_UNITS = new Set<string>([
+  'm','km','cm','mm','um','nm','mi','ft','in','yd','nmi','AU','ly','pc',
+  'kg','g','mg','t','lb','lbs','oz','ton','tonne','stone',
+  's','ms','min','h','hr','day','week','year',
+  'L','mL','gal','qt','pt','floz','m^3','cm^3',
+  'J','kJ','MJ','GJ','cal','kcal','Wh','kWh','BTU','erg','eV',
+  'W','kW','MW','GW','hp',
+  'N','kN','dyn','lbf','kgf',
+  'Pa','kPa','MPa','hPa','bar','atm','torr','psi','mmHg',
+  'K','degC','degF','degR',
+  'mol','mmol','kmol',
+  'A','mA','V','kV','mV','ohm','F','uF','nF','H','mH',
+  'Hz','kHz','MHz','GHz',
+  'rad','deg','sr','rpm',
+  'm/s','km/h','kmh','mph','kn','knot','ft/s','m/s^2',
+  'm^2','N*m','J/K','W/m^2','Pa*s','kg/m^3',
+  'C','cd','lm','lx','Bq','Gy','Sv','kat',
+  '\u91cc','\u62c5','\u4ea9','\u5c3a','\u5bf8','\u4e08','\u5347','\u6beb\u5347','\u516c\u91cc','\u5343\u514b','\u514b','\u5428','\u5c0f\u65f6','\u5206\u949f','\u79d2',
+])
+
+
 /**
- * 把被 mathjs 换过的单位显示归位到标准写法。
+ * ## 项目自注册单位名（2026-12-02 根治“冷门单一名”第 5 次复发）
+ *
+ * 中文古制单位走 FNV 合成名（担→cz1s68），units.json 数据单位与用户
+ * 命名空间单位（zli）也都是项目显式注册的。这些名字绝不能被当作
+ * “mathjs 挑的冷门单一名”归约——归约会让用户看不到自己指定的单位
+ * （r109 1 kg to 担、r82 1 zli 抓过）。
+ *
+ * 只有不在本集合的 mathjs 原生冷门单位（foe、erauDonumOttoman）
+ * 才归约到标准写法。集合由 engine / units service 在注册时填充。
+ */
+export const PROJECT_UNIT_NAMES = new Set<string>()
+
+/** 登记一个项目注册的单位名（供 engine / units service 注册时调用）。 */
+export function registerProjectUnitName(name: string): void {
+  if (name !== '') PROJECT_UNIT_NAMES.add(name)
+}
+
+/**
+ * 把被 mathjs 换过的单位显示归位。
  *
  * @param text - 原始显示文本（如 `11.18 mph`）
  * @param unit - mathjs Unit
@@ -354,9 +397,25 @@ export function normalizeDisplayedUnit(text: string, unit: any): string {
   const isSynthetic = SYNTHETIC.test(shown)
   const isSubstituted = SUBSTITUTED.some((name) => shown.includes(name))
   const isObscure = OBSCURE_NAMES.includes(shown)
-  if (!isSynthetic && !isSubstituted && !isObscure) return text
   const key = dims.join(',')
   const expected = STANDARD_DIMENSION_UNITS[key]
+  /**
+   * 单一具名单位 → 白名单反向判定（2026-12-02 第十四批压测）。
+   * 黑名单永远追不上 mathjs 会挑的冷门单一名：tonf/Ba/cfm 之后又冒出
+   * foe（超新星能量 1e44 J）与 erauDonumOttoman（奥斯曼面积单位）。
+   * 反向判定：显示是单一具名单位、量纲有标准写法、且该名不在常用单位保护集，
+   * 就归约到标准写法。保护集覆盖用户会显式 to 的常见单位，一律不改。
+   */
+  const NAMED_SINGLE = /^[A-Za-z_][A-Za-z0-9_]*$/
+  const isUnknownNamed =
+    NAMED_SINGLE.test(shown) &&
+    !/^cn[a-z]+$/.test(shown) &&
+    !/^cz[0-9a-z]+$/.test(shown) &&
+    expected !== undefined &&
+    shown !== expected &&
+    !COMMON_DISPLAY_UNITS.has(shown) &&
+    !PROJECT_UNIT_NAMES.has(shown)
+  if (!isSynthetic && !isSubstituted && !isObscure && !isUnknownNamed) return text
   if (expected === undefined) return topLevelObscureCheck(text, unit)
   /** 已是标准写法就不动。 */
   const matched = /^-?[\d.]+(?:e[+-]?\d+)?\s+(.+)$/i.exec(text.trim())

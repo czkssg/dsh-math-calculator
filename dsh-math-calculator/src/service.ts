@@ -33,6 +33,7 @@ import { evaluateOne } from './features/numeric/evaluate.js'
 import { convertUnits, describeUnit } from './features/numeric/units.js'
 import { runChainNumeric, type ChainSystem } from './features/formulas/chain-run.js'
 import type { FormulaEntry } from './features/formulas/query.js'
+import { registerProjectUnitName } from './core/format.js'
 
 /** 服务名（cordis 服务键）。 */
 export const MATH_ENGINE_SERVICE = 'mathEngine'
@@ -556,6 +557,7 @@ export function createMathEngineService(): MathEngineService {
         }
         try {
           entry.engine.math.createUnit(name, base === '' ? String(factor) : factor + ' ' + base)
+          registerProjectUnitName(name)
         } catch (error) {
           return failRegister('invalid_argument', 'createUnit 失败：' + name + '（' + (error instanceof Error ? error.message : String(error)) + '）', 'base 必须是已知单位（m/kg/s/…），无量纲请留空。')
         }
