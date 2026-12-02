@@ -300,6 +300,46 @@ const STANDARD_DIMENSION_UNITS: Record<string, string> = {
   '0,3,-1,0,0,0,0,0,0': 'm^3/s',
 }
 
+/**
+ * 数值尾数落在 [1,1000) 之外时按 SI 前缀重整显示（如 0.5787 MJ -> 578.7 kJ）。
+ * 只处理单一标准单位维度（STANDARD_DIMENSION_UNITS 命中且为单一标识符），复合单位不动。
+ */
+const SI_PREFIX_TIERS: Array<[string, number]> = [
+  ['G', 1e9], ['M', 1e6], ['k', 1e3], ['', 1], ['m', 1e-3], ['u', 1e-6], ['n', 1e-9], ['p', 1e-12],
+]
+
+/**
+ * 把尾数重排到 [1,1000) 的 SI 前缀显示（如 0.5787 MJ -> 578.7 kJ）。
+ * 只处理单一标准单位维度且单位名非标准写法的情形；显式 to 的标准单位不重整。
+ */
+export function rebalanceUnitPrefix(text: string, unit: any): string {
+  const trimmed = text.trim()
+  const sp = trimmed.indexOf(' ')
+  if (sp <= 0 || sp >= trimmed.length - 1) return text
+  const numStr = trimmed.slice(0, sp).trim()
+  const unitStr = trimmed.slice(sp + 1).trim()
+  if (!/^[A-Za-z]+$/.test(unitStr)) return text
+  const n = Number(numStr)
+  if (!Number.isFinite(n) || n === 0) return text
+  const abs = Math.abs(n)
+  if (abs >= 1 && abs < 1000) return text
+  const dims = unit?.dimensions
+  if (!Array.isArray(dims)) return text
+  const expected = STANDARD_DIMENSION_UNITS[dims.join(',')]
+  if (expected === undefined || !/^[A-Za-z]+$/.test(expected)) return text
+  if (unitStr === expected) return text
+  let baseVal: number
+  try { baseVal = Number(unit.toNumber(expected)) } catch { return text }
+  if (!Number.isFinite(baseVal) || baseVal === 0) return text
+  for (const [p, f] of SI_PREFIX_TIERS) {
+    const v = baseVal / f
+    if (Math.abs(v) >= 1 && Math.abs(v) < 1000) {
+      try { return String(unit.to(p + expected)) } catch { return text }
+    }
+  }
+  return text
+}
+
 /** 用户会显式 to 的常用单位保护集：这些显示名一律不归约（见 normalizeDisplayedUnit）。 */
 const COMMON_DISPLAY_UNITS = new Set<string>([
   'm','km','cm','mm','um','nm','mi','ft','in','yd','nmi','AU','ly','pc',
@@ -350,6 +390,7 @@ export function registerProjectUnitName(name: string): void {
 export function normalizeDisplayedUnit(text: string, unit: any): string {
   const dims = unit?.dimensions
   if (!Array.isArray(dims)) return text
+  text = rebalanceUnitPrefix(text, unit)
   /**
    * ⚠ 只有「用户没指定目标单位」时才归位。
    * `5 m/s to km/h` 的显示必须是 `18 km/h`——那是用户明确要的，

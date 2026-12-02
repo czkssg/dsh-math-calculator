@@ -4,6 +4,12 @@
 
 ## [未发布]
 
+### 修：单位显示不按 SI 前缀重整（0.5787 MJ 应为 578.7 kJ）
+
+- 缺陷：`0.5*1500kg*(100km/h)^2` 显示 “0.5787 MJ”（尾数 <1），mathjs 用固定前缀输出，不按量级选前缀。
+- 修复：`src/core/format.ts` 新增 `rebalanceUnitPrefix()`，`normalizeDisplayedUnit` 前置调用，把尾数重排到 [1,1000) 的 SI 前缀（G/M/k/空/m/u/n/p）；同时保护：单位名已是该量纲标准写法（`unitStr === expected`，如显式 `to J` 得到的 `J`）时原样保留，避免 `1 kWh to J` 被改成 `3.6 MJ`。
+- 守护：`test-v3/r166-unit-prefix.mjs`（12 项）：动能 578.7 kJ、`1 kWh to J`→3600000 J 不被改、45 kN*m→45 kJ 不动、1 km/h 不越界不动。
+
 ### 修：复合单位显示被冷门单一名污染（第 5 次复发，黑名单改反向白名单）
 
 第十四批真实场景压测发现：`10 kN/m * (6 m)^2 / 8`、`45 kN*m` 显示成 `4.5e-40 foe`
