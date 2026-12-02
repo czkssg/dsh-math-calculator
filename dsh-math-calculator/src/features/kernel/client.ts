@@ -22,6 +22,7 @@ import { spawn, type ChildProcess } from 'node:child_process'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { CalcError, type ErrorType } from '../../core/errors.js'
+import { runtimePythonPath } from './runtime.js'
 
 /** 插件与内核之间的契约版本：主版本相同即兼容，次版本只增不改。 */
 export const KERNEL_CONTRACT = '1.1'
@@ -31,6 +32,8 @@ const KERNEL_SCRIPT = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 
 
 /** 启动命令：python + 内核脚本（LOCALMATH_PYTHON 可覆盖解释器，便于多版本共存）。 */
 export function resolveKernelLaunch(): { command: string; args: string[] } {
+  const bundled = runtimePythonPath()
+  if (bundled !== null) return { command: bundled, args: [KERNEL_SCRIPT] }
   return { command: process.env['LOCALMATH_PYTHON'] ?? 'python', args: [KERNEL_SCRIPT] }
 }
 

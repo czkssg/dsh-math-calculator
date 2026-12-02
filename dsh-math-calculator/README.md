@@ -40,6 +40,25 @@ DSH（DeepSeek Harness）原生的**高精度数学计算器**插件，附带可
 
 ---
 
+## 可选：内置 Python 内核（Windows x64）
+
+插件启用的**首次**会在后台自动下载一份内置 Python 运行时（3.12.10 + sympy / numpy / scipy，约 **60 MB**，来源本仓库 GitHub Releases，附带 ghproxy 镜像回退），校验 sha256 后解压到
+`%LOCALAPPDATA%\dsh-math-calculator\kernel-runtime\v1.0.0-win-x64\`。**下载与安装全程有可见提醒**：
+
+- 开始：`[dsh-math-calculator] 首次启用：正在后台下载内置 Python 内核（约 60 MB…）`
+- 成功：`[dsh-math-calculator] 内置 Python 内核已就绪：<路径>`
+- 失败：`[dsh-math-calculator] 内置内核下载失败，已回退系统 Python / 内置能力：<原因>`
+
+| 环境变量 | 作用 |
+|---|---|
+| `DSH_MATH_CALC_AUTO_FETCH=0` | 关闭自动下载（回退系统 Python 或内置能力） |
+| `DSH_MATH_CALC_RUNTIME_DIR` | 指定现成的内核目录（离线部署 / 测试） |
+| `LOCALMATH_PYTHON` | 指定解释器（低于内置 runtime、高于系统 `python`） |
+
+**不装也能用**：内置的 872 条公式与 mathjs 精确/单位计算全部可用；只有依赖 sympy/numpy/scipy 的高阶能力（符号积分、解微分方程、大规模线代、FFT 等）在无内核时报 `unavailable`（不硬猜）。分发与打包细节见 [docs/内置内核分发.md](docs/内置内核分发.md)。
+
+---
+
 ## 文档
 
 | 文档 | 内容 |

@@ -4,6 +4,17 @@
 
 ## [未发布]
 
+### 新增：内置 Python 内核（Windows x64，首次启用自动下载）
+
+此前要用 sympy/numpy/scipy 的高阶能力（符号积分、解微分方程、大规模线代、FFT 等），用户须自备 Python + 三个科学计算库。现改为**插件首次启用时后台自动下载一份精简 runtime**，无需手工配环境。
+
+- 形态：CPython 3.12.10 embed + sympy 1.14 / numpy 2.5.5 / scipy 1.18.1；压缩包约 60.5 MB，解压约 165 MB；仅 win-x64。
+- 来源：本仓库 GitHub Releases（`kernel-runtime-v1.0.0`），带 ghproxy 镜像回退；sha256 + 字节数双校验，先解到 staging 再原子替换。
+- 目录：`%LOCALAPPDATA%\dsh-math-calculator\kernel-runtime\v1.0.0-win-x64\`（`DSH_MATH_CALC_RUNTIME_DIR` 可覆盖）。
+- 开关：`DSH_MATH_CALC_AUTO_FETCH=0` 关闭自动下载；`LOCALMATH_PYTHON` 指定解释器（优先级：内置 > LOCALMATH_PYTHON > 系统 python）。
+- 提醒（硬要求）：下载开始 / 成功 / 失败各一条 `console.warn`/`console.info`，绝不静默；失败只回退，不影响插件其它功能。
+- 代码：`src/features/kernel/runtime.ts`、`runtime-manifest.ts`、`src/features/kernel/client.ts`（`resolveKernelLaunch` 优先内置 runtime）、`src/index.ts`（apply 末尾后台触发）；打包脚本 `scripts/pack-kernel-runtime.mjs`；文档 `docs/内置内核分发.md`。
+- 回归：`test-v3/r170-kernel-runtime.mjs`。
 ### 修：内核 linalg 行列式/范数/奇异值溢出时吐裸字符串 "inf"
 
 一次性大压测（90 条常规+极端用例）发现：500×500 随机矩阵求 det，内核返回字符串 "inf"。数值确实溢出，但把非有限值当正常结果返回会误导调用方——`str(float('inf'))='inf'` 是**字符串**，绕过了 `_json_safe` 的 inf→null 归一，JS 侧 JSON.parse 照常能读，于是被当成有效数据。

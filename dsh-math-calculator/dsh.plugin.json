@@ -2,7 +2,7 @@
   "id": "dsh-math-calculator",
   "version": "3.2.2",
   "main": "lib/index.js",
-  "description": "DSH 原生数学与架空世界推演插件：高精度计算、803 条公式与关系图、常数与星球推演、对账与设定库、实体拓扑。",
+  "description": "DSH 原生数学与架空世界推演插件：高精度计算、803 条公式与关系图、常数与星球推演、对账与设定库、实体拓扑。可选内置 Python 内核：Windows x64 启用时自动下载约 60MB（来源 GitHub Releases，DSH_MATH_CALC_AUTO_FETCH=0 可关闭），未就绪时自动降级内置能力。",
   "engines": {
     "dsh": ">=0.1.1-rc.2 <0.4.0"
   },

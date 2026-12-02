@@ -67,6 +67,7 @@ npm run preflight  # 自检（版本三处一致、清单声明等）
 | **内核输出 Infinity/NaN** | `json.dumps` 默认写裸 `Infinity`/`NaN`，JS 的 `JSON.parse` 不接受 → 整条响应被丢弃，调用方只能等到 30 s 超时，看起来像内核卡死 | 内核写 stdout 前统一过 `_json_safe`（inf/nan → null）并 `allow_nan=False`；`numeric` 只放有限值；另注意 `str(float('inf'))='inf'` 是字符串，`_json_safe` 对字符串不生效——计算函数须自行 `np.isfinite` 检查（否则 linalg det/norm/svd 溢出会吐裸 `inf` 字符串，守护 r169） |
 | **注入消息手写形状** | `agent/pre-step` 里手写 `{ id, role: 'system', content, source:{kind:'system'} }`；宿主持久化成 `user/message` 时按 role 硬校验 → **整份会话打不开**，5 个日志 37 条记录报废，且提示语里看不出是插件干的 | 一律用宿主 `createUserMessage({content, source})` 构造，`source.kind` 带插件命名空间 + `revision`；幂等从已提交历史数（`injectionUsage(messages)`），不靠进程内 Map；`catch` 必须留痕并降级返回 decision。守护：`test-v3/r159-injection-contract.mjs`；全量会话校验 `npm run verify:sessions`（277 会话逐条验契约）|
 | **scipy 的 Bounds 不接受 None** | `_opt_bounds` 缺省返回 `(0, None)`，`Bounds(ub=[None])` 让 HiGHS 抛 `Model error`，整数规划**全部**不可用（压测第十批才发现，之前测试都给过显式 bounds） | 缺省用 `np.inf`（不是 `None`）；传给 `Bounds` 前统一 `None → ±inf`；守护 `test-v3/r160-param-contract.mjs` |
+| **`process.platform` 是 `win32`** | 与 manifest 的 `'win-x64'` 相拼得 `'win32-x64'`，永不相等 → 内置内核永远判 `unsupported`、静默不下载 | 平台标签先映射（`win32`→`win`）再拼 `arch`；守护 `test-v3/r170-kernel-runtime.mjs` |
 
 ## 五、文档索引
 

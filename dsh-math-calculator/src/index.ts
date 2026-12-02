@@ -19,6 +19,8 @@ import {
   shouldPromptNow,
   type DetectorConfig,
 } from "./detector.js"
+import { ensureKernelRuntime, runtimePythonPath } from "./features/kernel/runtime.js"
+import { KERNEL_RUNTIME } from "./features/kernel/runtime-manifest.js"
 
 const PLUGIN_NAME = "dsh-math-calculator"
 const TOOL_NAME = "math_execute"
@@ -355,6 +357,37 @@ export function apply(ctx: any): void {
       /* 注入失败不影响工具 */
     }
   }
+
+  // ── 内置 Python 内核：启用时后台准备（仅 Windows x64，首启自动下载 ~60MB）──
+  // 分发见 docs/内置内核分发.md：平台限 win-x64、来源本插件 GitHub Releases、
+  // DSH_MATH_CALC_AUTO_FETCH=0 可关闭、DSH_MATH_CALC_RUNTIME_DIR 可指定现成目录。
+  // 下载前、成功、失败各给一条用户可见提醒——下载不允许静默。
+  void (async () => {
+    try {
+      if (runtimePythonPath() !== null) return /* 已就绪，静默 */
+      if (process.platform !== "win32" || process.arch !== "x64") return
+      if (process.env["DSH_MATH_CALC_AUTO_FETCH"] === "0") {
+        console.info("[dsh-math-calculator] 已按 DSH_MATH_CALC_AUTO_FETCH=0 跳过内置内核下载（将回退系统 Python 或内置能力）。")
+        return
+      }
+      const sizeMb = Math.round(KERNEL_RUNTIME.size / 1048576)
+      console.warn(
+        "[dsh-math-calculator] 首次启用：正在后台下载内置 Python 内核（约 " +
+          String(sizeMb) +
+          " MB，来源本插件 GitHub Releases）。下载完成前不影响插件其它功能；如需取消，设 DSH_MATH_CALC_AUTO_FETCH=0 并重启。",
+      )
+      const result = await ensureKernelRuntime()
+      if (result.status === "installed") {
+        console.warn("[dsh-math-calculator] 内置 Python 内核已就绪：" + String(result.python))
+      } else if (result.status === "disabled" || result.status === "unsupported") {
+        console.info("[dsh-math-calculator] 未启用内置内核：" + String(result.error))
+      } else if (result.status === "failed") {
+        console.warn("[dsh-math-calculator] 内置内核下载失败，已回退系统 Python / 内置能力：" + String(result.error))
+      }
+    } catch (error) {
+      console.warn("[dsh-math-calculator] 内置内核准备过程出错（已忽略）：" + (error instanceof Error ? error.message : String(error)))
+    }
+  })()
 }
 
 /** cordis 插件名：必须与 package.json 的 name 一致（宿主用它去重与排序）。 */
