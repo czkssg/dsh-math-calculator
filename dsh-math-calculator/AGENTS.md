@@ -64,7 +64,7 @@ npm run preflight  # 自检（版本三处一致、清单声明等）
 | **中文单位直接映射到 SI 基准** | `担`（50 kg）映射成 `kg` → `1 担` 算成 `1 kg`，**差 50 倍** | 中文名注册成合成名（`cz<hash>`）并带 factor；直接映射基准会丢因子 |
 | **提示词承诺未验证** | 写「`1 kn` 一定行」，实际 `kn` 不存在 → AI 照做必失败 | 提示词里的每个例子都要有守护测试（`unit-symbols`） |
 | **改文件顺手改了行尾** | `src/detector.ts` 本是 LF，按「src 都是 CRLF」的假设写回，整文件 684 行全变，`git diff` 从 3 行膨胀到 1500 行，改动无从审阅 | 改已有文件前先 `git show HEAD:路径 \| python -c "…"` 数 `\r\n`；本仓库行尾并不统一（`dispatch.ts`/`tool.ts`/`CHANGELOG.md` 是 CRLF，`detector.ts`/`triage.ts`/`help.json`/`*.mjs` 是 LF） |
-| **内核输出 Infinity/NaN** | `json.dumps` 默认写裸 `Infinity`/`NaN`，JS 的 `JSON.parse` 不接受 → 整条响应被丢弃，调用方只能等到 30 s 超时，看起来像内核卡死 | 内核写 stdout 前统一过 `_json_safe`（inf/nan → null）并 `allow_nan=False`；`numeric` 只放有限值 |
+| **内核输出 Infinity/NaN** | `json.dumps` 默认写裸 `Infinity`/`NaN`，JS 的 `JSON.parse` 不接受 → 整条响应被丢弃，调用方只能等到 30 s 超时，看起来像内核卡死 | 内核写 stdout 前统一过 `_json_safe`（inf/nan → null）并 `allow_nan=False`；`numeric` 只放有限值；另注意 `str(float('inf'))='inf'` 是字符串，`_json_safe` 对字符串不生效——计算函数须自行 `np.isfinite` 检查（否则 linalg det/norm/svd 溢出会吐裸 `inf` 字符串，守护 r169） |
 | **注入消息手写形状** | `agent/pre-step` 里手写 `{ id, role: 'system', content, source:{kind:'system'} }`；宿主持久化成 `user/message` 时按 role 硬校验 → **整份会话打不开**，5 个日志 37 条记录报废，且提示语里看不出是插件干的 | 一律用宿主 `createUserMessage({content, source})` 构造，`source.kind` 带插件命名空间 + `revision`；幂等从已提交历史数（`injectionUsage(messages)`），不靠进程内 Map；`catch` 必须留痕并降级返回 decision。守护：`test-v3/r159-injection-contract.mjs`；全量会话校验 `npm run verify:sessions`（277 会话逐条验契约）|
 | **scipy 的 Bounds 不接受 None** | `_opt_bounds` 缺省返回 `(0, None)`，`Bounds(ub=[None])` 让 HiGHS 抛 `Model error`，整数规划**全部**不可用（压测第十批才发现，之前测试都给过显式 bounds） | 缺省用 `np.inf`（不是 `None`）；传给 `Bounds` 前统一 `None → ±inf`；守护 `test-v3/r160-param-contract.mjs` |
 

@@ -543,6 +543,12 @@ def cap_linalg(args):
                 "precision": "numeric", "engine": "numpy"}
     if op == "det":
         value = float(np.linalg.det(matrix))
+        if not np.isfinite(value):
+            raise RpcError(
+                "DOMAIN_ERROR",
+                "行列式数值溢出：{}×{} 矩阵的行列式超出双精度范围（|det| 可能远超 1e308）".format(int(matrix.shape[0]), int(matrix.shape[1])),
+                "可改用 rank / 条件数判断可逆性，或分块、对数行列式",
+            )
         return {"value": str(value), "numeric": value, "precision": "numeric", "engine": "numpy"}
     if op == "eig":
         values = np.linalg.eigvals(matrix)
@@ -552,10 +558,14 @@ def cap_linalg(args):
                 "precision": "numeric", "engine": "numpy", "count": len(real)}
     if op == "svd":
         values = np.linalg.svd(matrix, compute_uv=False)
+        if not np.all(np.isfinite(values)):
+            raise RpcError("DOMAIN_ERROR", "奇异值数值溢出：矩阵规模过大，双精度无法表示奇异值", "建议降维后再分解")
         return {"value": ", ".join(str(float(v)) for v in values), "numeric": float(values[0]),
                 "precision": "numeric", "engine": "numpy"}
     if op == "norm":
         value = float(np.linalg.norm(matrix))
+        if not np.isfinite(value):
+            raise RpcError("DOMAIN_ERROR", "范数数值溢出：矩阵规模过大，双精度无法表示范数", "建议降维或先做归一化")
         return {"value": str(value), "numeric": value, "precision": "numeric", "engine": "numpy"}
     if op == "rank":
         value = int(np.linalg.matrix_rank(matrix))

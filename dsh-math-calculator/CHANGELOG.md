@@ -4,6 +4,14 @@
 
 ## [未发布]
 
+### 修：内核 linalg 行列式/范数/奇异值溢出时吐裸字符串 "inf"
+
+一次性大压测（90 条常规+极端用例）发现：500×500 随机矩阵求 det，内核返回字符串 "inf"。数值确实溢出，但把非有限值当正常结果返回会误导调用方——`str(float('inf'))='inf'` 是**字符串**，绕过了 `_json_safe` 的 inf→null 归一，JS 侧 JSON.parse 照常能读，于是被当成有效数据。
+
+- 修复：`kernel/localmath_kernel.py` 的 `cap_linalg` 对 det / norm / svd 结果加 `np.isfinite` 检查，非有限即抛 `DOMAIN_ERROR` 并给建议（改用 rank / 条件数判断可逆，或分块、对数行列式），TS 侧映射为 `no_solution`。
+- 回归：新增 `test-v3/r169-kernel-finite.mjs`（9 项：静态源码检查 + det2x2/norm/svd 正常 + det500 报错，成对断言）。
+- 同批其余结论：15 条 FAIL 属探针写法或「该拒绝已拒绝」（1/0、0/0、log(0)、asin(2)、溢出、注入、未知 operation/能力/单位/分布等），2 条显示取舍（1 m³→1000 L、1000000 m 不缩写 km，数值均正确、不修），无其他产品缺陷。
+
 ### 测试：真实场景多域锚点 2（r168，第十七批压测）
 
 第二批 20 条物理/化学/天文/金融/概率/统计/内核场景压测，全部通过、无缺陷，固化为回归：单摆/库仑/声速/逃逸速度、摩尔浓度/理想气体、复利、单位 K/bar/eV、泊松/指数/卡方分布、线性回归、透镜方程，以及 Python 内核 integrate/combinatorics/number_theory/finance(BS/NPV)。附记：单摆须写 2*pi*sqrt(1 m / (9.81 m/s^2))——不加括号时 mathjs 左结合成 Hz²，sqrt 后为 Hz，属表达式歧义而非缺陷。r168 共 20 项全绿。
