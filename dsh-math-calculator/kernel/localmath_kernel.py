@@ -14104,7 +14104,7 @@ def cap_decomp(args):
     handler = dispatch.get(op)
     if handler is None:
         raise RpcError("NO_CAPABILITY", "未知 decomp op：" + op,
-                       "可用：tucker/rank/completion/contract/dictionary/rip/recovery")
+                       "可用：tucker/hosvd/rank/completion/contract/dictionary/rip/recovery")
     return handler(args)
 
 

@@ -78,6 +78,7 @@ npm run preflight  # 自检（版本三处一致、清单声明等）
 | **通胀参数三分口径** | `inflation_from_money_growth` / `inflation_rate_from_index` / `seigniorage_max_inflation` 输出的是百分数（12 表示 12%），而 `purchasing_power` / `real_interest_rate` 的 `inflation`、`cagan_money_demand` 的 `expected_inflation` 要小数（0.12）——直连差 100 倍且 `ok=true` 无提示 | 写公式先定口径、`unit` 明写「12 表示 12%」；pipeline 靠 dispatch 的 `PERCENT_OUTPUT_FORMULAS` 点名警告、不自动除 100（R12）；Cagan 的 `alpha` 是民众对货币的信任度（2~8），`100/alpha` 是铸币税最大化的通胀率。守护 r171 / r172 / r175 |
 | **EOL 记错写坏 JSON** | 以为 `src/data/formulas.json` 是 LF，按 LF 拼接追加 → `JSON.parse` 报 `Expected double-quoted property name in JSON at position ...`；实际 `formulas.json` / `model-chains.json` 是 **CRLF**，而 `help.json` / README / SKILL / setup-kernel / awareness.ts 是 LF | 追加前先 `t.includes("\r\n") ? "\r\n" : "\n"` 自适应；尾锚点按文件自身（formulas 用 ` }`+CRLF+`]`、chains 用 CRLF+` ]`+CRLF+`}`）；写坏先 `git checkout -- <文件>` 再按同一 EOL 重做。守护 r176 |
 | **多套比例口径混用** | support_ratio（劳动/非劳动）是 dependency_ratio（非劳动/劳动）的倒数；combined_ratio = loss_ratio + expense_ratio 是承保口径、不是赔付率；把「劳动人口占比」当「劳动参与率」会高估 | 写公式前先定分母与口径，unit 明写「0.6 表示 60%」；同族互点名（support_ratio desc 点名倒数是 dependency_ratio）。守护 r178 |
+| **以为性能热点还在、其实已向量化** | P1 调研报告列的 kriging 变差函数 / bootstrap / cox 风险集三重 for 循环，改前实测都已向量化（`pdist`+`triu_indices`、`rng.integers(size=(draws,n))`、`cumsum` 前缀和）——照报告直接改会白改甚至改坏 | 改性能前先读函数体确认循环还在，旧调研结论会随版本过时；本轮真正缺的是输入规模闸与大矩阵 BigNumber 求逆，守护 `test-v3/r179-perf-guards.mjs` |
 
 ## 五、文档索引
 

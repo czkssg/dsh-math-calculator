@@ -3,6 +3,17 @@
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 与 [语义化版本](https://semver.org/lang/zh-CN/)。
 
 ## [未发布]
+
+### 优化：性能 P1（输入规模闸 / 大矩阵双精度求逆 / decomp hosvd 别名）
+
+- **三处热点核查**：`_kriging_variogram` 已用 `pdist`+`triu_indices` 向量化、bootstrap 已用 `rng.integers(size=(draws,n))` 矩阵抽样、`cap_cox` 已用 `cumsum` 前缀和替代风险集内层循环——无需再改（P1 调研结论基于旧版本）。
+- **输入规模闸（只警告不阻断）**：`src/dispatch.ts` 新增并导出 `kernelScaleNotice(capability, args)`，在 kernel 结果 `.then` 里并入 `notice`。阈值：linalg 矩阵阶数 > 500、fft 序列长度 > 2^20、kriging 样本点 > 2000、mcmc 采样规模 max(particles,draws,chains) > 1e6；到阈值提示可能耗时数十秒、超过约 30 秒触发客户端超时、可降采样/分块，正常规模不打扰。
+- **大矩阵双精度**：`src/features/numeric/linalg.ts` 新增 `floatEngine`（mathjs number 模式，约 15 位）；`matrixProfile` 行/列超过符号阈值 `SYMBOLIC_DET_LIMIT`(8) 时求逆改走双精度并 `notice`；`solveLinearSystem` n>8 时 rank/lusolve 同改并 `notice`。≤8 阶仍走 algebrite 精确/符号路径。
+- **decomp hosvd**：内核早有 `"hosvd": _decomp_tucker` 分支（与 tucker 同实现），仅把错误提示的可用列表补上 `hosvd`；r179 断言 hosvd 与 tucker 结果一致。
+- **守护**：新增 `test-v3/r179-perf-guards.mjs`（18 项）：规模闸四分支成对断言、linalg 501 阶端到端提示且 det=1、12 阶求逆走双精度且值正确、8 阶无精度提示、hosvd 与 tucker 等价、内核提示列出 hosvd。
+- **验证**：r179 18/0、r173 19/0、r169 9/0、r111 31/0；doccheck 通过、preflight 八项通过。全量 **241 套 / 6215 项全绿（失败 0）· v3.2.2**（generatedAt 2026-12-03T17:21:47.652Z）。
+
+
 ### 新增：三个应用层配方（风险与保险 / 人口经济耦合 / 投入产出，14 条公式 + 3 条推演链 + 3 个 help 配方）
 
 - **缺口**：保险类公式库零条（actuarial 只在 Python 内核）；人口只有结构指标、没有「结构→经济」折算；投入产出只有 leontief_inverse 一条、算不出乘数与增加值率。

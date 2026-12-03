@@ -506,6 +506,44 @@ function withInheritedWorld(args: Record<string, unknown>): { args: Record<strin
  * @param note - 要追加的提示；空串表示不加
  * @returns 新结果
  */
+export function kernelScaleNotice(capability: string, args: Record<string, unknown>): string {
+  const tip = (n: number, what: string): string =>
+    '⚠ 规模提示：' + capability + ' 的' + what + '为 ' + n + '，较大——单次计算可能耗时数秒到数十秒，超过约 30 秒会触发客户端超时；如非必要可降采样或分块。'
+  if (capability === 'linalg' && Array.isArray(args['matrix'])) {
+    const rows = args['matrix'] as unknown[]
+    const first = rows[0]
+    const cols = Array.isArray(first) ? first.length : 0
+    const n = Math.max(rows.length, cols)
+    if (n > 500) return tip(n, '矩阵阶数')
+  }
+  if (capability === 'fft' && Array.isArray(args['data'])) {
+    const n = (args['data'] as unknown[]).length
+    if (n > 1048576) return tip(n, '序列长度（>2^20）')
+  }
+  if (capability === 'kriging' && Array.isArray(args['samplePoints'])) {
+    const n = (args['samplePoints'] as unknown[]).length
+    if (n > 2000) return tip(n, '样本点数')
+  }
+  if (capability === 'mcmc') {
+    const particles = Number(args['particles'] ?? 0)
+    const draws = Number(args['draws'] ?? 0)
+    const chains = Array.isArray(args['chains']) ? (args['chains'] as unknown[]).length : 0
+    const n = Math.max(particles, draws, chains)
+    if (n > 1000000) return tip(n, '采样规模')
+  }
+  return ''
+}
+
+/**
+ * 内核输入规模提示：只提醒不阻断（超时兜底仍是客户端 30 s）。
+ *
+ * 大矩阵 / 长序列 / 大样本会显著拖慢单次计算，提前告知调用方可降采样或分块；
+ * 只有确实超过阈值才返回文本，正常规模返回空串（不打扰）。
+ *
+ * @param capability - 内核能力名
+ * @param args - 已按白名单透传给内核的参数
+ * @returns 提示文本；规模正常时为空串
+ */
 function withNotice<T extends { result: string; value: unknown; notice?: string }>(outcome: T, note: string): T {
   if (note === '') return outcome
   return { ...outcome, notice: [outcome.notice, note].filter((line): line is string => typeof line === 'string' && line !== '').join('\n') }
@@ -1248,7 +1286,8 @@ export function dispatchNew(operation: string, rawArgs: Record<string, unknown>)
           }
           /** 内核自己的提示（如 mpc 的「控制量被 uMax 截断」）必须一起带出，否则调用方会把截断解当无约束最优。 */
           const innerNotice = typeof outcome.notice === 'string' ? outcome.notice : ''
-          const merged = [innerNotice, note ?? ''].filter((item) => item !== '').join('\n')
+          const scaleNote = kernelScaleNotice(capability, callArgs)
+          const merged = [innerNotice, scaleNote, note ?? ''].filter((item) => item !== '').join('\n')
           return merged === '' ? base : { ...base, notice: merged }
         })
         .catch((error: unknown) => {

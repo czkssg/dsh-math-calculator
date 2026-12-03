@@ -31,13 +31,16 @@ import type { Engine } from '../../core/engine.js'
 import { CalcError } from '../../core/errors.js'
 import { fmtNumber, FMT } from '../../core/format.js'
 import { singularValuesOf, rankOf } from '../../core/numeric.js'
-
+import { create, all } from 'mathjs'
 /** 线代结果。 */
 export interface LinalgOutcome {
   result: string
   value: unknown
   notice?: string
 }
+
+/** 双精度数值引擎：大矩阵求逆/解方程时避开 BigNumber 的符号精度开销（约 15 位有效数字）。 */
+const floatEngine = create(all, { number: 'number', precision: 64 })
 
 /** 把输入收敛成二维数组。 */
 export function toRows(matrix: unknown): number[][] {
@@ -320,6 +323,7 @@ export function matrixProfile(
 
   /** 逆矩阵（方阵且满秩）。 */
   let inverse: number[][] | null = null
+  let precisionNote = ''
   if (isSquare && Math.abs(rank - rowCount) < 1e-9) {
     try {
       /**
@@ -339,8 +343,15 @@ export function matrixProfile(
         }
       }
       if (!symbolicExact) {
-        const inv = engine.evaluate('inv(' + JSON.stringify(rows) + ')')
-        inverse = (inv as { toArray?: () => number[][] }).toArray?.() ?? (inv as number[][])
+        /** 超过符号阈值的大矩阵走双精度：BigNumber 的 inv 在数百阶时慢到不可用，双精度足够（约 15 位）。 */
+        if (rowCount > SYMBOLIC_DET_LIMIT) {
+          const inv = floatEngine.evaluate('inv(' + JSON.stringify(rows) + ')')
+          inverse = (inv as { toArray?: () => number[][] }).toArray?.() ?? (inv as number[][])
+          precisionNote = '矩阵 ' + rowCount + ' 阶超过符号阈值 ' + SYMBOLIC_DET_LIMIT + '，逆矩阵改用双精度浮点（约 15 位有效数字，末位可能不可信）'
+        } else {
+          const inv = engine.evaluate('inv(' + JSON.stringify(rows) + ')')
+          inverse = (inv as { toArray?: () => number[][] }).toArray?.() ?? (inv as number[][])
+        }
       }
     } catch {
       inverse = null
@@ -380,6 +391,7 @@ export function matrixProfile(
       nullity,
       inverse,
     },
+    ...(precisionNote !== '' ? { notice: precisionNote } : {}),
   }
 }
 
@@ -513,9 +525,12 @@ export function solveLinearSystem(
   }
 
   const n = rows.length
-  const coefficientRank = Number(engine.evaluate('rank(' + JSON.stringify(rows) + ')'))
+  /** 大方程组改双精度：BigNumber 的 rank/lusolve 在 n 阶以上会明显变慢，双精度足够（约 15 位）。 */
+  const bigSystem = n > SYMBOLIC_DET_LIMIT
+  const calcEngine = bigSystem ? floatEngine : engine
+  const coefficientRank = Number(calcEngine.evaluate('rank(' + JSON.stringify(rows) + ')'))
   const augmented = rows.map((row, i) => [...row, b[i]])
-  const augmentedRank = Number(engine.evaluate('rank(' + JSON.stringify(augmented) + ')'))
+  const augmentedRank = Number(calcEngine.evaluate('rank(' + JSON.stringify(augmented) + ')'))
 
   if (coefficientRank < augmentedRank) {
     throw new CalcError(
@@ -536,7 +551,7 @@ export function solveLinearSystem(
     }
   }
 
-  const solution = engine.evaluate('lusolve(' + JSON.stringify(rows) + ', ' + JSON.stringify(b) + ')')
+  const solution = calcEngine.evaluate('lusolve(' + JSON.stringify(rows) + ', ' + JSON.stringify(b) + ')')
   const arr = Array.isArray(solution)
     ? (solution as number[])
     : ((solution as { toArray?: () => number[] }).toArray?.() ?? [])
@@ -546,5 +561,6 @@ export function solveLinearSystem(
   return {
     result: '唯一解：' + named.join('，'),
     value: { solution: arr.map((v) => Number(Number(v).toFixed(10))), rank: coefficientRank, unique: true },
+    ...(bigSystem ? { notice: '方程组规模 ' + n + ' 阶超过符号阈值 ' + SYMBOLIC_DET_LIMIT + '，改用双精度浮点求解（约 15 位有效数字，末位可能不可信）' } : {}),
   }
 }
