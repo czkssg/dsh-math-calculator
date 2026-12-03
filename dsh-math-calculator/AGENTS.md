@@ -68,6 +68,13 @@ npm run preflight  # 自检（版本三处一致、清单声明等）
 | **注入消息手写形状** | `agent/pre-step` 里手写 `{ id, role: 'system', content, source:{kind:'system'} }`；宿主持久化成 `user/message` 时按 role 硬校验 → **整份会话打不开**，5 个日志 37 条记录报废，且提示语里看不出是插件干的 | 一律用宿主 `createUserMessage({content, source})` 构造，`source.kind` 带插件命名空间 + `revision`；幂等从已提交历史数（`injectionUsage(messages)`），不靠进程内 Map；`catch` 必须留痕并降级返回 decision。守护：`test-v3/r159-injection-contract.mjs`；全量会话校验 `npm run verify:sessions`（277 会话逐条验契约）|
 | **scipy 的 Bounds 不接受 None** | `_opt_bounds` 缺省返回 `(0, None)`，`Bounds(ub=[None])` 让 HiGHS 抛 `Model error`，整数规划**全部**不可用（压测第十批才发现，之前测试都给过显式 bounds） | 缺省用 `np.inf`（不是 `None`）；传给 `Bounds` 前统一 `None → ±inf`；守护 `test-v3/r160-param-contract.mjs` |
 | **`process.platform` 是 `win32`** | 与 manifest 的 `'win-x64'` 相拼得 `'win32-x64'`，永不相等 → 内置内核永远判 `unsupported`、静默不下载 | 平台标签先映射（`win32`→`win`）再拼 `arch`；守护 `test-v3/r170-kernel-runtime.mjs` |
+| **公式 `unit` 写「%」但 `expr` 没乘 100** | `okun_law` 的 `expr` 是 `-k*(g-p)`，得 0.005，`unit` 却写「百分点」→ 读成 0.5 个百分点，**差 100 倍**；全库另有 11 条 `%` 公式，口径各不相同 | 先定口径再写 `expr`：确实要百分数就在 `expr` 里乘 100，`unit` 统一写「%（12 表示 12%，不是 0.12）」；同族双口径（`dependency_ratio` 0.5 vs `old_age_dependency_ratio` 50）在两条 `desc` 里互相点名。守护 `test-v3/r171-formula-scale.mjs` |
+| **pipeline 串联两条口径不同的公式** | 上游 `inflation_from_money_growth` 给 12（百分数），下游 `purchasing_power` 的 `inflation` 要小数 0.12 → 100 元十年购买力算成 7.25e-9，`ok=true` 无任何提示 | `runPipelineSpec` 现会检查「上游百分数 → 下游小数参数」，命中时写进 `value.warnings` 与结果文本；**只警告不自动除 100**（自动换算等于替调用方猜口径）。守护 `test-v3/r172-pipeline-scale.mjs` |
+| **以为 `dimension` 缺失会让金额算错** | 静态扫出 464 个 `{}` + 378 个未声明，被当成「量纲校验失效」；实测 `"3000 元"`/`"3000 USD"`/`"200 万人"`/`"10 %"` 全在**解析阶段**就 `invalid_argument`，根本进不到量纲校验 | `dimension` 只管 SI 七基量（M L T I Theta J N），货币/人数/比率没有对应维度，标 `{}` 是对的；这类量一律用纯数字传，口径写进参数 `desc`。见 `docs/公式参数口径规则.md` |
+| **algebrite 求逆截断浮点** | `inv` 输出 `1.282051...` 带省略号，剥掉后只有 7 位有效数字，静默丢精度 | 含省略号时不采用 algebrite 结果，改走 mathjs 全精度；整数/有理仍走符号精确。守护 `test-v3/r173-formula-channel.mjs` |
+| **打包清单与代码 import 不同步** | 内核 `_graph_planarity` 里 `import networkx`，但 runtime 打包清单、manifest `packages`、`setup-kernel` 自检都只列 sympy/numpy/scipy → 装内置内核的用户调 planarity 报 `No module named networkx`，自检却报「依赖齐全」 | 打包清单、manifest、自检探测三处同源；守护要**真调该能力**（r146 planarity），不能只测三大件的 import |
+| **兜底路径压过显式配置** | `resolveKernelLaunch` 把内置 runtime 排在 `LOCALMATH_PYTHON` 之前，用户显式指定的解释器被静默忽略（排障/多版本共存全失效） | 显式环境变量优先，内置只兜底；守护 r123/r112 |
+
 
 ## 五、文档索引
 
@@ -92,6 +99,7 @@ npm run preflight  # 自检（版本三处一致、清单声明等）
 | [带拓扑的编制树规划](docs/带拓扑的编制树规划.md) | 编制树泛化 + 功能拓扑化的判断 |
 | [空间拓扑层规划](docs/空间拓扑层规划.md) | 地形/建筑/载具的几何与连通（未开工） |
 | [skills/world-deduction](skills/world-deduction/SKILL.md) | 给 AI 的技能文档（需随功能同步） |
+| **[公式参数口径规则](docs/公式参数口径规则.md)** | **写公式前看**：什么单位能进参数、`dimension` 管什么、百分数与货币怎么标、pipeline 口径警告 |
 
 ## 六、skill 必须同步
 

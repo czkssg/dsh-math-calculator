@@ -4,6 +4,48 @@
 
 ## [未发布]
 
+### 修：内置内核补 networkx、解释器优先级改为显式优先（runtime 1.0.1）
+
+**两个缺陷**：
+
+1. 内置 runtime 的依赖清单漏了 **networkx**——内核 `_graph_planarity` 里 `import networkx`，装了内置内核的用户调 `graph_alg` 的 `planarity` 会报 `No module named networkx`；`setup-kernel` 自检也只探 numpy/scipy/sympy 三包，把这种情况报成「依赖齐全」。
+2. `resolveKernelLaunch` 把内置 runtime 排在 `LOCALMATH_PYTHON` 前面，显式指定的解释器被静默忽略（r123「能覆盖解释器」断言因此失效）。
+
+**改动**：
+
+- runtime 升 1.0.1：`localmath-kernel-win-x64-1.0.1.tar.gz`，**67,552,945 字节**，sha256 `19feab8dbc274da62c3b0fca66b40b9c752ba1ba83037bc36fa88931e551168e`；补 networkx 3.7（删 `tests/` 与 `__pycache__`，4.6 MB）。比 1.0.0 多 4.09 MB。
+- `resolveKernelLaunch` 改为 **LOCALMATH_PYTHON > 内置 > 系统 python**——显式设置必须生效，内置只做兜底。
+- `scripts/pack-kernel-runtime.mjs` 打包清单、`src/features/kernel/runtime-manifest.ts` 的 `packages`、`scripts/setup-kernel.mjs` 自检探测三处同步为四项。
+- 守护调整：r123 断言改「四个包」；r135 转移矩阵行和偏差由 `=== 0` 放宽为 `< 1e-12`（浮点累加）；r112/r146 随显式优先与 networkx 转绿。
+- 文档：README、`docs/内置内核分发.md`（包列表/体积/tag/优先级）、AGENTS.md 踩坑表两行。
+
+**验证**：r112 11/0、r123 19/0、r135 63/0、r146 66/0、r170 26/0。
+
+
+### 修：应用层开工前的五处口径硬伤（默认值谎报 / 百分数差 100 倍 / 悬空链 / 矩阵出口 / 求逆精度）
+
+应用层评估（产品经理 + 计划建筑师 + 代码考古）指出：经济类 139 条公式「入库 ≠ 可用」，最贵的问题不是缺功能，是**接线处的口径**。本轮把可复现的五处全部修掉，每处配回归。
+
+- **默认值谎报**：只传 `population` 调 `fiscal_revenue`，返回的 `appliedOverrides` 却是 `["population","output_per_capita","tax_rate"]`，参数表三行全带 `*`（`*` 表示「本次调用覆盖了默认值」）——把公式默认值算成了调用方覆盖，违反「不猜」。
+  - 改法：`evaluateFormula` 增加可选第 6 参 `provided: ReadonlySet<string>`，只有显式传入的键才计入 `appliedOverrides` 与星号；`compileFormula` 把用户实参集合传进去，`evaluateFormulaBatch` 与系统链的语义不变。
+  - 实测：只传 `population` → `appliedOverrides: ["population"]`、仅该行带星、结果 600000000。
+- **百分数口径差 100 倍**：`inflation_from_money_growth` 输出 12（百分数），串进 `purchasing_power` 的 `inflation`（要小数 0.12）→ 100 元十年购买力算成 `7.25e-9`，`ok=true`、无任何提示。
+  - 数据层：6 条百分数公式的 `unit` 统一声明「%（12 表示 12%，不是 0.12）」并在 `desc` 前置口径说明；4 条小数公式声明「输出为小数」；`dependency_ratio`（0.5）与 `old_age_dependency_ratio`（50）在两条 `desc` 里互相点名「差 100 倍」。
+  - 真 bug：`okun_law` 的 `expr` 是 `-k*(g-p)`（得 0.005），`unit` 却写「百分点」→ 读成 0.5 个百分点，**差 100 倍**；已改为 `* 100`。
+  - 执行层：`runPipelineSpec` 检查「上游百分数 → 下游小数参数」，命中时在 `value.warnings` 与结果文本里给警告；**只警告、不自动除 100**（自动换算等于替调用方猜口径）。
+- **模型链引用不存在的公式 6 处**：`model-chains.json` 里 `tax_revenue` / `land_capacity` / `capacity_factor` / `learning_curve` / `transport_cost` / `ration_per_soldier` 在公式库里都不存在，`backtrace` 命中链时直接返回调用清单，要等执行到那一步才报错。
+  - 2 处改指向已有公式（`land_capacity` → `grain_yield_total`、`tax_revenue` → `fiscal_revenue`），4 处补新公式（产能爬坡、学习曲线、运输成本、人均口粮），公式库 872 → 876 条。
+  - `backtrace` 现校验链上每个公式 id，缺失时写入 `modelChain.missingFormulas` 并在 `notes` 里以 `⚠` 开头提示；渲染层把 `⚠` 行一并输出。当前 0 悬空。
+- **`leontief_inverse` 的矩阵出口**：全库唯一返回矩阵的公式，而公式通道只回标量，报错只说「请用 operation:matrix」，没人说得清矩阵从哪来。
+  - 报错 `hint` 与公式 `desc` 都改为可直接照抄的写法：`{operation:"matrix", matrix:[[1-A11,-A12],[-A21,1-A22]]}`，逆矩阵在返回的 `value.inverse`；并注明 `evaluate` 通道不能求逆（会报 `non_finite`）。
+- **`algebrite` 求逆截断浮点**：`inv` 输出 `1.282051...` 带省略号，剥掉后只剩 7 位有效数字且无提示。现改为含省略号时走 mathjs 全精度，整数/有理仍走符号精确。
+- **help 补 formula→formula 模板**：`recipe` 条目此前只有 world→derivation 的例子；新增 pipeline 两段串联示例，并写明「取上游数值只认 `value.result`」（`{{s1.value}}` 给的是整个结果对象、`{{s1.result}}` 是渲染文本，两者当参数传会分别报「需要数字」「单位串解析失败」）。
+
+**回归**：`test-v3/r171-formula-scale.mjs`（37 项，百分数/小数口径、`okun_law` 100 倍、同族互点名、默认值星号）、`test-v3/r172-pipeline-scale.mjs`（16 项，跨步警告成对断言、悬空链校验、静态扫 0 悬空）、`test-v3/r173-formula-channel.mjs`（19 项，矩阵出口、整数逆精确、help 模板可执行）。
+
+**文档**：新增 `docs/公式参数口径规则.md`（什么单位能进参数、`dimension` 只管 SI 七基量、货币/人数/比率用纯数字、pipeline 人工核口径的检查清单）；`AGENTS.md` 踩坑表加四行。
+
+
 ### 新增：内置 Python 内核（Windows x64，首次启用自动下载）
 
 此前要用 sympy/numpy/scipy 的高阶能力（符号积分、解微分方程、大规模线代、FFT 等），用户须自备 Python + 三个科学计算库。现改为**插件首次启用时后台自动下载一份精简 runtime**，无需手工配环境。
@@ -11,9 +53,9 @@
 - 形态：CPython 3.12.10 embed + sympy 1.14 / numpy 2.5.5 / scipy 1.18.1；压缩包约 60.5 MB，解压约 165 MB；仅 win-x64。
 - 来源：本仓库 GitHub Releases（`kernel-runtime-v1.0.0`），带 ghproxy 镜像回退；sha256 + 字节数双校验，先解到 staging 再原子替换。
 - 目录：`%LOCALAPPDATA%\dsh-math-calculator\kernel-runtime\v1.0.0-win-x64\`（`DSH_MATH_CALC_RUNTIME_DIR` 可覆盖）。
-- 开关：`DSH_MATH_CALC_AUTO_FETCH=0` 关闭自动下载；`LOCALMATH_PYTHON` 指定解释器（优先级：内置 > LOCALMATH_PYTHON > 系统 python）。
+- 开关：`DSH_MATH_CALC_AUTO_FETCH=0` 关闭自动下载；`LOCALMATH_PYTHON` 指定解释器（优先级：LOCALMATH_PYTHON > 内置 > 系统 python；1.0.1 起显式设置压过内置）。
 - 提醒（硬要求）：下载开始 / 成功 / 失败各一条 `console.warn`/`console.info`，绝不静默；失败只回退，不影响插件其它功能。
-- 代码：`src/features/kernel/runtime.ts`、`runtime-manifest.ts`、`src/features/kernel/client.ts`（`resolveKernelLaunch` 优先内置 runtime）、`src/index.ts`（apply 末尾后台触发）；打包脚本 `scripts/pack-kernel-runtime.mjs`；文档 `docs/内置内核分发.md`。
+- 代码：`src/features/kernel/runtime.ts`、`runtime-manifest.ts`、`src/features/kernel/client.ts`（`resolveKernelLaunch` 按 LOCALMATH_PYTHON > 内置 > 系统 python 依次尝试）、`src/index.ts`（apply 末尾后台触发）；打包脚本 `scripts/pack-kernel-runtime.mjs`；文档 `docs/内置内核分发.md`。
 - 回归：`test-v3/r170-kernel-runtime.mjs`。
 ### 修：内核 linalg 行列式/范数/奇异值溢出时吐裸字符串 "inf"
 
@@ -620,24 +662,24 @@ help 补一句 `direction:"upstream"` 看上游。
 - 内核 `capabilities` 自述同步：三项的参数与 op 说明一并更新，否则「先查再用」会给出过期清单，AI 永远不知道新 op 存在。
 - `test-v3/r134-kernel-w13.mjs` 59 项全绿；`r126` 计数同步 ✓294 / ◐17 / ✗100、进入批次 86；`docs/子能力穷举清单.md` 的 #14/#32/#39 共 12 项转 ✓。
 
-### 内核能力查询即 help：能力表退出技能文档
-
-- `{operation:"kernel", capability:"capabilities"}` 支持 `query`：按能力名 / 说明 / 领域子串过滤，返回 `{capabilities, total, query, expanded}`；省略 query 仍返回全部 72 项（向后兼容 r110/r111/r124）。
-- 中文关键词靠别名表展开：`排队` → `queue`、`证明` → `prover`/`proof`/`proofcheck`、`滤波` → `kalman`、`实验设计` → `doe`、`生存` → `survival`/`cox` 等约 50 条；`expanded` 记录展开出的英文关键词，一眼看清为什么命中。
-- `reference/kernel-capabilities.md` 由 9782 字符的能力参数表（71 行×3 列）改为 **1941 字符的查表指南**：怎么查、返回什么、两步走示例、降级语义、三组能力名单（只列名字）。参数一律现查——文档里的参数表必然过期，运行时才是唯一事实源。
-- `SKILL.md` 的 kernel 小节改成「先查再用」：查 `capabilities?query=`，把返回的 `params` 抄进下一次调用；全文 14166 → 14214 字符。
-- `test-v3/r140-kernel-help.mjs` 22 项：全量 72、英文/中文/无匹配三类查询、`expanded`、未知能力仍报 `unknown_subcommand`、`health` 回归、参考表 < 4000 字符且无参数表头、SKILL 仍讲 help。
-- `test-v3/skill-sync.mjs` 增错误码排除集：`unknown_subcommand` 这类形状像 operation，实际是 `error.type` 的取值，不排除就会因为文档里提了一个错误码而红。39 项全绿。
-
-### W12：一阶逻辑与证明搜索（`prover` 新能力，8 项子能力）
-
-- 新增 `prover` 能力，4 个 op：`resolve`（归结反驳）、`model_check`（有限域穷举 + 反例）、`csp`（约束满足）、`counterexample`。
-- 手写一阶逻辑前端，零新依赖：词法 → 解析（`iff` / `imp` 右结合 / `or` / `and` / 一元 / 原子）→ 消蕴含 → NNF → 绑定变量换名 → Skolem → 子句化 → 归结；含 MGU、因子化与上限（`maxSteps` 默认 64、`maxClauses` 200）。
-- `csp` 挂在 `optimize` 的 `domains` / `cspConstraints` 入口（新增路由，不触碰 LP/QP 分支）。
-- 三个真缺陷：① `forall x. P(x) -> Q(x)` 被解析成 `(forall x. P(x)) -> Q(x)`，量词作用域只到原子、x 变自由变量；② 前提与结论取反各自从 `sk1` 起编号，`exists x. P(x)` 的前提与 `~exists x. P(x)` 的结论拿到同一个 Skolem 常量，错误合一出假证明（改为共享计数器）；③ 前提自相矛盾时 `vacuous` 仍被判 `valid`。
-- 超限改报 `RESOURCE_EXHAUSTED`（domain > 5、谓词元组 > 12）——「调用方范围太大」不该说成「无解」。
-- 实测：苏格拉底三段论 `valid=true`、clauseCount=6，删掉前提即 `false`；排中律 / 全称例化 / 存在引入 / 变量换名均 `true`；`exists x. P(x) ⊬ forall x. P(x)`（步数 0）；K3 三色 `{a:0,b:1,c:2}`、K4 三色无解；前提矛盾 `vacuous=true` 且 `valid=false`。
-- `test-v3/r139-kernel-w12.mjs` 32 项全绿（含 LP 分支不被 csp 吞掉、LP 无解仍报 `no_solution` 的回归守护）。
+### 内核能力查询即 help：能力表退出技能文档
+
+- `{operation:"kernel", capability:"capabilities"}` 支持 `query`：按能力名 / 说明 / 领域子串过滤，返回 `{capabilities, total, query, expanded}`；省略 query 仍返回全部 72 项（向后兼容 r110/r111/r124）。
+- 中文关键词靠别名表展开：`排队` → `queue`、`证明` → `prover`/`proof`/`proofcheck`、`滤波` → `kalman`、`实验设计` → `doe`、`生存` → `survival`/`cox` 等约 50 条；`expanded` 记录展开出的英文关键词，一眼看清为什么命中。
+- `reference/kernel-capabilities.md` 由 9782 字符的能力参数表（71 行×3 列）改为 **1941 字符的查表指南**：怎么查、返回什么、两步走示例、降级语义、三组能力名单（只列名字）。参数一律现查——文档里的参数表必然过期，运行时才是唯一事实源。
+- `SKILL.md` 的 kernel 小节改成「先查再用」：查 `capabilities?query=`，把返回的 `params` 抄进下一次调用；全文 14166 → 14214 字符。
+- `test-v3/r140-kernel-help.mjs` 22 项：全量 72、英文/中文/无匹配三类查询、`expanded`、未知能力仍报 `unknown_subcommand`、`health` 回归、参考表 < 4000 字符且无参数表头、SKILL 仍讲 help。
+- `test-v3/skill-sync.mjs` 增错误码排除集：`unknown_subcommand` 这类形状像 operation，实际是 `error.type` 的取值，不排除就会因为文档里提了一个错误码而红。39 项全绿。
+
+### W12：一阶逻辑与证明搜索（`prover` 新能力，8 项子能力）
+
+- 新增 `prover` 能力，4 个 op：`resolve`（归结反驳）、`model_check`（有限域穷举 + 反例）、`csp`（约束满足）、`counterexample`。
+- 手写一阶逻辑前端，零新依赖：词法 → 解析（`iff` / `imp` 右结合 / `or` / `and` / 一元 / 原子）→ 消蕴含 → NNF → 绑定变量换名 → Skolem → 子句化 → 归结；含 MGU、因子化与上限（`maxSteps` 默认 64、`maxClauses` 200）。
+- `csp` 挂在 `optimize` 的 `domains` / `cspConstraints` 入口（新增路由，不触碰 LP/QP 分支）。
+- 三个真缺陷：① `forall x. P(x) -> Q(x)` 被解析成 `(forall x. P(x)) -> Q(x)`，量词作用域只到原子、x 变自由变量；② 前提与结论取反各自从 `sk1` 起编号，`exists x. P(x)` 的前提与 `~exists x. P(x)` 的结论拿到同一个 Skolem 常量，错误合一出假证明（改为共享计数器）；③ 前提自相矛盾时 `vacuous` 仍被判 `valid`。
+- 超限改报 `RESOURCE_EXHAUSTED`（domain > 5、谓词元组 > 12）——「调用方范围太大」不该说成「无解」。
+- 实测：苏格拉底三段论 `valid=true`、clauseCount=6，删掉前提即 `false`；排中律 / 全称例化 / 存在引入 / 变量换名均 `true`；`exists x. P(x) ⊬ forall x. P(x)`（步数 0）；K3 三色 `{a:0,b:1,c:2}`、K4 三色无解；前提矛盾 `vacuous=true` 且 `valid=false`。
+- `test-v3/r139-kernel-w12.mjs` 32 项全绿（含 LP 分支不被 csp 吞掉、LP 无解仍报 `no_solution` 的回归守护）。
 
 ### 技能拆分：能力参考表独立成文件（摆脱 SKILL.md 的 15000 字符上限）
 

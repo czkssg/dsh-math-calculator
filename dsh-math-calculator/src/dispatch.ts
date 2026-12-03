@@ -270,6 +270,51 @@ async function assertKernelCapability(capability: string): Promise<void> {
  * @returns 各步结果与执行轨迹
  * @throws CalcError 步骤声明非法（空、重名、缺依赖、有环）或步骤 op 不认识时
  */
+/**
+ * 百分数口径公式（输出「12 表示 12%」）。
+ *
+ * 与 formulas.json 里 unit 写 % 的条目对应。只用于 pipeline 跨步判断
+ * 「上游给 12、下游当 0.12 收」这种差 100 倍的接法 —— **不做自动换算**，
+ * 那等于替调用方猜口径（R12）。发现不一致就点名，让人自己补 ÷100。
+ */
+const PERCENT_OUTPUT_FORMULAS = new Set([
+  'mass_percent',
+  'inflation_from_money_growth',
+  'old_age_dependency_ratio',
+  'urbanization_rate',
+  'daylight_factor',
+  'water_recovery_closure',
+  'okun_law',
+])
+
+/** 参数 desc 里出现这些词，就认为该参数要 0.12 而不是 12。 */
+const DECIMAL_PARAM_HINTS = ['小数', '十进制']
+
+/**
+ * 收集一段 args 里所有 {{步骤名.字段}} 引用，并记下它落在哪个参数名下。
+ *
+ * @param value - 待扫描的值（可嵌套对象/数组）
+ * @param path - 当前路径；最后一段被当作参数名
+ * @param out - 输出集合
+ */
+function collectStepRefs(value: unknown, path: string[], out: Array<{ step: string; param: string }>): void {
+  if (typeof value === 'string') {
+    const pattern = /\{\{\s*([A-Za-z0-9_-]+)\./g
+    let match = pattern.exec(value)
+    while (match !== null) {
+      out.push({ step: match[1] ?? '', param: path[path.length - 1] ?? '' })
+      match = pattern.exec(value)
+    }
+    return
+  }
+  if (Array.isArray(value)) {
+    for (let index = 0; index < value.length; index += 1) collectStepRefs(value[index], [...path, String(index)], out)
+    return
+  }
+  const record = asRecord(value)
+  if (record !== undefined) for (const [key, item] of Object.entries(record)) collectStepRefs(item, [...path, key], out)
+}
+
 async function runPipelineSpec(args: Record<string, unknown>): Promise<DispatchOutcome> {
   const rawSteps = args['workflow']
   if (!Array.isArray(rawSteps) || rawSteps.length === 0) {
@@ -308,9 +353,37 @@ async function runPipelineSpec(args: Record<string, unknown>): Promise<DispatchO
   }
   const outputs = new Map<string, unknown>()
   const records: Array<{ step: string; op: string; result: string; value: unknown }> = []
+  /** 公式 id → 只吃小数的参数名（desc 里写了「小数」的那些）。 */
+  const decimalParams = new Map<string, Set<string>>()
+  for (const entry of dataOf<Array<Record<string, unknown>>>('formulas', 'formulas.json', [])) {
+    const params = asRecord(entry['params'])
+    if (params === undefined) continue
+    const names = new Set<string>()
+    for (const [paramName, spec] of Object.entries(params)) {
+      const desc = String((asRecord(spec) ?? {})['desc'] ?? '')
+      if (DECIMAL_PARAM_HINTS.some((hint) => desc.includes(hint))) names.add(paramName)
+    }
+    if (names.size > 0) decimalParams.set(String(entry['id']), names)
+  }
+  /** 步骤名 → 它输出百分数的公式 id。 */
+  const upstreamPercent = new Map<string, string>()
+  const scaleWarnings: string[] = []
   for (const name of plan.order) {
     const step = steps.find((item) => item.as === name)
     if (step === undefined) continue
+    /** 跨步标度检查（见 PERCENT_OUTPUT_FORMULAS 注释）：只点名，不自动换算。 */
+    const stepRefs: Array<{ step: string; param: string }> = []
+    collectStepRefs(step.args ?? {}, [], stepRefs)
+    const currentFormulaId = typeof (step.args ?? {})['formula'] === 'string' ? String((step.args ?? {})['formula']) : ''
+    for (const ref of stepRefs) {
+      const upstreamId = upstreamPercent.get(ref.step)
+      if (upstreamId === undefined) continue
+      if (decimalParams.get(currentFormulaId)?.has(ref.param) !== true) continue
+      scaleWarnings.push(
+        '⚠ 口径不一致：' + ref.step + '（' + upstreamId + '）输出的是百分数（12 表示 12%），而 ' + name +
+        ' 的参数 ' + ref.param + ' 要的是小数（0.12）——直接接会差 100 倍，请先除 100，或改用小数口径的公式。',
+      )
+    }
     const callArgs = resolveRefs(step.args ?? {}, outputs) as Record<string, unknown>
     // op 可以是 operation 名，也可以直接写内核能力名（integrate/survival/…）：
     // 前者在 dispatchNew 里命中，后者回退到 kernel 分支。名字是否真能用交给内核判别，
@@ -348,8 +421,13 @@ async function runPipelineSpec(args: Record<string, unknown>): Promise<DispatchO
     }
     outputs.set(name, { value: outcome.value, result: outcome.result })
     records.push({ step: name, op: step.op, result: outcome.result, value: outcome.value })
+    if (step.op === 'formula' && typeof callArgs['formula'] === 'string' && PERCENT_OUTPUT_FORMULAS.has(callArgs['formula'])) upstreamPercent.set(name, callArgs['formula'])
   }
   const lines = ['═══ 编排（' + records.length + ' 步）═══', '', '  顺序：' + plan.order.join(' → ')]
+  if (scaleWarnings.length > 0) {
+    lines.push('')
+    for (const warning of scaleWarnings) lines.push('  ' + warning)
+  }
   for (const record of records) {
     const head = record.result.split('\n').map((line) => line.trim()).filter((line) => line !== '')[0] ?? ''
     lines.push('  ' + record.step + '（' + record.op + '）→ ' + head.slice(0, 100))
@@ -358,7 +436,7 @@ async function runPipelineSpec(args: Record<string, unknown>): Promise<DispatchO
   lines.push('', '  末步 ' + last.step + ' 结果：', last.result.split('\n').map((line) => '    ' + line).join('\n'))
   return {
     result: lines.join('\n'),
-    value: { steps: records, order: plan.order, edges: plan.edges, trace: plan.trace, last: last.value },
+    value: { steps: records, order: plan.order, edges: plan.edges, trace: plan.trace, last: last.value, warnings: scaleWarnings },
   }
 }
 
@@ -1344,6 +1422,8 @@ export function dispatchNew(operation: string, rawArgs: Record<string, unknown>)
         lines.push('  ' + result.modelChain.steps.map((s, i) => (i + 1) + '. ' + s.label + '（' + s.op + (s.action !== undefined ? ':' + s.action : '') + (s.kind !== undefined ? ' kind=' + s.kind : '') + '）').join('\n  '))
         lines.push('', '  需你给的参数：' + result.modelChain.needs.join('、'))
         lines.push('', '  可执行：' + result.modelChain.calls.map((c) => JSON.stringify(c)).join(' → '))
+        /** 链里引用了公式库里没有的公式时 notes 里有一条 ⚠，渲出来——只留在 value 里没人看得到。 */
+        for (const note of result.notes) if (note.startsWith('⚠')) lines.push('', '  ' + note)
       } else if (result.matches.length === 0) lines.push('  ' + result.notes[0])
       else {
         lines.push('  命中公式：' + result.matches.map((m) => m.name).join('、'))

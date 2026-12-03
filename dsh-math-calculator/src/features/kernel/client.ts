@@ -30,11 +30,21 @@ export const KERNEL_CONTRACT = '1.1'
 /** 内核脚本位置：lib/features/kernel → 项目根 → kernel/。 */
 const KERNEL_SCRIPT = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', 'kernel', 'localmath_kernel.py')
 
-/** 启动命令：python + 内核脚本（LOCALMATH_PYTHON 可覆盖解释器，便于多版本共存）。 */
+/**
+ * 启动命令：python + 内核脚本。
+ *
+ * 优先级 **LOCALMATH_PYTHON > 内置运行时 > 系统 python**：显式环境变量是人工指定的
+ * （排障、换解释器、多版本共存都靠它），必须压过自动下载的运行时，否则设了也不生效；
+ * 内置运行时只做「没装 Python 时的确定性兜底」。
+ *
+ * @returns 可执行文件与参数
+ */
 export function resolveKernelLaunch(): { command: string; args: string[] } {
+  const explicit = process.env['LOCALMATH_PYTHON']
+  if (explicit !== undefined && explicit !== '') return { command: explicit, args: [KERNEL_SCRIPT] }
   const bundled = runtimePythonPath()
   if (bundled !== null) return { command: bundled, args: [KERNEL_SCRIPT] }
-  return { command: process.env['LOCALMATH_PYTHON'] ?? 'python', args: [KERNEL_SCRIPT] }
+  return { command: 'python', args: [KERNEL_SCRIPT] }
 }
 
 /**

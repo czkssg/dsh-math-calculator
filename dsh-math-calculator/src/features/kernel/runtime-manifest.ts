@@ -15,7 +15,7 @@ export interface KernelRuntimeManifest {
   platform: string
   /** 打包时的 Python 版本 */
   python: string
-  /** 打包时三个库的版本 */
+  /** 打包时四个库的版本 */
   packages: Record<string, string>
   /** 归档文件名 */
   archive: string
@@ -29,15 +29,15 @@ export interface KernelRuntimeManifest {
 
 /** 当前内置 runtime 清单。 */
 export const KERNEL_RUNTIME: KernelRuntimeManifest = {
-  version: '1.0.0',
+  version: '1.0.1',
   platform: 'win-x64',
   python: '3.12.10',
-  packages: { sympy: '1.14.0', numpy: '2.5.5', scipy: '1.18.1' },
-  archive: 'localmath-kernel-win-x64-1.0.0.tar.gz',
-  size: 63459988,
-  sha256: 'b9539eaa13d527cd54a1307f09b9525d87d4bdfd816067b12e28e563ae600cc3',
+  packages: { sympy: '1.14.0', numpy: '2.5.5', scipy: '1.18.1', networkx: '3.7' },
+  archive: 'localmath-kernel-win-x64-1.0.1.tar.gz',
+  size: 67552945,
+  sha256: '19feab8dbc274da62c3b0fca66b40b9c752ba1ba83037bc36fa88931e551168e',
   urls: [
-    'https://github.com/czkssg/dsh-math-calculator/releases/download/kernel-runtime-v1.0.0/localmath-kernel-win-x64-1.0.0.tar.gz',
-    'https://ghproxy.net/https://github.com/czkssg/dsh-math-calculator/releases/download/kernel-runtime-v1.0.0/localmath-kernel-win-x64-1.0.0.tar.gz',
+    'https://github.com/czkssg/dsh-math-calculator/releases/download/kernel-runtime-v1.0.1/localmath-kernel-win-x64-1.0.1.tar.gz',
+    'https://ghproxy.net/https://github.com/czkssg/dsh-math-calculator/releases/download/kernel-runtime-v1.0.1/localmath-kernel-win-x64-1.0.1.tar.gz',
   ],
 }

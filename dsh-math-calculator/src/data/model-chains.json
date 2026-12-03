@@ -23,11 +23,10 @@
     },
     {
      "op": "formula",
-     "formula": "land_capacity",
-     "label": "土地承载力",
+     "formula": "grain_yield_total",
+     "label": "土地承载力（粮食总产）",
      "needs": [
-      "area",
-      "yield"
+      "area_hectare"
      ]
     },
     {
@@ -61,7 +60,7 @@
     },
     {
      "op": "formula",
-     "formula": "tax_revenue",
+     "formula": "fiscal_revenue",
      "label": "税收",
      "needs": [
       "population",

@@ -41,14 +41,14 @@ if (!env.found) {
 
 assert('探测到 Python 且版本可解析', /^\d+\.\d+/.test(String(env.version)), env.version)
 assert('依赖齐全时 ok 为 true', env.ok === true && env.missing.length === 0, JSON.stringify(env.missing))
-assert('三个包都报出版本号', ['numpy', 'scipy', 'sympy'].every((name) => typeof env.packages[name] === 'string'), JSON.stringify(env.packages))
+assert('四个包都报出版本号', ['numpy', 'scipy', 'sympy', 'networkx'].every((name) => typeof env.packages[name] === 'string'), JSON.stringify(env.packages))
 
 const original = process.env['LOCALMATH_PYTHON']
 process.env['LOCALMATH_PYTHON'] = 'definitely-missing-python-xyz-123'
 const missingEnv = setupMod.probeKernelEnvironment()
 assert('解释器不存在时报 found=false 而不是抛错', missingEnv.found === false && missingEnv.ok === false)
 assert('解释器不存在时给出 error 说明', typeof missingEnv.error === 'string' && missingEnv.error.length > 0, String(missingEnv.error))
-assert('解释器不存在时三个包都算缺', missingEnv.missing.length === 3, JSON.stringify(missingEnv.missing))
+assert('解释器不存在时四个包都算缺', missingEnv.missing.length === 4, JSON.stringify(missingEnv.missing))
 
 const missingLaunch = clientMod.resolveKernelLaunch()
 assert('LOCALMATH_PYTHON 覆盖启动命令', missingLaunch.command === 'definitely-missing-python-xyz-123', missingLaunch.command)
@@ -57,8 +57,11 @@ assert('启动参数是内核脚本', missingLaunch.args.length === 1 && missing
 if (original === undefined) delete process.env['LOCALMATH_PYTHON']
 else process.env['LOCALMATH_PYTHON'] = original
 
+// 内置运行时（本机若已下载）会压过系统 python，所以先把 runtime 目录指到空目录，
+// 才能验证「三档（LOCALMATH_PYTHON / 内置 / 系统）都落空时回落到 python」这一档。
+process.env['DSH_MATH_CALC_RUNTIME_DIR'] = mkdtempSync(join(tmpdir(), 'r123-no-runtime-'))
 const launch = clientMod.resolveKernelLaunch()
-assert('默认解释器是 python', launch.command === (original ?? 'python'), launch.command)
+assert('三档都落空时回落到系统 python', launch.command === 'python', launch.command)
 
 const health = setupMod.probeKernelHealth()
 assert('直接握手返回 ok', health.ok === true, JSON.stringify(health))

@@ -159,7 +159,7 @@ try {
     assert('P(healthy->healthy) = exp(-0.2) = 0.818731', near(Number(occ[0]), 0.818731, 1e-5), JSON.stringify(occ))
     assert('P(healthy->disabled) = 0.25(exp(-0.2)-exp(-1)) = 0.112713', near(Number(occ[1]), 0.112713, 1e-5), JSON.stringify(occ))
     assert('P(healthy->dead) = 0.0685564', near(Number(occ[2]), 0.0685564, 1e-6), JSON.stringify(occ))
-    assert('转移矩阵行和偏差为 0', val(r, 'rowSumMaxDeviation') === 0, String(val(r, 'rowSumMaxDeviation')))
+    assert('转移矩阵行和偏差 < 1e-12（浮点累加，别要求恰好 0）', Math.abs(Number(val(r, 'rowSumMaxDeviation'))) < 1e-12, String(val(r, 'rowSumMaxDeviation')))
     const m = arr(val(r, 'matrix'))
     assert('P(disabled->dead) = 1 - exp(-1) = 0.632121', near(Number(arr(m[1])[2]), 0.632121, 1e-5), JSON.stringify(m[1]))
     const bad = await act({ op: 'multistate', transRates: [[0, -1], [1, 0]] })

@@ -322,10 +322,23 @@ export function matrixProfile(
   let inverse: number[][] | null = null
   if (isSquare && Math.abs(rank - rowCount) < 1e-9) {
     try {
+      /**
+       * 先走 algebrite 符号路径（能给出精确整数/分数，如 [[1,2],[3,4]]）。
+       * 但它打印浮点只留 6 位小数并以省略号收尾（写成 1.282051...），
+       * 剥掉省略号后就静默丢掉了后面的所有位 —— 见到省略号改用 mathjs 全精度重算。
+       */
+      let symbolicExact = false
       if (rowCount <= SYMBOLIC_DET_LIMIT) {
-        const parsed = parseValue(runAlgebrite('inv(' + literal + ')'))
-        inverse = Array.isArray(parsed) ? parsed : null
-      } else {
+        const raw = runAlgebrite('inv(' + literal + ')')
+        if (!raw.includes('...')) {
+          const parsed = parseValue(raw)
+          if (Array.isArray(parsed)) {
+            inverse = parsed
+            symbolicExact = true
+          }
+        }
+      }
+      if (!symbolicExact) {
         const inv = engine.evaluate('inv(' + JSON.stringify(rows) + ')')
         inverse = (inv as { toArray?: () => number[][] }).toArray?.() ?? (inv as number[][])
       }

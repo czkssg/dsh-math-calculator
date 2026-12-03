@@ -244,7 +244,19 @@ export function compileFormula(entry: FormulaEntry, engine: Engine, index?: Rela
         )
       }
 
-      const evaluated = evaluateFormula(engine, entry, substituted, options.displayPrecision ?? 8, options.terse === true)
+      /**
+       * 哪些参数是调用方显式给的。
+       *
+       * substituted 是「显式值 + 默认值」的合并包（上面按参数契约补齐）。
+       * 整包当 overrides 传下去，evaluateFormula 会把每个参数都记成「本次覆盖」：
+       * 实测 fiscal_revenue 只传 population，却报
+       * appliedOverrides:["population","output_per_capita","tax_rate"]，
+       * 参数表里三项全打星、还印一句「* 表示本次调用覆盖了默认值」。
+       */
+      const explicitKeys = new Set(
+        Object.keys(values).filter((key) => values[key] !== undefined && values[key] !== null),
+      )
+      const evaluated = evaluateFormula(engine, entry, substituted, options.displayPrecision ?? 8, options.terse === true, explicitKeys)
       /**
        * 分项（R66）：用同一组代入值算中间项，避免调用方自己再算一遍。
        * 算不出不影响主结果（try 单条）。

@@ -68,6 +68,9 @@ function formatArrayResult(value: number): string {
  * @param overrides - 参数覆盖（数组型公式传数组）
  * @param displayPrecision - 显示精度
  * @param terse - 精简输出
+ * @param provided - 哪些键是**调用方显式给的**。省略时把 overrides 的所有键都视为显式
+ *   （batch / system 链直接传用户值，语义如此）。传了合并包（显式值 + 默认值）时必须给这一项，
+ *   否则默认值会被当成「本次覆盖」，参数全打星、appliedOverrides 报假账。
  * @returns 结果文本与结构化 value
  */
 export function evaluateFormula(
@@ -76,6 +79,7 @@ export function evaluateFormula(
   overrides: Record<string, unknown>,
   displayPrecision = 8,
   terse = false,
+  provided?: ReadonlySet<string>,
 ): FormulaOutcome {
   /**
    * 展示式不可求值。
@@ -182,9 +186,17 @@ export function evaluateFormula(
     }
   }
 
+  /**
+   * 记「本次调用覆盖了哪些默认值」。
+   *
+   * 只认真·显式给的键：compileFormula 传进来的是「显式值 + 默认值」的合并包，
+   * 把合并包整包当覆盖会让 appliedOverrides 列出所有参数（实测 fiscal_revenue
+   * 只传 population 却报 population/output_per_capita/tax_rate 三项）。
+   */
+  const isProvided = (key: string): boolean => provided === undefined || provided.has(key)
   for (const [key, value] of Object.entries(overrides)) {
     scope[key] = value
-    applied.push(key)
+    if (isProvided(key)) applied.push(key)
   }
 
   /** 缺必填参数。 */
@@ -276,7 +288,9 @@ export function evaluateFormula(
       throw new CalcError(
         'invalid_argument',
         '这条公式的结果是 ' + flat.length + ' 个数的矩阵，不是单个值（' + entry.id + '）',
-        '表达式：' + entry.expr + '。若需要矩阵结果，请用 operation:"matrix"。',
+        '表达式：' + entry.expr +
+          '。公式通道只回单个值；要矩阵请用 operation:"matrix" 把矩阵字面量传给它，逆矩阵在返回的 value.inverse' +
+          '（如 {operation:"matrix", matrix:[[1-A11,-A12],[-A21,1-A22]]} 把系数代入即可）。',
       )
     }
   }
@@ -340,7 +354,7 @@ export function evaluateFormula(
   /** 参数表（覆盖的标 `*`）。 */
   for (const [key, value] of Object.entries(defaults)) {
     const used = overrides[key] !== undefined ? overrides[key] : value
-    const mark = overrides[key] !== undefined ? ' *' : ''
+    const mark = overrides[key] !== undefined && isProvided(key) ? ' *' : ''
     lines.push(key + ' = ' + fmtNumber(Number(used), FMT.general) + mark +
       (descs[key] !== '' ? '  (' + descs[key] + ')' : ''))
   }

@@ -24,7 +24,7 @@ export const KERNEL_SCRIPT = join(root, 'kernel', 'localmath_kernel.py')
 const PROBE_CODE = [
   'import json, sys',
   'info = {"python": sys.version.split()[0], "packages": {}}',
-  'for name in ("numpy", "scipy", "sympy"):',
+  'for name in ("numpy", "scipy", "sympy", "networkx"):',
   '    try:',
   '        module = __import__(name)',
   '        info["packages"][name] = str(getattr(module, "__version__", "?"))',
@@ -34,7 +34,7 @@ const PROBE_CODE = [
 ].join('\n')
 
 /** 内核必需的第三方包。 */
-const REQUIRED = ['numpy', 'scipy', 'sympy']
+const REQUIRED = ['numpy', 'scipy', 'sympy', 'networkx']
 
 /** 解释器命令：LOCALMATH_PYTHON 可覆盖（多版本共存时指定 3.10+ 的那个）。 */
 function pythonCommand() {
@@ -58,7 +58,7 @@ export function probeKernelEnvironment() {
     python,
     found: false,
     version: null,
-    packages: { numpy: null, scipy: null, sympy: null },
+    packages: { numpy: null, scipy: null, sympy: null, networkx: null },
     missing: REQUIRED.slice(),
     ok: false,
     error: null,
@@ -83,6 +83,7 @@ export function probeKernelEnvironment() {
     numpy: rawPackages.numpy ?? null,
     scipy: rawPackages.scipy ?? null,
     sympy: rawPackages.sympy ?? null,
+    networkx: rawPackages.networkx ?? null,
   }
   const missing = REQUIRED.filter((name) => packages[name] === null)
   const version = typeof parsed.python === 'string' ? parsed.python : null
@@ -135,7 +136,7 @@ function formatReport(env, health) {
   if (!env.found) {
     lines.push('  ✗ ' + String(env.error))
     lines.push('  装 Python 3.10+：winget install -e --id Python.Python.3.12（或 python.org 下载）')
-    lines.push('  不装也能用插件内置的 872 条公式，只是内核类能力（55 个）不可用。')
+    lines.push('  不装也能用插件内置的 876 条公式，只是内核类能力（55 个）不可用。')
     return lines
   }
   lines.push('  ✓ Python ' + String(env.version))

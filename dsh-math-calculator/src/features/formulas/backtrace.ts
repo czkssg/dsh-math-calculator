@@ -95,7 +95,7 @@ export interface BacktraceResult {
   target: string
   /** 命中的公式。 */
   /** 命中的模型链（跨 operation）。 */
-  modelChain?: { id: string; label: string; steps: ModelChain['steps']; calls: Array<Record<string, unknown>>; needs: string[] }
+  modelChain?: { id: string; label: string; steps: ModelChain['steps']; calls: Array<Record<string, unknown>>; needs: string[]; missingFormulas?: string[] }
   matches: Array<{ id: string; name: string; score: number }>
   /** 推荐链（从叶子到目标，公式 id 序列）。 */
   chain: Array<{ id: string; name: string; params: string[]; produces: string }>
@@ -170,7 +170,19 @@ export function backtrace(formulas: FormulaEntry[], target: string, options: { m
     const notes = ['命中模型链「' + hitChain.label + '」：' + steps.map((s) => s.label).join(' → '), '按 calls 逐条执行；needs 是各步需要你补的参数名。']
     if (ordered.cyclic) notes.push('⚠ 依赖环：未能自动排序，保持原序。')
     if (ordered.unresolved.length > 0) notes.push('这些依赖由你提供：' + ordered.unresolved.join('、'))
-    return { target, modelChain: { id: hitChain.id, label: hitChain.label, steps, calls, needs }, matches: [], chain: [], missing: [], calls, notes }
+    /**
+     * 悬空公式就地报出来。
+     *
+     * model-chains.json 是手写的 id 清单，公式库改 id 或漏加就会悬空
+     * （2026-12-03 实测 6 处：tax_revenue / land_capacity / capacity_factor /
+     * learning_curve / transport_cost / ration_per_soldier）。以前这里直接
+     * 把它们当 calls 返回，调用方拿到一个查不到的公式名，要等执行到那一步
+     * 才报错——写错的地方和执行的地方隔了一层，看不出是链写错了。
+     */
+    const knownIds = new Set(formulas.map((entry) => entry.id))
+    const missingFormulas = [...new Set(steps.filter((step) => step.op === 'formula' && step.formula !== undefined && !knownIds.has(step.formula)).map((step) => step.formula as string))]
+    if (missingFormulas.length > 0) notes.push('⚠ 模型链引用了公式库里没有的公式：' + missingFormulas.join('、') + '——这几步无法执行，先补公式或改链。')
+    return { target, modelChain: { id: hitChain.id, label: hitChain.label, steps, calls, needs, missingFormulas }, matches: [], chain: [], missing: [], calls, notes }
   }
   /** 领域单字词表：只收全部公式 name/keys 里出现过的汉字（见 tokenize 注释）。 */
   const vocabulary = new Set<string>()

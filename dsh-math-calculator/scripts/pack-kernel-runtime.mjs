@@ -66,7 +66,7 @@ const manifest = {
   version: VERSION,
   platform: PLATFORM,
   python: '3.12.10',
-  packages: { sympy: '1.14.0', numpy: '2.5.5', scipy: '1.18.1' },
+  packages: { sympy: '1.14.0', numpy: '2.5.5', scipy: '1.18.1', networkx: '3.7' },
   archive: archiveName,
   size,
   sha256,
