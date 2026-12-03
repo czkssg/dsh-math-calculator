@@ -42962,5 +42962,248 @@
   ],
   "confidence": "exact",
   "output": "增加值率"
+ },
+ {
+  "id": "opportunity_cost",
+  "cat": "econ/trade",
+  "name": "机会成本（比较优势）",
+  "expr": "input_x_per_unit / input_y_per_unit",
+  "params": {
+   "input_x_per_unit": {
+    "value": null,
+    "desc": "生产 1 单位 X 所需的劳动投入",
+    "quantity": "投入"
+   },
+   "input_y_per_unit": {
+    "value": null,
+    "desc": "生产 1 单位 Y 所需的劳动投入",
+    "quantity": "投入"
+   }
+  },
+  "unit": "单位 Y / 单位 X（生产 1 单位 X 要放弃的 Y 数量）",
+  "desc": "口径：机会成本 = aX/aY（X、Y 单位劳动投入之比）。两国同种商品机会成本不同才有比较优势：某国 X 的机会成本更低，就在 X 上有比较优势。数值越小说明 X 相对越便宜。",
+  "keys": [
+   "机会成本",
+   "比较优势",
+   "opportunity cost",
+   "comparative advantage",
+   "贸易"
+  ],
+  "confidence": "exact",
+  "output": "机会成本",
+  "layer": "derived",
+  "domains": [
+   "society"
+  ]
+ },
+ {
+  "id": "terms_of_trade",
+  "cat": "econ/trade",
+  "name": "贸易条件",
+  "expr": "export_price_index / import_price_index",
+  "params": {
+   "export_price_index": {
+    "value": null,
+    "desc": "出口价格指数（与进口同基期）",
+    "quantity": "指数"
+   },
+   "import_price_index": {
+    "value": null,
+    "desc": "进口价格指数（与出口同基期）",
+    "quantity": "指数"
+   }
+  },
+  "unit": "倍（>1 表示出口相对变贵，贸易条件改善）",
+  "desc": "口径：TOT = 出口价格指数 / 进口价格指数，两者必须同基期（都基期 100，或都用小数）。>1 贸易条件改善（同样出口量换更多进口）；<1 恶化。",
+  "keys": [
+   "贸易条件",
+   "terms of trade",
+   "进出口价格",
+   "TOT"
+  ],
+  "sources": [
+   {
+    "type": "manual",
+    "title": "The gravity model of international trade: a user guide",
+    "publisher": "UNESCAP",
+    "url": "https://www.unescap.org/sites/default/files/Gravity_model_in_R.pdf",
+    "accessed": "2026-12-04"
+   }
+  ],
+  "confidence": "exact",
+  "output": "贸易条件",
+  "layer": "derived",
+  "domains": [
+   "society"
+  ]
+ },
+ {
+  "id": "tariff_deadweight_loss",
+  "cat": "econ/trade",
+  "name": "关税无谓损失",
+  "expr": "0.5 * tariff_rate * price * (import_quantity_free - import_quantity)",
+  "params": {
+   "tariff_rate": {
+    "value": null,
+    "desc": "从价关税率（小数，0.2 表示 20%）",
+    "quantity": "比率",
+    "dimension": {}
+   },
+   "price": {
+    "value": null,
+    "desc": "无关税世界价格",
+    "quantity": "价格"
+   },
+   "import_quantity_free": {
+    "value": null,
+    "desc": "无关税时的进口量",
+    "quantity": "数量"
+   },
+   "import_quantity": {
+    "value": null,
+    "desc": "征税后的进口量",
+    "quantity": "数量"
+   }
+  },
+  "unit": "与 price×数量 同口径（货币）",
+  "desc": "口径：局部均衡哈伯格三角，DWL = 0.5×t×p×(M₀−M₁)，生产扭曲与消费扭曲各半。只算效率损失，不含关税收入（那是转移不是损失）。征税后进口量应小于无关税量，否则结果为负说明参数口径错。",
+  "keys": [
+   "关税",
+   "无谓损失",
+   "deadweight loss",
+   "tariff",
+   "贸易"
+  ],
+  "sources": [
+   {
+    "type": "manual",
+    "title": "The gravity model of international trade: a user guide",
+    "publisher": "UNESCAP",
+    "url": "https://www.unescap.org/sites/default/files/Gravity_model_in_R.pdf",
+    "accessed": "2026-12-04"
+   }
+  ],
+  "confidence": "exact",
+  "output": "关税无谓损失",
+  "layer": "derived",
+  "domains": [
+   "society"
+  ]
+ },
+ {
+  "id": "trade_openness",
+  "cat": "econ/trade",
+  "name": "贸易依存度",
+  "expr": "(exports + imports) / gdp",
+  "params": {
+   "exports": {
+    "value": null,
+    "desc": "出口额",
+    "quantity": "金额",
+    "dimension": {}
+   },
+   "imports": {
+    "value": null,
+    "desc": "进口额",
+    "quantity": "金额",
+    "dimension": {}
+   },
+   "gdp": {
+    "value": null,
+    "desc": "国内生产总值",
+    "quantity": "金额",
+    "dimension": {}
+   }
+  },
+  "unit": "无量纲（0.4 表示贸易额占 GDP 40%）",
+  "desc": "口径：贸易依存度 = (出口+进口)/GDP。三个量必须同口径、同币种、同年。前工业社会通常 <0.1，小经济体或转口港可达 0.5 以上。",
+  "keys": [
+   "贸易依存度",
+   "openness",
+   "对外贸易",
+   "外贸依存"
+  ],
+  "confidence": "exact",
+  "output": "贸易依存度",
+  "layer": "derived",
+  "domains": [
+   "society"
+  ]
+ },
+ {
+  "id": "transport_cost_share",
+  "cat": "econ/trade",
+  "name": "运输成本占比",
+  "expr": "transport_cost / good_value",
+  "params": {
+   "transport_cost": {
+    "value": null,
+    "desc": "运输成本（可用 transport_cost 公式算得）",
+    "quantity": "金额",
+    "dimension": {}
+   },
+   "good_value": {
+    "value": null,
+    "desc": "货物价值",
+    "quantity": "金额",
+    "dimension": {}
+   }
+  },
+  "unit": "无量纲（0.15 表示运费占货值 15%）",
+  "desc": "口径：运费占货值比，与 transport_cost（power/trade）串联用：先算 distance×mass×rate_per_ton_km 得运费，再除以货值得占比。>1 表示运过去成本超过货值，贸易不成立（见 drayage_range）。",
+  "keys": [
+   "运输成本占比",
+   "运费比",
+   "freight share",
+   "贸易成本"
+  ],
+  "confidence": "exact",
+  "output": "运输成本占比",
+  "layer": "derived",
+  "domains": [
+   "society"
+  ]
+ },
+ {
+  "id": "shipping_delay_cost",
+  "cat": "econ/trade",
+  "name": "在途资金成本",
+  "expr": "good_value * capital_cost_rate * transit_days / 365",
+  "params": {
+   "good_value": {
+    "value": null,
+    "desc": "货物价值",
+    "quantity": "金额",
+    "dimension": {}
+   },
+   "capital_cost_rate": {
+    "value": 0.08,
+    "desc": "年资金成本率（小数，0.08 表示 8%/年）",
+    "quantity": "比率",
+    "dimension": {}
+   },
+   "transit_days": {
+    "value": null,
+    "desc": "在途天数",
+    "quantity": "时间",
+    "dimension": {
+     "T": 1
+    }
+   }
+  },
+  "unit": "与 good_value 同口径（货币）",
+  "desc": "口径：在途资金占用成本 = 货值 × 年资金成本率 × 在途天数/365。这是时间的机会成本，不含货物损耗与保险费；与 transport_cost 相加即「距离的总代价」。前工业海运慢，这部分常被忽略却很大。",
+  "keys": [
+   "在途成本",
+   "资金占用",
+   "shipping delay",
+   "物流成本"
+  ],
+  "confidence": "exact",
+  "output": "在途资金成本",
+  "layer": "derived",
+  "domains": [
+   "society"
+  ]
  }
  ]

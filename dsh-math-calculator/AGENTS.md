@@ -81,6 +81,7 @@ npm run preflight  # 自检（版本三处一致、清单声明等）
 | **以为性能热点还在、其实已向量化** | P1 调研报告列的 kriging 变差函数 / bootstrap / cox 风险集三重 for 循环，改前实测都已向量化（`pdist`+`triu_indices`、`rng.integers(size=(draws,n))`、`cumsum` 前缀和）——照报告直接改会白改甚至改坏 | 改性能前先读函数体确认循环还在，旧调研结论会随版本过时；本轮真正缺的是输入规模闸与大矩阵 BigNumber 求逆，守护 `test-v3/r179-perf-guards.mjs` |
 | **技能文件逼近 15000 字符** | SKILL.md 曾到 14991/15000（余 9 字符），再想加一个 operation 说明都写不进；而且「能力速查」独占 61%，其中 topology/manage 的低频细节占该节 59% | 结构失衡不是数据错：把低频细节整段搬到 `skills/world-deduction/reference/*.md`，SKILL 只留入口；reference 内容同样被 skill-sync 扫描（别在 reference 里塞带反引号的假 operation 名）。守护 `test-v3/r180-skill-structure.mjs`（SKILL<15000 + 引用悬空 + 四数动态一致）；生成索引用 `npm run gen:skill-ref` |
 | **索引与校验数字不同步** | `gen:skill-ref` 一直手动跑，改了 operation / 公式 / help 忘重生成 → `reference/*.md` 静默过期；r180 只校验 operation/help/公式/推演链四数，内核能力数（74）改了抓不到 | 把 gen 挂进 `pre-commit`：build（lib 被忽略、安全）→ gen → `git diff --quiet -- skills/world-deduction/reference`，有 diff 就 fail-closed 提示手动 add；r180 用括号匹配数 `CAPABILITIES` 顶层键（4 空格缩进 + 冒号 + 左大括号）补齐能力数校验。守护 `test-v3/r180-skill-structure.mjs` / `.git-hooks/pre-commit` |
+| **贸易类公式的分母决定方向** | 机会成本写成 aY/aX 而不是 aX/aY，比较优势方向完全颠倒；贸易条件把进口/出口写反而「改善」变「恶化」——两者都 `ok=true` 无提示 | 先定分母再写 expr：机会成本 = 生产 1 单位 X 要放弃的 Y 数量（aX/aY，越小越有优势）、贸易条件 = 出口/进口（>1 改善）；desc 写清方向并用成对断言锁（r181 比较优势方向、DWL 倒置为负）。守护 `test-v3/r181-trade-transport.mjs` |
 
 ## 五、文档索引
 

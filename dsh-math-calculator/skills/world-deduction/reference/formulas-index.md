@@ -1,6 +1,6 @@
 # 公式库分类索引（自动生成，勿手改）
 
-> 共 908 条公式，123 个分类。按分类查公式用 operation formula / help。
+> 共 914 条公式，124 个分类。按分类查公式用 operation formula / help。
 
 | 分类 | 条数 |
 |---|---|
@@ -45,6 +45,7 @@
 | social/decision | 7 |
 | social/instability | 7 |
 | chemistry/mole | 6 |
+| econ/trade | 6 |
 | engineering/building | 6 |
 | engineering/mechanics | 6 |
 | geology/river | 6 |

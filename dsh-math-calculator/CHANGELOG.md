@@ -4,6 +4,18 @@
 
 ## [未发布]
 
+### 新增：贸易与运输配方（6 条公式 + 1 条推演链 + 1 个 help 配方）
+
+- **缺口**：`docs/固化边界与缺口清单.md` #7「贸易与运输成本仍缺，仅 `gravity_trade` 一条」。盘点实测：贸易/运输只有 `gravity_trade`（social/economics）与 `transport_cost`（power/trade）两条，贸易经济侧（比较优势/贸易条件/关税损失/依存度）与运输成本占比、在途资金成本全空。
+- **R10 选型**：查 npm/GitHub/领域标准——`imedkrisna/gravity`（R 教学）、`@aic-international/tariff-engine`、USITC GME、UNESCAP《The gravity model of international trade: a user guide》、World Bank《Estimating Road Freight Transport Costs…》均为**计量估计/回归工具**，不是单点公式计算；本场景是「给定参数算一个数」，几十行算术自研，不引库。
+- **6 条公式**（econ/trade，layer=derived，confidence=exact，公式库 908→914）：`opportunity_cost` 机会成本 = aX/aY（比较优势基础）；`terms_of_trade` 贸易条件 = 出口价格指数/进口价格指数（须同基期）；`tariff_deadweight_loss` 关税无谓损失 = 0.5·t·p·(M₀−M₁)（局部均衡哈伯格三角，只算效率损失）；`trade_openness` 贸易依存度 = (出口+进口)/GDP；`transport_cost_share` 运输成本占比 = 运费/货值（与 `transport_cost` 串联）；`shipping_delay_cost` 在途资金成本 = 货值×年资金成本率×在途天数/365。
+- **模型链** `trade-transport`（15→16，6 步 0 悬空）：机会成本 → 贸易条件 → 关税损失 → 依存度 → 运输成本占比 → 在途成本。
+- **help 配方** `recipe-trade`（73→74 节，body 1671 字符）：五节 + 可照抄 `workflow` 骨架 + 「formula 步只认 value.result」提醒。
+- **守护** `test-v3/r181-trade-transport.mjs`（51 项）：6 公式存在 + 6 条手算锚点 + 缺参不猜 + 比较优势方向成对 + DWL 倒置为负 + pipeline（transport_cost→share=0.2、warnings 空）+ 链 6 步 0 悬空 + help 配方 + 条数动态比对。
+- **文档同步**：908→914（README ×3、SKILL ×2、setup-kernel ×1、help ×3）、help 节数 73→74（README/SKILL/awareness.ts）。
+- **验证**：r181 51/0；r62 103/0、skill-sync 39/0、r73 5/0、formulas-static 15/0、model-chains 12/0、r148 24/0、r174 51/0、r175 72/0、r176 50/0、r178 89/0；doccheck 204 文件 / 1402 导出 / 30.1% / 四类缺失 0；preflight 八项通过。
+- **全量**：**243 套 / 6283 项全绿（失败 0）· v3.2.2**（generatedAt 2026-12-03T19:02:24.504Z）。
+
 ### 优化：技能结构守护补内核能力数（E4）+ 索引刷新挂进 pre-commit（E5）
 
 - **缺口**：`test-v3/r180-skill-structure.mjs` 原先只校验 operation / help / 公式 / 推演链四数，内核能力数（`kernel/localmath_kernel.py` 的 74 个能力）未纳入；`npm run gen:skill-ref` 一直是手动跑，改了 operation / 公式 / help 却忘重生成时，`reference/*.md` 会静默过期。

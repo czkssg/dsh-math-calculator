@@ -734,6 +734,89 @@
      ]
     }
    ]
+  },
+  {
+   "id": "trade-transport",
+   "label": "贸易与运输（比较优势 → 贸易条件 → 关税损失 → 依存度 → 运输成本）",
+   "keywords": [
+    "贸易",
+    "运输",
+    "比较优势",
+    "机会成本",
+    "贸易条件",
+    "关税",
+    "无谓损失",
+    "贸易依存度",
+    "运费",
+    "在途成本",
+    "物流"
+   ],
+   "steps": [
+    {
+     "op": "formula",
+     "label": "机会成本",
+     "provides": "opportunity_cost",
+     "needs": [
+      "input_x_per_unit",
+      "input_y_per_unit"
+     ],
+     "formula": "opportunity_cost"
+    },
+    {
+     "op": "formula",
+     "label": "贸易条件",
+     "provides": "terms_of_trade",
+     "needs": [
+      "export_price_index",
+      "import_price_index"
+     ],
+     "formula": "terms_of_trade"
+    },
+    {
+     "op": "formula",
+     "label": "关税无谓损失",
+     "provides": "tariff_deadweight_loss",
+     "needs": [
+      "tariff_rate",
+      "price",
+      "import_quantity_free",
+      "import_quantity"
+     ],
+     "formula": "tariff_deadweight_loss"
+    },
+    {
+     "op": "formula",
+     "label": "贸易依存度",
+     "provides": "trade_openness",
+     "needs": [
+      "exports",
+      "imports",
+      "gdp"
+     ],
+     "formula": "trade_openness"
+    },
+    {
+     "op": "formula",
+     "label": "运输成本占比",
+     "provides": "transport_cost_share",
+     "needs": [
+      "transport_cost",
+      "good_value"
+     ],
+     "formula": "transport_cost_share"
+    },
+    {
+     "op": "formula",
+     "label": "在途资金成本",
+     "provides": "shipping_delay_cost",
+     "needs": [
+      "good_value",
+      "capital_cost_rate",
+      "transit_days"
+     ],
+     "formula": "shipping_delay_cost"
+    }
+   ]
   }
  ]
 }
