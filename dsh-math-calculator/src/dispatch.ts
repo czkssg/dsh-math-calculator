@@ -285,6 +285,8 @@ const PERCENT_OUTPUT_FORMULAS = new Set([
   'daylight_factor',
   'water_recovery_closure',
   'okun_law',
+  'inflation_rate_from_index',
+  'seigniorage_max_inflation',
 ])
 
 /** 参数 desc 里出现这些词，就认为该参数要 0.12 而不是 12。 */

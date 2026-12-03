@@ -4,6 +4,33 @@
 
 ## [未发布]
 
+### 新增：货币与通胀配方（6 条公式 + 1 条推演链 + 1 个 help 配方）
+
+**缺口**：库里有 `inflation_from_money_growth`（货币增速差 → 百分数通胀）与 `purchasing_power`（通胀 → 购买力），但缺「物价指数怎么算」「指数变化怎么变通胀率」，也没有 Cagan 货币需求与铸币税上限，更没有一条链把「物价 → 通胀 → 实际余额 → 铸币税」串起来。
+
+**新增 6 条公式**（882 → 888）：
+
+- `price_index_laspeyres`（econ/finance）：`current_basket_cost / base_basket_cost * base_index`，拉氏物价指数；基期默认 100（基期取 1 则得倍数）。
+- `inflation_rate_from_index`（econ/finance）：`(index_current / index_previous - 1) * 100`，输出**百分数**（12 表示 12%）。
+- `real_money_balance`（econ/macro）：`money_supply / price_level`，即 M/P；`price_level` 用指数刻度时先除 100。
+- `cagan_money_demand`（econ/macro）：`scale * exp(-alpha * expected_inflation)`，Cagan 货币需求；`expected_inflation` 用**小数**，`alpha` 默认 4（2~8，越大表示民众越不信任本币）。
+- `seigniorage_max_inflation`（econ/macro）：`100 / alpha`，铸币税最大化的通胀率（百分数）；超过它印钞收益反而下降。
+- `money_velocity`（econ/macro）：`price_level * real_output / money_supply`，即 V = PY/M。
+
+**新增模型链 `money-inflation`**（10 → 11 条）：物价指数 → 通胀率 → 实际余额 → Cagan 需求 → 铸币税上限，5 步、0 悬空。
+
+**新增 help 配方 `recipe-money`**（68 → 69 节）：两种基期口径（100 得点数 / 1 得倍数）、V=PY/M 与 M·V 对齐、Cagan 的 α 是信任度、`100/α` 的读法、可直接照抄的 `workflow` 骨架、世界观读法（超通胀下实际余额收缩的速度）。
+
+**口径联动**：`src/dispatch.ts` 的 `PERCENT_OUTPUT_FORMULAS` 由 7 条扩到 9 条（新增 `inflation_rate_from_index`、`seigniorage_max_inflation`）——这两条输出百分数，接到要小数的参数（`purchasing_power` / `real_interest_rate` 的 `inflation`、`cagan_money_demand` 的 `expected_inflation`）时，pipeline 会写 `value.warnings` 点名「差 100 倍」，但**不自动除 100**（口径由调用方定，R12）。
+
+**守护** `test-v3/r175-money-inflation.mjs`（72 项）：6 条公式存在性与手算锚点（120 / 1.2 / 10 / 5 / 500 / exp(-2)=0.135335 / 25 / 12.5 / 1）、缺参不猜、pipeline 错例恰 1 条警告且点名上游公式、对例 161.505582890 无警告（先除 100）、模型链 5 步 0 悬空与 backtrace 命中、recipe-money 文案、条数 888 与节数 69 的四处同步、`output` 长度 1–14 字。
+
+**文档同步**：README / `skills/world-deduction/SKILL.md` / `scripts/setup-kernel.mjs` / help 里写死的公式条数 882 → 888；help 节数 68 → 69（含 `src/awareness.ts` 与 README 的「68 个 help 节」）。
+
+**守护同步**：`r174-class-distribution` 的两条写死条数（882）改为下限与动态比对（`>= 882`、`includes(String(formulas.length))`）。
+
+**验证**：r175 72/0、r174 51/0、r62 98/0、skill-sync 39/0、r73 5/0、formulas-static 15/0、model-chains 12/0、r148 24/0、r171 37/0、r172 16/0、doccheck（204 文件 / 1401 导出 / 30.1%）、preflight 八项通过；全量 237 套 / 6017 项全绿（失败 0）· v3.2.2，test-v3/test-report.json generatedAt 2026-12-03T14:50:23.126Z。
+
 ### 新增：阶级分配配方（6 条公式 + 1 条推演链 + 1 个 help 配方）
 
 **缺口**：`palma_ratio` 要 `top10_share` / `bottom40_share`，库里没有任何公式能算这两个份额；也没有「阶级之间怎么分」的公式（分成租佃、劳动份额、剩余提取）；更没有一条链把「阶级结构 → 收入分布 → 帕尔马 → 提取压力」串起来。

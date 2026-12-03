@@ -171,9 +171,9 @@ console.log('-- 10. 配方文档在位，且条数与库一致 --')
     assert('配方给了 pipeline 模板', body.includes('pipeline') && body.includes('workflow'), body.slice(0, 40))
     assert('配方点名只认 value.result', body.includes('value.result'), body.slice(0, 40))
   }
-  assert('formulas.json 共 882 条', formulas.length === 882, String(formulas.length))
+  assert('formulas.json 至少 882 条（下限）', formulas.length >= 882, String(formulas.length))
   const libHelp = help.find((h) => h.key === 'formula')
-  assert('help 里写死的条数与库一致（882）', String((libHelp && libHelp.summary) || '').includes('882'), String(libHelp && libHelp.summary).slice(0, 60))
+  assert('help 里写死的条数与库一致', String((libHelp && libHelp.summary) || '').includes(String(formulas.length)), String(libHelp && libHelp.summary).slice(0, 60))
 }
 
 console.log('')

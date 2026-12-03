@@ -416,6 +416,85 @@
      ]
     }
    ]
+  },
+  {
+   "id": "money-inflation",
+   "label": "货币与通胀（物价 → 通胀 → 实际余额 → 铸币税）",
+   "keywords": [
+    "货币",
+    "通胀",
+    "通货膨胀",
+    "物价",
+    "价格指数",
+    "CPI",
+    "铸币税",
+    "Cagan",
+    "货币需求",
+    "货币供应",
+    "购买力",
+    "流通速度",
+    "货币乘数"
+   ],
+   "steps": [
+    {
+     "op": "formula",
+     "formula": "price_index_laspeyres",
+     "label": "拉氏物价指数",
+     "needs": [
+      "current_basket_cost",
+      "base_basket_cost"
+     ],
+     "provides": [
+      "price_index"
+     ]
+    },
+    {
+     "op": "formula",
+     "formula": "inflation_rate_from_index",
+     "label": "通胀率（百分数）",
+     "needs": [
+      "index_current",
+      "index_previous"
+     ],
+     "provides": [
+      "inflation_pct"
+     ]
+    },
+    {
+     "op": "formula",
+     "formula": "real_money_balance",
+     "label": "实际货币余额",
+     "needs": [
+      "money_supply",
+      "price_level"
+     ],
+     "provides": [
+      "real_money"
+     ]
+    },
+    {
+     "op": "formula",
+     "formula": "cagan_money_demand",
+     "label": "Cagan 实际余额",
+     "needs": [
+      "expected_inflation"
+     ],
+     "provides": [
+      "cagan_balance"
+     ]
+    },
+    {
+     "op": "formula",
+     "formula": "seigniorage_max_inflation",
+     "label": "铸币税最大通胀率",
+     "needs": [
+      "alpha"
+     ],
+     "provides": [
+      "max_seigniorage_inflation"
+     ]
+    }
+   ]
   }
  ]
 }

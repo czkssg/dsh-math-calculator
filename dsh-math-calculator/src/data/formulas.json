@@ -42034,5 +42034,281 @@
   ],
   "confidence": "scaling",
   "output": "上层消费占产出比例（0~1）"
+ },
+ {
+  "id": "price_index_laspeyres",
+  "cat": "econ/finance",
+  "name": "价格指数（拉氏，固定篮子）",
+  "expr": "current_basket_cost / base_basket_cost * base_index",
+  "params": {
+   "current_basket_cost": {
+    "value": null,
+    "desc": "按当期价格重算同一篮子的花费（与 base_basket_cost 同单位）",
+    "quantity": "金额",
+    "dimension": {}
+   },
+   "base_basket_cost": {
+    "value": null,
+    "desc": "基期同一篮子的花费",
+    "quantity": "金额",
+    "dimension": {}
+   },
+   "base_index": {
+    "value": 100,
+    "desc": "基期指数点（通常 100）",
+    "quantity": "指数",
+    "dimension": {}
+   }
+  },
+  "unit": "指数点（基期 = base_index，通常 100）",
+  "desc": "Laspeyres 固定篮子价格指数：同一个篮子按当期价格重算，再与基期比。CPI 的常用形态。多商品时先算出篮子成本（Σ 单价 × 数量，可用 operation:\"matrix\" 或 dot(价格,数量)），再把两个成本代进来。口径：输出是指数点，不是百分数；要通胀率再用 inflation_rate_from_index。注意拉氏指数用基期数量加权，会高估涨价（忽略替代效应），Paasche 用当期数量加权会低估。",
+  "keys": [
+   "价格指数",
+   "CPI",
+   "拉氏",
+   "laspeyres",
+   "price index",
+   "物价"
+  ],
+  "sources": [
+   {
+    "type": "textbook",
+    "title": "Principles of Economics 3e",
+    "authors": "OpenStax",
+    "publisher": "OpenStax",
+    "chapter": "Ch.22 The Consumer Price Index",
+    "url": "https://openstax.org/books/principles-economics-3e",
+    "license": "教材引用（未逐字比对）",
+    "accessed": "2026-12-03"
+   },
+   {
+    "type": "textbook",
+    "title": "14.452 Macroeconomic Theory II, Topic 6: Introducing Money",
+    "authors": "Olivier Blanchard",
+    "publisher": "MIT OpenCourseWare",
+    "chapter": "Topic 6",
+    "url": "https://ocw.mit.edu/courses/14-452-macroeconomic-theory-ii-spring-2007/",
+    "license": "教材引用（未逐字比对）",
+    "accessed": "2026-12-03"
+   }
+  ],
+  "confidence": "exact",
+  "output": "价格指数点（基期=100）"
+ },
+ {
+  "id": "inflation_rate_from_index",
+  "cat": "econ/finance",
+  "name": "由价格指数算通胀率",
+  "expr": "(index_current / index_previous - 1) * 100",
+  "params": {
+   "index_current": {
+    "value": null,
+    "desc": "当期价格指数",
+    "quantity": "指数",
+    "dimension": {}
+   },
+   "index_previous": {
+    "value": null,
+    "desc": "上期价格指数（与 index_current 同一基期）",
+    "quantity": "指数",
+    "dimension": {}
+   }
+  },
+  "unit": "%（12 表示 12%）",
+  "desc": "口径：输出为百分数（12 表示 12%，不是 0.12）。π = P_t / P_{t-1} − 1。这是从价格端测出来的通胀（结果侧），与 inflation_from_money_growth（从货币增速推的、供给侧）互为交叉校验：两者差得远，说明货币流通速度变了、或有价格管制/统计口径问题。环比用相邻两期，同比用去年同月。",
+  "keys": [
+   "通胀率",
+   "通货膨胀",
+   "inflation",
+   "CPI",
+   "环比",
+   "同比"
+  ],
+  "sources": [
+   {
+    "type": "textbook",
+    "title": "Principles of Economics 3e",
+    "authors": "OpenStax",
+    "publisher": "OpenStax",
+    "chapter": "Ch.22 Tracking Inflation",
+    "url": "https://openstax.org/books/principles-economics-3e",
+    "license": "教材引用（未逐字比对）",
+    "accessed": "2026-12-03"
+   }
+  ],
+  "confidence": "exact",
+  "output": "通胀率%"
+ },
+ {
+  "id": "real_money_balance",
+  "cat": "econ/macro",
+  "name": "实际货币余额",
+  "expr": "money_supply / price_level",
+  "params": {
+   "money_supply": {
+    "value": null,
+    "desc": "名义货币存量 M",
+    "quantity": "货币",
+    "dimension": {}
+   },
+   "price_level": {
+    "value": null,
+    "desc": "价格水平或价格指数（与基期同一标度）",
+    "quantity": "物价",
+    "dimension": {}
+   }
+  },
+  "unit": "与 money_supply / price_level 同单位",
+  "desc": "M/P —— 剔除物价后的货币购买力存量。名义货币翻倍但物价也翻倍，实际余额不变；物价涨得比货币快，实际余额就缩水——这正是通胀税的征收点。Cagan 货币需求与 seigniorage 的左侧都吃这个量。若 P 用指数（基期=100）而不是绝对价格，先除以 100 再代入，否则差 100 倍。",
+  "keys": [
+   "实际货币余额",
+   "M/P",
+   "real money balance",
+   "货币存量"
+  ],
+  "confidence": "exact",
+  "output": "实际货币余额"
+ },
+ {
+  "id": "cagan_money_demand",
+  "cat": "econ/macro",
+  "name": "Cagan 货币需求（通胀预期）",
+  "expr": "scale * exp(-alpha * expected_inflation)",
+  "params": {
+   "expected_inflation": {
+    "value": null,
+    "desc": "预期通胀率（小数，0.5 表示每期 50%）",
+    "quantity": "通胀率",
+    "dimension": {}
+   },
+   "alpha": {
+    "value": 4,
+    "desc": "半弹性 α（Cagan 恶性通胀估计 2~8；越大越怕通胀）",
+    "quantity": "半弹性",
+    "dimension": {}
+   },
+   "scale": {
+    "value": 1,
+    "desc": "常数 C（正常期的实际货币余额）",
+    "quantity": "货币",
+    "dimension": {}
+   }
+  },
+  "unit": "与 scale 同单位（实际货币余额）",
+  "desc": "Cagan(1956)：ln(M/P) = ln C − α·πᵉ，恶性通胀中其他因素都可忽略，只留通胀预期这一项。★ 世界观用法：α 就是「民众对货币的信任度」——α 大（现代信用货币）稍有通胀就弃币，α 小（前现代、别无选择）只能持有。给定预期通胀，算民众愿意把多少财富留在货币里，直接决定铸币税能收多少。参数是「每期」通胀，与年化口径要统一。",
+  "keys": [
+   "Cagan",
+   "货币需求",
+   "money demand",
+   "通胀预期",
+   "恶性通胀"
+  ],
+  "sources": [
+   {
+    "type": "textbook",
+    "title": "The Demand for Money During Hyperinflations under Rational Expectations",
+    "authors": "Thomas J. Sargent",
+    "publisher": "Sargent, Linear Time Series Analysis, ch.36c (based on Cagan 1956)",
+    "chapter": "Ch.36c",
+    "url": "https://thomassargent30.github.io/sargent-time-series/chapters/36c_cagan_hyperinflation.html",
+    "license": "教材引用（未逐字比对）",
+    "accessed": "2026-12-03"
+   },
+   {
+    "type": "textbook",
+    "title": "14.452 Macroeconomic Theory II, Topic 6: Introducing Money",
+    "authors": "Olivier Blanchard",
+    "publisher": "MIT OpenCourseWare",
+    "chapter": "Topic 6",
+    "url": "https://ocw.mit.edu/courses/14-452-macroeconomic-theory-ii-spring-2007/",
+    "license": "教材引用（未逐字比对）",
+    "accessed": "2026-12-03"
+   }
+  ],
+  "confidence": "scaling",
+  "output": "Cagan 实际余额"
+ },
+ {
+  "id": "seigniorage_max_inflation",
+  "cat": "econ/macro",
+  "name": "铸币税最大化的通胀率（Cagan 拉弗点）",
+  "expr": "100 / alpha",
+  "params": {
+   "alpha": {
+    "value": null,
+    "desc": "Cagan 半弹性 α（与 cagan_money_demand 同一口径）",
+    "quantity": "半弹性",
+    "dimension": {}
+   }
+  },
+  "unit": "%（每期通胀率；100/α 表示此期通胀下铸币税最大）",
+  "desc": "口径：输出为百分数（25 表示每期 25%，不是 0.25）。铸币税收入 ≈ π·C·e^(−απ)，在 π = 1/α 处取最大（一条拉弗曲线）。超过它，印钱速度赶不上实际余额缩水，税基塌掉、收入反降，直接滑进恶性通胀。α=4 → 25%/期；α=2 → 50%/期；α=8 → 12.5%/期。★ 这是「靠印钱能撑到哪一步」的硬上限。",
+  "keys": [
+   "铸币税",
+   "seigniorage",
+   "恶性通胀",
+   "拉弗",
+   "inflation tax"
+  ],
+  "sources": [
+   {
+    "type": "textbook",
+    "title": "The Cagan Model, its Developments, and the Patinkin Effect",
+    "authors": "IEI working paper",
+    "publisher": "Istituto di Economia Internazionale",
+    "chapter": "Cagan model review",
+    "url": "https://www.iei1946.it/article/pdf/download/641/the-cagans-model-its-developments-and-the-patinkin-effect",
+    "license": "教材引用（未逐字比对）",
+    "accessed": "2026-12-03"
+   },
+   {
+    "type": "textbook",
+    "title": "The Demand for Money During Hyperinflations",
+    "authors": "Thomas J. Sargent",
+    "publisher": "Sargent, Linear Time Series Analysis, ch.36c",
+    "chapter": "Ch.36c",
+    "url": "https://thomassargent30.github.io/sargent-time-series/chapters/36c_cagan_hyperinflation.html",
+    "license": "教材引用（未逐字比对）",
+    "accessed": "2026-12-03"
+   }
+  ],
+  "confidence": "scaling",
+  "output": "最大铸币税通胀率"
+ },
+ {
+  "id": "money_velocity",
+  "cat": "econ/macro",
+  "name": "货币流通速度（由 MV=PY 反解）",
+  "expr": "price_level * real_output / money_supply",
+  "params": {
+   "price_level": {
+    "value": null,
+    "desc": "价格水平（与 real_output 同一标度；用指数先除 100）",
+    "quantity": "物价",
+    "dimension": {}
+   },
+   "real_output": {
+    "value": null,
+    "desc": "实际产出（实物量或实际 GDP）",
+    "quantity": "产出",
+    "dimension": {}
+   },
+   "money_supply": {
+    "value": null,
+    "desc": "名义货币存量 M",
+    "quantity": "货币",
+    "dimension": {}
+   }
+  },
+  "unit": "次/期（每单位货币每期转手次数）",
+  "desc": "V = PY / M。金属货币社会 V 低（囤积、结算慢、税收实物化），信用货币 V 高。★ 架空设定里 V 是「货币经济发达程度」的直接参数。V 骤降（囤币、信任崩塌）本身就会造成通缩——不用减少货币供应，钱不流动就等于少了。与 fisher_money 配套：那条给 MV（名义产出），这条反解 V。",
+  "keys": [
+   "货币流通速度",
+   "velocity",
+   "MV=PY",
+   "费雪"
+  ],
+  "confidence": "exact",
+  "output": "货币流通速度"
  }
 ]

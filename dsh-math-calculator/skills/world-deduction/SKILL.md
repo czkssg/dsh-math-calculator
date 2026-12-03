@@ -60,7 +60,7 @@ whenToUse: 用户提到世界观、架空设定、推演、星球参数、重力
 省略 `query` 取全部 74 项；按能力名/说明/领域做子串匹配，命中 0 项会提示换词。
 
 - 常驻进程：首调约 1 s，之后 4~7 ms。表达式过 AST 白名单（非 `eval`），属性访问与 `__import__` 会被拒。
-- 不装内核也能用：内置 882 条公式照常工作。integrate/differentiate/simplify/solve 自动回退内置（notice 说明）；其余报 `unavailable`，不硬猜。
+- 不装内核也能用：内置 888 条公式照常工作。integrate/differentiate/simplify/solve 自动回退内置（notice 说明）；其余报 `unavailable`，不硬猜。
 - 参数形态按类分：符号类给 `expr`；数值类给 `data`/`matrix`/`vars`/`bracket`/`system`，不是 `expression`。
 - 能力名单与坑见 [reference/kernel-capabilities.md](reference/kernel-capabilities.md)（只列名字，参数一律现查）。
 ### derive：推演与对账
@@ -179,7 +179,7 @@ world           星球参数 → 体感画像（重力/昼夜/气候/天空/生�
   ↓ brief:true 时只给 296 字符摘要（省 93%）
 derivation      接着往下推：敏感度/结论翻转/逆推校准/相图
   ↓ 29 个子命令
-formula         要具体数值时调公式（882 条，params/overrides 改参数；solveFor 可反解）
+formula         要具体数值时调公式（888 条，params/overrides 改参数；solveFor 可反解）
   ↓ query:"sys" 可看 22 条推演链怎么连
 ```
 
@@ -275,7 +275,7 @@ world_state check 悬空引用 / 引用已废弃 / 同主题多版本
 上面只给流程与判据。**具体字段、参数、子命令清单在工具内**：
 
 ```
-{operation:"help"}                        能力目录（68 节带简介；含 pipeline/route/verify 细则）
+{operation:"help"}                        能力目录（69 节带简介；含 pipeline/route/verify 细则）
 {operation:"help", helpTopic:"world"}     星球参数字段表（20+ 个带默认值）
 {operation:"help", helpTopic:"evaluate"}  函数清单与语法
 {operation:"help", helpQuery:"账本对不上"} 按任务描述搜（不用记 key）
