@@ -3,6 +3,18 @@
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 与 [语义化版本](https://semver.org/lang/zh-CN/)。
 
 ## [未发布]
+### 新增：三个应用层配方（风险与保险 / 人口经济耦合 / 投入产出，14 条公式 + 3 条推演链 + 3 个 help 配方）
+
+- **缺口**：保险类公式库零条（actuarial 只在 Python 内核）；人口只有结构指标、没有「结构→经济」折算；投入产出只有 leontief_inverse 一条、算不出乘数与增加值率。
+- **14 条公式**（formulas 894 → 908）：保险 social/insurance 6 条（expected_loss / gross_premium / loss_ratio / expense_ratio / combined_ratio / solvency_margin）；人口 social/demography 4 条（support_ratio / labor_force_participation / demographic_dividend / per_capita_output_from_labor）；投入产出 econ/io 4 条（direct_input_coefficient / output_multiplier_simple / total_requirement_coefficient / value_added_share）。
+- **3 条推演链**（model-chains 12 → 15）：insurance-risk（5 步）、demographic-economy（4 步）、io-multiplier（4 步），0 悬空。
+- **3 个 help 配方**（help 70 → 73 节）：recipe-insurance / recipe-demography / recipe-io，均含可直接照抄的 pipeline workflow 骨架与「跨步只认 value.result」说明。
+- **口径**：全部输出比例/倍数（0.6 表示 60%，不是百分数）；support_ratio 是 dependency_ratio 的倒数口径；多部门完全消耗要走 operation:"matrix" 的 value.inverse。
+- **守护** test-v3/r178-app-recipes.mjs（89 项）：14 公式存在/desc/unit、14 条手算锚点、缺参不猜成对、三条 pipeline 端到端且 warnings 空、三条链 0 悬空、三个 help 配方含 workflow/value.result、条数下限 908/73。
+- **文档计数**：README / SKILL / setup-kernel / help 内写死条数 894 → 908，help 节数 70 → 73。
+- **守护补充** test-v3/r177-kernel-ops.mjs（36 项）：为 16 个内核能力 / 30 个此前未显式守护的 op 补手算锚点与缺参成对断言（linalg svd/norm、stats ttest_ind/pearsonr/spearmanr/norm_ppf、number_theory divisors/nextprime、special bessely/erfc/gamma/digamma、combinatorics factorial/stirling1/partition、nonparam kstest、sysid arx、fuzzy alpha_cut、survival weibull、ml logreg、actuarial reserve、crypto rsa、signalproc lowpass/moving_average、transform ilaplace/ifourier、wavelet mexh/dog、plot surface）。
+- **验证**：r178 89/0、r177 36/0、r62 102/0、skill-sync 39/0、formulas-static 15/0、model-chains 12/0、r73 5/0、r148 24/0、r171 37/0、r172 16/0、r174 51/0、r175 72/0、r176 50/0；全量 **240 套 / 6197 项全绿（失败 0）· v3.2.2**（generatedAt 2026-12-03T16:58:52.794Z）。
+
 
 ### 新增：财政与税收配方（6 条公式 + 1 条推演链 + 1 个 help 配方）
 

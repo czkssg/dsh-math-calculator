@@ -571,6 +571,169 @@
     ]
    }
   ]
- }
+ },
+  {
+   "id": "insurance-risk",
+   "label": "风险与保险（期望损失 → 保费 → 赔付率 → 综合成本率 → 偿付能力）",
+   "keywords": [
+    "保险",
+    "风险",
+    "保费",
+    "赔付率",
+    "综合成本率",
+    "偿付能力",
+    "期望损失",
+    "承保"
+   ],
+   "steps": [
+    {
+     "op": "formula",
+     "formula": "expected_loss",
+     "label": "期望损失",
+     "needs": [
+      "frequency",
+      "severity"
+     ]
+    },
+    {
+     "op": "formula",
+     "formula": "gross_premium",
+     "label": "毛保费",
+     "needs": [
+      "expected_loss",
+      "expense_ratio",
+      "profit_margin"
+     ]
+    },
+    {
+     "op": "formula",
+     "formula": "loss_ratio",
+     "label": "赔付率",
+     "needs": [
+      "incurred_losses",
+      "earned_premium"
+     ]
+    },
+    {
+     "op": "formula",
+     "formula": "combined_ratio",
+     "label": "综合成本率",
+     "needs": [
+      "loss_ratio",
+      "expense_ratio"
+     ]
+    },
+    {
+     "op": "formula",
+     "formula": "solvency_margin",
+     "label": "偿付能力倍数",
+     "needs": [
+      "available_capital",
+      "net_premium_written"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "demographic-economy",
+   "label": "人口经济耦合（支持比 → 劳动参与 → 人均产出 → 人口红利）",
+   "keywords": [
+    "人口",
+    "人口红利",
+    "抚养",
+    "支持比",
+    "劳动参与",
+    "人均产出",
+    "人口负债"
+   ],
+   "steps": [
+    {
+     "op": "formula",
+     "formula": "support_ratio",
+     "label": "劳动支持比",
+     "needs": [
+      "working_age_pop",
+      "non_working_age_pop"
+     ]
+    },
+    {
+     "op": "formula",
+     "formula": "labor_force_participation",
+     "label": "劳动参与率",
+     "needs": [
+      "labor_force",
+      "working_age_pop"
+     ]
+    },
+    {
+     "op": "formula",
+     "formula": "per_capita_output_from_labor",
+     "label": "人均产出",
+     "needs": [
+      "labor_force",
+      "total_pop",
+      "output_per_worker"
+     ]
+    },
+    {
+     "op": "formula",
+     "formula": "demographic_dividend",
+     "label": "人口红利差",
+     "needs": [
+      "labor_force_growth",
+      "total_pop_growth"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "io-multiplier",
+   "label": "投入产出（直接消耗 → 简单乘数 → 完全消耗 → 增加值率）",
+   "keywords": [
+    "投入产出",
+    "乘数",
+    "直接消耗",
+    "完全消耗",
+    "增加值率",
+    "列昂惕夫",
+    "IO"
+   ],
+   "steps": [
+    {
+     "op": "formula",
+     "formula": "direct_input_coefficient",
+     "label": "直接消耗系数",
+     "needs": [
+      "intermediate_input",
+      "total_output"
+     ]
+    },
+    {
+     "op": "formula",
+     "formula": "output_multiplier_simple",
+     "label": "简单产出乘数",
+     "needs": [
+      "direct_requirement"
+     ]
+    },
+    {
+     "op": "formula",
+     "formula": "total_requirement_coefficient",
+     "label": "完全消耗系数",
+     "needs": [
+      "leontief_column_sum"
+     ]
+    },
+    {
+     "op": "formula",
+     "formula": "value_added_share",
+     "label": "增加值率",
+     "needs": [
+      "value_added",
+      "gross_output"
+     ]
+    }
+   ]
+  }
  ]
 }

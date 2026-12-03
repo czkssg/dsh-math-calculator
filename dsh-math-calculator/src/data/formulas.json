@@ -42544,5 +42544,423 @@
    "monetization"
   ],
   "output": "赤字货币化比例"
+ },
+ {
+  "id": "expected_loss",
+  "cat": "social/insurance",
+  "name": "期望损失（每期平均赔多少）",
+  "expr": "frequency * severity",
+  "params": {
+   "frequency": {
+    "value": null,
+    "desc": "每期出险次数（次/期）",
+    "quantity": "频次",
+    "dimension": {}
+   },
+   "severity": {
+    "value": null,
+    "desc": "每次出险的平均赔付额",
+    "quantity": "金额",
+    "dimension": {}
+   }
+  },
+  "unit": "与 severity 同单位（每期期望损失）",
+  "desc": "口径：frequency 是每期出险次数（0.05 表示每 20 期一次），severity 是每次平均赔付金额；乘出来是每期期望损失。它是纯保费的下限，不含费用与利润。",
+  "keys": [
+   "保险",
+   "期望损失",
+   "纯保费",
+   "expected loss",
+   "frequency severity"
+  ],
+  "confidence": "exact",
+  "output": "每期期望损失"
+ },
+ {
+  "id": "gross_premium",
+  "cat": "social/insurance",
+  "name": "毛保费（含费用与利润）",
+  "expr": "expected_loss / (1 - expense_ratio - profit_margin)",
+  "params": {
+   "expected_loss": {
+    "value": null,
+    "desc": "每期期望损失",
+    "quantity": "金额",
+    "dimension": {}
+   },
+   "expense_ratio": {
+    "value": 0.2,
+    "desc": "费用率（占保费比例，0.2 表示 20%）",
+    "quantity": "比例",
+    "dimension": {}
+   },
+   "profit_margin": {
+    "value": 0.05,
+    "desc": "目标利润率（占保费比例）",
+    "quantity": "比例",
+    "dimension": {}
+   }
+  },
+  "unit": "与 expected_loss 同单位（毛保费）",
+  "desc": "口径：毛保费 = 期望损失 ÷ (1 − 费用率 − 利润率)；费用率+利润率必须 < 1，否则分母非正无意义。这是「费用加成」的简化定价，未含风险附加与再保。",
+  "keys": [
+   "保险",
+   "毛保费",
+   "定价",
+   "保费",
+   "gross premium"
+  ],
+  "confidence": "scaling",
+  "output": "毛保费"
+ },
+ {
+  "id": "loss_ratio",
+  "cat": "social/insurance",
+  "name": "赔付率",
+  "expr": "incurred_losses / earned_premium",
+  "params": {
+   "incurred_losses": {
+    "value": null,
+    "desc": "已发生赔款（含未决）",
+    "quantity": "金额",
+    "dimension": {}
+   },
+   "earned_premium": {
+    "value": null,
+    "desc": "已赚保费",
+    "quantity": "金额",
+    "dimension": {}
+   }
+  },
+  "unit": "无量纲（0~1；0.6 表示 60%）",
+  "desc": "口径：输出为比例（0.6 表示 60%），不是百分数。赔付率 = 已发生赔款 ÷ 已赚保费。与 expense_ratio 相加即 combined_ratio。",
+  "keys": [
+   "保险",
+   "赔付率",
+   "loss ratio"
+  ],
+  "confidence": "exact",
+  "output": "赔付率"
+ },
+ {
+  "id": "expense_ratio",
+  "cat": "social/insurance",
+  "name": "费用率",
+  "expr": "underwriting_expenses / written_premium",
+  "params": {
+   "underwriting_expenses": {
+    "value": null,
+    "desc": "承保费用（佣金、运营）",
+    "quantity": "金额",
+    "dimension": {}
+   },
+   "written_premium": {
+    "value": null,
+    "desc": "已签保费",
+    "quantity": "金额",
+    "dimension": {}
+   }
+  },
+  "unit": "无量纲（0~1；0.3 表示 30%）",
+  "desc": "口径：输出为比例（0.3 表示 30%）。费用率 = 承保费用 ÷ 已签保费。",
+  "keys": [
+   "保险",
+   "费用率",
+   "expense ratio"
+  ],
+  "confidence": "exact",
+  "output": "费用率"
+ },
+ {
+  "id": "combined_ratio",
+  "cat": "social/insurance",
+  "name": "综合成本率",
+  "expr": "loss_ratio + expense_ratio",
+  "params": {
+   "loss_ratio": {
+    "value": 0.6,
+    "desc": "赔付率（比例）",
+    "quantity": "比例",
+    "dimension": {}
+   },
+   "expense_ratio": {
+    "value": 0.3,
+    "desc": "费用率（比例）",
+    "quantity": "比例",
+    "dimension": {}
+   }
+  },
+  "unit": "无量纲（0.9 表示 90%；>1 承保亏损）",
+  "desc": "口径：综合成本率 = 赔付率 + 费用率；< 1 承保盈利，> 1 承保亏损（靠投资收益补）。输出是比例不是百分数。",
+  "keys": [
+   "保险",
+   "综合成本率",
+   "combined ratio"
+  ],
+  "confidence": "exact",
+  "output": "综合成本率"
+ },
+ {
+  "id": "solvency_margin",
+  "cat": "social/insurance",
+  "name": "偿付能力倍数",
+  "expr": "available_capital / net_premium_written",
+  "params": {
+   "available_capital": {
+    "value": null,
+    "desc": "可用资本（认可资产−负债）",
+    "quantity": "金额",
+    "dimension": {}
+   },
+   "net_premium_written": {
+    "value": null,
+    "desc": "自留净保费",
+    "quantity": "金额",
+    "dimension": {}
+   }
+  },
+  "unit": "倍",
+  "desc": "口径：偿付能力倍数 = 可用资本 ÷ 自留净保费。监管常以资本/保费或资本/风险资本设阈值（如 Solvency II 要求覆盖率 ≥100%），具体阈值以当地法规为准，这里只给比值不下结论。",
+  "keys": [
+   "保险",
+   "偿付能力",
+   "solvency",
+   "资本充足"
+  ],
+  "confidence": "exact",
+  "output": "偿付能力倍数"
+ },
+ {
+  "id": "support_ratio",
+  "cat": "social/demography",
+  "name": "劳动支持比",
+  "expr": "working_age_pop / non_working_age_pop",
+  "params": {
+   "working_age_pop": {
+    "value": null,
+    "desc": "劳动年龄人口",
+    "quantity": "人数",
+    "dimension": {}
+   },
+   "non_working_age_pop": {
+    "value": null,
+    "desc": "非劳动年龄人口（老+幼）",
+    "quantity": "人数",
+    "dimension": {}
+   }
+  },
+  "unit": "无量纲（>1 表示劳动人口多于被抚养人口）",
+  "desc": "口径：支持比 = 劳动年龄人口 ÷ 非劳动年龄人口，是 dependency_ratio 的倒数口径（支持比 2 等价于抚养比 0.5）。两者别混用。",
+  "keys": [
+   "人口",
+   "支持比",
+   "劳动人口",
+   "support ratio",
+   "抚养"
+  ],
+  "confidence": "exact",
+  "output": "劳动支持比"
+ },
+ {
+  "id": "labor_force_participation",
+  "cat": "social/demography",
+  "name": "劳动参与率",
+  "expr": "labor_force / working_age_pop",
+  "params": {
+   "labor_force": {
+    "value": null,
+    "desc": "实际劳动力（在业+失业找工作）",
+    "quantity": "人数",
+    "dimension": {}
+   },
+   "working_age_pop": {
+    "value": null,
+    "desc": "劳动年龄人口",
+    "quantity": "人数",
+    "dimension": {}
+   }
+  },
+  "unit": "无量纲（0~1；0.8 表示 80%）",
+  "desc": "口径：输出为比例（0.8 表示 80%）。劳动参与率 = 劳动力 ÷ 劳动年龄人口；劳动力不等于劳动年龄人口（不含不找工作者）。",
+  "keys": [
+   "人口",
+   "劳动参与率",
+   "labor force participation"
+  ],
+  "confidence": "exact",
+  "output": "劳动参与率"
+ },
+ {
+  "id": "demographic_dividend",
+  "cat": "social/demography",
+  "name": "人口红利差",
+  "expr": "labor_force_growth - total_pop_growth",
+  "params": {
+   "labor_force_growth": {
+    "value": null,
+    "desc": "劳动力年增长率（小数，如 0.02）",
+    "quantity": "增长率",
+    "dimension": {}
+   },
+   "total_pop_growth": {
+    "value": null,
+    "desc": "总人口年增长率（小数）",
+    "quantity": "增长率",
+    "dimension": {}
+   }
+  },
+  "unit": "无量纲（0.015 表示劳动人口增速比总人口快 1.5 个百分点）",
+  "desc": "口径：输入是小数增长率（0.02 表示 2%），输出是差值（比例差）。> 0 是人口红利窗口（劳动人口占比上升），< 0 是抚养负担加重（人口负债）。",
+  "keys": [
+   "人口",
+   "人口红利",
+   "demographic dividend",
+   "抚养负担"
+  ],
+  "confidence": "exact",
+  "output": "人口红利差"
+ },
+ {
+  "id": "per_capita_output_from_labor",
+  "cat": "social/demography",
+  "name": "人均产出（按劳动占比折算）",
+  "expr": "labor_force / total_pop * output_per_worker",
+  "params": {
+   "labor_force": {
+    "value": null,
+    "desc": "劳动力人数",
+    "quantity": "人数",
+    "dimension": {}
+   },
+   "total_pop": {
+    "value": null,
+    "desc": "总人口",
+    "quantity": "人数",
+    "dimension": {}
+   },
+   "output_per_worker": {
+    "value": null,
+    "desc": "每个劳动力的产出（劳动生产率）",
+    "quantity": "产出",
+    "dimension": {}
+   }
+  },
+  "unit": "与 output_per_worker 同单位（人均产出）",
+  "desc": "口径：人均产出 = 劳动人口占比 × 劳动生产率。劳动占比 = labor_force / total_pop。用于把「劳动生产率」折算成「含被抚养人口的人均产出」。",
+  "keys": [
+   "人口",
+   "人均产出",
+   "劳动生产率",
+   "per capita"
+  ],
+  "confidence": "exact",
+  "output": "人均产出"
+ },
+ {
+  "id": "direct_input_coefficient",
+  "cat": "econ/io",
+  "name": "直接消耗系数",
+  "expr": "intermediate_input / total_output",
+  "params": {
+   "intermediate_input": {
+    "value": null,
+    "desc": "第 j 部门消耗第 i 部门产品的中间投入额",
+    "quantity": "金额",
+    "dimension": {}
+   },
+   "total_output": {
+    "value": null,
+    "desc": "第 j 部门总产出",
+    "quantity": "金额",
+    "dimension": {}
+   }
+  },
+  "unit": "无量纲（0~1；0.2 表示每 1 元产出直接消耗 0.2 元）",
+  "desc": "口径：a_ij = x_ij / X_j，即第 j 部门生产单位产出直接消耗第 i 部门产品。多部门汇总成 A 矩阵后用 leontief_inverse（走 matrix 通道）求完全消耗。",
+  "keys": [
+   "投入产出",
+   "直接消耗系数",
+   "input output",
+   "A矩阵"
+  ],
+  "confidence": "exact",
+  "output": "直接消耗系数"
+ },
+ {
+  "id": "output_multiplier_simple",
+  "cat": "econ/io",
+  "name": "简单产出乘数",
+  "expr": "1 / (1 - direct_requirement)",
+  "params": {
+   "direct_requirement": {
+    "value": 0.2,
+    "desc": "本部门自给直耗合计（0~1）",
+    "quantity": "比例",
+    "dimension": {}
+   }
+  },
+  "unit": "倍",
+  "desc": "口径：一部门自给直耗合计 c（0<c<1）时，最终需求增加 1 单位带动总产出 1/(1−c) 单位的简单乘数。多部门交叉消耗用 leontief_inverse 的列和，不要用本式。",
+  "keys": [
+   "投入产出",
+   "乘数",
+   "output multiplier",
+   "凯恩斯乘数"
+  ],
+  "confidence": "scaling",
+  "output": "简单产出乘数"
+ },
+ {
+  "id": "total_requirement_coefficient",
+  "cat": "econ/io",
+  "name": "完全消耗系数合计",
+  "expr": "leontief_column_sum - 1",
+  "params": {
+   "leontief_column_sum": {
+    "value": null,
+    "desc": "列昂惕夫逆矩阵某列的列和（含本部门 1）",
+    "quantity": "倍",
+    "dimension": {}
+   }
+  },
+  "unit": "倍",
+  "desc": "口径：完全消耗系数合计 = 列昂惕夫逆列和 − 1（扣掉本部门自身那 1）。它 = 直接消耗 + 全部间接消耗；列和本身来自 leontief_inverse（matrix 通道的 value.inverse）。",
+  "keys": [
+   "投入产出",
+   "完全消耗",
+   "leontief",
+   "间接消耗"
+  ],
+  "confidence": "exact",
+  "output": "完全消耗系数"
+ },
+ {
+  "id": "value_added_share",
+  "cat": "econ/io",
+  "name": "增加值率",
+  "expr": "value_added / gross_output",
+  "params": {
+   "value_added": {
+    "value": null,
+    "desc": "增加值（工资+利润+税净额）",
+    "quantity": "金额",
+    "dimension": {}
+   },
+   "gross_output": {
+    "value": null,
+    "desc": "总产出",
+    "quantity": "金额",
+    "dimension": {}
+   }
+  },
+  "unit": "无量纲（0~1；0.3 表示 30%）",
+  "desc": "口径：输出为比例（0.3 表示 30%）。增加值率 = 增加值 ÷ 总产出 = 1 − 中间投入率；与中间投入率互补。",
+  "keys": [
+   "投入产出",
+   "增加值率",
+   "value added"
+  ],
+  "confidence": "exact",
+  "output": "增加值率"
  }
  ]
