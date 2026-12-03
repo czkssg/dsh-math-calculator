@@ -96,6 +96,7 @@
     "verify:sessions": "python scripts/verify-session-contract.py",
     "preflight": "node scripts/preflight.mjs",
     "doccheck": "node scripts/doc-coverage.mjs",
+    "gen:skill-ref": "node scripts/gen-skill-reference.mjs",
     "kernel:setup": "node scripts/setup-kernel.mjs",
     "prepack": "npm run build",
     "prepublishOnly": "npm run build && npm run preflight"

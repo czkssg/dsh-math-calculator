@@ -79,6 +79,7 @@ npm run preflight  # 自检（版本三处一致、清单声明等）
 | **EOL 记错写坏 JSON** | 以为 `src/data/formulas.json` 是 LF，按 LF 拼接追加 → `JSON.parse` 报 `Expected double-quoted property name in JSON at position ...`；实际 `formulas.json` / `model-chains.json` 是 **CRLF**，而 `help.json` / README / SKILL / setup-kernel / awareness.ts 是 LF | 追加前先 `t.includes("\r\n") ? "\r\n" : "\n"` 自适应；尾锚点按文件自身（formulas 用 ` }`+CRLF+`]`、chains 用 CRLF+` ]`+CRLF+`}`）；写坏先 `git checkout -- <文件>` 再按同一 EOL 重做。守护 r176 |
 | **多套比例口径混用** | support_ratio（劳动/非劳动）是 dependency_ratio（非劳动/劳动）的倒数；combined_ratio = loss_ratio + expense_ratio 是承保口径、不是赔付率；把「劳动人口占比」当「劳动参与率」会高估 | 写公式前先定分母与口径，unit 明写「0.6 表示 60%」；同族互点名（support_ratio desc 点名倒数是 dependency_ratio）。守护 r178 |
 | **以为性能热点还在、其实已向量化** | P1 调研报告列的 kriging 变差函数 / bootstrap / cox 风险集三重 for 循环，改前实测都已向量化（`pdist`+`triu_indices`、`rng.integers(size=(draws,n))`、`cumsum` 前缀和）——照报告直接改会白改甚至改坏 | 改性能前先读函数体确认循环还在，旧调研结论会随版本过时；本轮真正缺的是输入规模闸与大矩阵 BigNumber 求逆，守护 `test-v3/r179-perf-guards.mjs` |
+| **技能文件逼近 15000 字符** | SKILL.md 曾到 14991/15000（余 9 字符），再想加一个 operation 说明都写不进；而且「能力速查」独占 61%，其中 topology/manage 的低频细节占该节 59% | 结构失衡不是数据错：把低频细节整段搬到 `skills/world-deduction/reference/*.md`，SKILL 只留入口；reference 内容同样被 skill-sync 扫描（别在 reference 里塞带反引号的假 operation 名）。守护 `test-v3/r180-skill-structure.mjs`（SKILL<15000 + 引用悬空 + 四数动态一致）；生成索引用 `npm run gen:skill-ref` |
 
 ## 五、文档索引
 

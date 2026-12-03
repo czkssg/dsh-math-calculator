@@ -1,17 +1,17 @@
 {
   "schemaVersion": 2,
-  "generatedAt": "2026-12-03T17:21:47.652Z",
+  "generatedAt": "2026-12-03T18:17:06.639Z",
   "project": "dsh-math-calculator",
   "version": "3.2.2",
-  "summaryText": "241 套 / 6215 项全绿（失败 0）· v3.2.2",
+  "summaryText": "242 套 / 6228 项全绿（失败 0）· v3.2.2",
   "summary": {
-    "suites": 241,
-    "passed": 6215,
+    "suites": 242,
+    "passed": 6228,
     "failed": 0,
     "allGreen": true,
     "slowest": {
       "name": "r79-perf-units",
-      "ms": 14283
+      "ms": 12974
     }
   },
   "howToRun": {
@@ -41,7 +41,7 @@
       "passed": 16,
       "failed": 0,
       "ok": true,
-      "ms": 2911
+      "ms": 2897
     },
     {
       "name": "astro",
@@ -51,7 +51,7 @@
       "passed": 12,
       "failed": 0,
       "ok": true,
-      "ms": 2247
+      "ms": 2183
     },
     {
       "name": "astrotech",
@@ -61,7 +61,7 @@
       "passed": 9,
       "failed": 0,
       "ok": true,
-      "ms": 1993
+      "ms": 2301
     },
     {
       "name": "backtrace",
@@ -71,7 +71,7 @@
       "passed": 11,
       "failed": 0,
       "ok": true,
-      "ms": 2308
+      "ms": 2669
     },
     {
       "name": "balance-cross",
@@ -81,7 +81,7 @@
       "passed": 7,
       "failed": 0,
       "ok": true,
-      "ms": 2073
+      "ms": 2273
     },
     {
       "name": "calendar-logistics",
@@ -91,7 +91,7 @@
       "passed": 14,
       "failed": 0,
       "ok": true,
-      "ms": 1987
+      "ms": 1988
     },
     {
       "name": "calendar",
@@ -101,7 +101,7 @@
       "passed": 13,
       "failed": 0,
       "ok": true,
-      "ms": 2225
+      "ms": 2031
     },
     {
       "name": "circulation",
@@ -111,7 +111,7 @@
       "passed": 11,
       "failed": 0,
       "ok": true,
-      "ms": 1948
+      "ms": 2032
     },
     {
       "name": "climate-grid",
@@ -121,7 +121,7 @@
       "passed": 12,
       "failed": 0,
       "ok": true,
-      "ms": 2791
+      "ms": 2180
     },
     {
       "name": "climate-model",
@@ -131,7 +131,7 @@
       "passed": 17,
       "failed": 0,
       "ok": true,
-      "ms": 1859
+      "ms": 2359
     },
     {
       "name": "closure",
@@ -141,7 +141,7 @@
       "passed": 18,
       "failed": 0,
       "ok": true,
-      "ms": 2071
+      "ms": 2127
     },
     {
       "name": "conflict",
@@ -151,7 +151,7 @@
       "passed": 11,
       "failed": 0,
       "ok": true,
-      "ms": 1994
+      "ms": 2213
     },
     {
       "name": "consistency-cn",
@@ -161,7 +161,7 @@
       "passed": 15,
       "failed": 0,
       "ok": true,
-      "ms": 1887
+      "ms": 2277
     },
     {
       "name": "consistency-fixes",
@@ -171,7 +171,7 @@
       "passed": 6,
       "failed": 0,
       "ok": true,
-      "ms": 2217
+      "ms": 2105
     },
     {
       "name": "core",
@@ -182,7 +182,7 @@
       "passed": 52,
       "failed": 0,
       "ok": true,
-      "ms": 1599
+      "ms": 2286
     },
     {
       "name": "crosscheck",
@@ -192,7 +192,7 @@
       "passed": 9,
       "failed": 0,
       "ok": true,
-      "ms": 2414
+      "ms": 2425
     },
     {
       "name": "data-store-advanced",
@@ -202,7 +202,7 @@
       "passed": 12,
       "failed": 0,
       "ok": true,
-      "ms": 2217
+      "ms": 2548
     },
     {
       "name": "data-store",
@@ -212,7 +212,7 @@
       "passed": 23,
       "failed": 0,
       "ok": true,
-      "ms": 2001
+      "ms": 2173
     },
     {
       "name": "deduction-bodies",
@@ -222,7 +222,7 @@
       "passed": 47,
       "failed": 0,
       "ok": true,
-      "ms": 115
+      "ms": 130
     },
     {
       "name": "deduction-derivation",
@@ -232,7 +232,7 @@
       "passed": 142,
       "failed": 0,
       "ok": true,
-      "ms": 300
+      "ms": 321
     },
     {
       "name": "deduction-feasibility",
@@ -242,7 +242,7 @@
       "passed": 53,
       "failed": 0,
       "ok": true,
-      "ms": 147
+      "ms": 149
     },
     {
       "name": "deduction-hierarchy-align",
@@ -252,7 +252,7 @@
       "passed": 32,
       "failed": 0,
       "ok": true,
-      "ms": 133
+      "ms": 131
     },
     {
       "name": "deduction-hierarchy-boundary",
@@ -262,7 +262,7 @@
       "passed": 33,
       "failed": 0,
       "ok": true,
-      "ms": 139
+      "ms": 134
     },
     {
       "name": "deduction-new-ops",
@@ -272,7 +272,7 @@
       "passed": 67,
       "failed": 0,
       "ok": true,
-      "ms": 1528
+      "ms": 1515
     },
     {
       "name": "deduction-quick-feasible-align",
@@ -283,7 +283,7 @@
       "passed": 19,
       "failed": 0,
       "ok": true,
-      "ms": 117
+      "ms": 123
     },
     {
       "name": "deduction-quick-feasible-boundary",
@@ -293,7 +293,7 @@
       "passed": 12,
       "failed": 0,
       "ok": true,
-      "ms": 109
+      "ms": 118
     },
     {
       "name": "deduction-world-parity",
@@ -303,7 +303,7 @@
       "passed": 39,
       "failed": 0,
       "ok": true,
-      "ms": 150
+      "ms": 162
     },
     {
       "name": "deduction-world-state-align",
@@ -314,7 +314,7 @@
       "passed": 23,
       "failed": 0,
       "ok": true,
-      "ms": 108
+      "ms": 110
     },
     {
       "name": "deduction-world-state-boundary",
@@ -334,7 +334,7 @@
       "passed": 97,
       "failed": 0,
       "ok": true,
-      "ms": 153
+      "ms": 164
     },
     {
       "name": "dedupe",
@@ -344,7 +344,7 @@
       "passed": 9,
       "failed": 0,
       "ok": true,
-      "ms": 2122
+      "ms": 2226
     },
     {
       "name": "derivation-demo",
@@ -354,7 +354,7 @@
       "passed": 10,
       "failed": 0,
       "ok": true,
-      "ms": 2125
+      "ms": 2053
     },
     {
       "name": "diverge",
@@ -364,7 +364,7 @@
       "passed": 8,
       "failed": 0,
       "ok": true,
-      "ms": 1929
+      "ms": 1955
     },
     {
       "name": "document-pdf",
@@ -374,7 +374,7 @@
       "passed": 12,
       "failed": 0,
       "ok": true,
-      "ms": 2200
+      "ms": 2247
     },
     {
       "name": "enclosure",
@@ -384,7 +384,7 @@
       "passed": 13,
       "failed": 0,
       "ok": true,
-      "ms": 1896
+      "ms": 1898
     },
     {
       "name": "error-structure",
@@ -394,7 +394,7 @@
       "passed": 11,
       "failed": 0,
       "ok": true,
-      "ms": 2533
+      "ms": 2273
     },
     {
       "name": "facade",
@@ -404,7 +404,7 @@
       "passed": 10,
       "failed": 0,
       "ok": true,
-      "ms": 2463
+      "ms": 2354
     },
     {
       "name": "feedback-aliases",
@@ -414,7 +414,7 @@
       "passed": 11,
       "failed": 0,
       "ok": true,
-      "ms": 2238
+      "ms": 2207
     },
     {
       "name": "feedback-defects",
@@ -425,7 +425,7 @@
       "passed": 39,
       "failed": 0,
       "ok": true,
-      "ms": 2491
+      "ms": 2515
     },
     {
       "name": "formula-unit-check",
@@ -435,7 +435,7 @@
       "passed": 4,
       "failed": 0,
       "ok": true,
-      "ms": 2362
+      "ms": 2290
     },
     {
       "name": "formulas-align",
@@ -445,7 +445,7 @@
       "passed": 40,
       "failed": 0,
       "ok": true,
-      "ms": 4356
+      "ms": 3496
     },
     {
       "name": "formulas-chain-run",
@@ -456,7 +456,7 @@
       "passed": 16,
       "failed": 0,
       "ok": true,
-      "ms": 2725
+      "ms": 2402
     },
     {
       "name": "formulas-function-relations",
@@ -466,7 +466,7 @@
       "passed": 25,
       "failed": 0,
       "ok": true,
-      "ms": 2922
+      "ms": 2514
     },
     {
       "name": "formulas-solve-graph",
@@ -476,7 +476,7 @@
       "passed": 17,
       "failed": 0,
       "ok": true,
-      "ms": 2148
+      "ms": 2170
     },
     {
       "name": "formulas-static",
@@ -486,7 +486,7 @@
       "passed": 15,
       "failed": 0,
       "ok": true,
-      "ms": 2744
+      "ms": 2520
     },
     {
       "name": "formulas-units-dimensions",
@@ -497,7 +497,7 @@
       "passed": 14,
       "failed": 0,
       "ok": true,
-      "ms": 2947
+      "ms": 2484
     },
     {
       "name": "graph-align",
@@ -507,7 +507,7 @@
       "passed": 52,
       "failed": 0,
       "ok": true,
-      "ms": 1561
+      "ms": 1479
     },
     {
       "name": "graph-extract-numbers-align",
@@ -517,7 +517,7 @@
       "passed": 32,
       "failed": 0,
       "ok": true,
-      "ms": 130
+      "ms": 117
     },
     {
       "name": "graph-extract-numbers-boundary",
@@ -528,7 +528,7 @@
       "passed": 21,
       "failed": 0,
       "ok": true,
-      "ms": 120
+      "ms": 108
     },
     {
       "name": "graph-timeline-check",
@@ -539,7 +539,7 @@
       "passed": 21,
       "failed": 0,
       "ok": true,
-      "ms": 121
+      "ms": 116
     },
     {
       "name": "graph-units-audit",
@@ -550,7 +550,7 @@
       "passed": 20,
       "failed": 0,
       "ok": true,
-      "ms": 128
+      "ms": 121
     },
     {
       "name": "gravity",
@@ -560,7 +560,7 @@
       "passed": 12,
       "failed": 0,
       "ok": true,
-      "ms": 2037
+      "ms": 2012
     },
     {
       "name": "history-prng",
@@ -570,7 +570,7 @@
       "passed": 11,
       "failed": 0,
       "ok": true,
-      "ms": 1988
+      "ms": 1930
     },
     {
       "name": "history-sim",
@@ -580,7 +580,7 @@
       "passed": 12,
       "failed": 0,
       "ok": true,
-      "ms": 2109
+      "ms": 1920
     },
     {
       "name": "hydraulic-train",
@@ -590,7 +590,7 @@
       "passed": 18,
       "failed": 0,
       "ok": true,
-      "ms": 2204
+      "ms": 1994
     },
     {
       "name": "mechanism",
@@ -600,7 +600,7 @@
       "passed": 14,
       "failed": 0,
       "ok": true,
-      "ms": 2430
+      "ms": 2216
     },
     {
       "name": "megastructure",
@@ -610,7 +610,7 @@
       "passed": 16,
       "failed": 0,
       "ok": true,
-      "ms": 2087
+      "ms": 2355
     },
     {
       "name": "model-chains",
@@ -620,7 +620,7 @@
       "passed": 12,
       "failed": 0,
       "ok": true,
-      "ms": 2005
+      "ms": 2171
     },
     {
       "name": "moon-calendar",
@@ -630,7 +630,7 @@
       "passed": 5,
       "failed": 0,
       "ok": true,
-      "ms": 2110
+      "ms": 2034
     },
     {
       "name": "numeric-align",
@@ -640,7 +640,7 @@
       "passed": 64,
       "failed": 0,
       "ok": true,
-      "ms": 1974
+      "ms": 2013
     },
     {
       "name": "numeric-boundary",
@@ -650,7 +650,7 @@
       "passed": 72,
       "failed": 0,
       "ok": true,
-      "ms": 2396
+      "ms": 1961
     },
     {
       "name": "optimize",
@@ -660,7 +660,7 @@
       "passed": 8,
       "failed": 0,
       "ok": true,
-      "ms": 2025
+      "ms": 2000
     },
     {
       "name": "orbit",
@@ -670,7 +670,7 @@
       "passed": 9,
       "failed": 0,
       "ok": true,
-      "ms": 2385
+      "ms": 1949
     },
     {
       "name": "output-lossless",
@@ -681,7 +681,7 @@
       "passed": 8,
       "failed": 0,
       "ok": true,
-      "ms": 2855
+      "ms": 2584
     },
     {
       "name": "physical-systems",
@@ -691,7 +691,7 @@
       "passed": 18,
       "failed": 0,
       "ok": true,
-      "ms": 2202
+      "ms": 1923
     },
     {
       "name": "r100-realworld-fixtures",
@@ -701,7 +701,7 @@
       "passed": 21,
       "failed": 0,
       "ok": true,
-      "ms": 2175
+      "ms": 2097
     },
     {
       "name": "r101-array-formulas",
@@ -711,7 +711,7 @@
       "passed": 11,
       "failed": 0,
       "ok": true,
-      "ms": 2683
+      "ms": 2338
     },
     {
       "name": "r102-ode-multistate",
@@ -722,7 +722,7 @@
       "passed": 26,
       "failed": 0,
       "ok": true,
-      "ms": 2411
+      "ms": 2676
     },
     {
       "name": "r103-process-formulas",
@@ -733,7 +733,7 @@
       "passed": 16,
       "failed": 0,
       "ok": true,
-      "ms": 3504
+      "ms": 4103
     },
     {
       "name": "r104-casualty",
@@ -744,7 +744,7 @@
       "passed": 13,
       "failed": 0,
       "ok": true,
-      "ms": 2272
+      "ms": 2611
     },
     {
       "name": "r105-recipes",
@@ -755,7 +755,7 @@
       "passed": 9,
       "failed": 0,
       "ok": true,
-      "ms": 2317
+      "ms": 2336
     },
     {
       "name": "r106-household",
@@ -766,7 +766,7 @@
       "passed": 12,
       "failed": 0,
       "ok": true,
-      "ms": 2422
+      "ms": 2464
     },
     {
       "name": "r107-disease-course",
@@ -777,7 +777,7 @@
       "passed": 9,
       "failed": 0,
       "ok": true,
-      "ms": 2336
+      "ms": 2290
     },
     {
       "name": "r108-era-convert",
@@ -788,7 +788,7 @@
       "passed": 6,
       "failed": 0,
       "ok": true,
-      "ms": 2250
+      "ms": 2246
     },
     {
       "name": "r109-composite-units",
@@ -799,7 +799,7 @@
       "passed": 23,
       "failed": 0,
       "ok": true,
-      "ms": 2903
+      "ms": 2083
     },
     {
       "name": "r110-kernel",
@@ -810,7 +810,7 @@
       "passed": 13,
       "failed": 0,
       "ok": true,
-      "ms": 3672
+      "ms": 3754
     },
     {
       "name": "r111-kernel-m2",
@@ -821,7 +821,7 @@
       "passed": 31,
       "failed": 0,
       "ok": true,
-      "ms": 4798
+      "ms": 4569
     },
     {
       "name": "r112-kernel-fallback",
@@ -832,7 +832,7 @@
       "passed": 11,
       "failed": 0,
       "ok": true,
-      "ms": 2936
+      "ms": 2485
     },
     {
       "name": "r113-special-functions",
@@ -843,7 +843,7 @@
       "passed": 9,
       "failed": 0,
       "ok": true,
-      "ms": 1994
+      "ms": 2219
     },
     {
       "name": "r114-kernel-m5",
@@ -854,7 +854,7 @@
       "passed": 19,
       "failed": 0,
       "ok": true,
-      "ms": 4295
+      "ms": 5488
     },
     {
       "name": "r115-kernel-m6",
@@ -865,7 +865,7 @@
       "passed": 19,
       "failed": 0,
       "ok": true,
-      "ms": 2337
+      "ms": 3270
     },
     {
       "name": "r116-kernel-m7plus",
@@ -876,7 +876,7 @@
       "passed": 37,
       "failed": 0,
       "ok": true,
-      "ms": 4871
+      "ms": 5917
     },
     {
       "name": "r117-kernel-m11",
@@ -887,7 +887,7 @@
       "passed": 15,
       "failed": 0,
       "ok": true,
-      "ms": 2947
+      "ms": 4529
     },
     {
       "name": "r118-kernel-numberfield",
@@ -898,7 +898,7 @@
       "passed": 24,
       "failed": 0,
       "ok": true,
-      "ms": 2746
+      "ms": 3426
     },
     {
       "name": "r119-routing",
@@ -909,7 +909,7 @@
       "passed": 56,
       "failed": 0,
       "ok": true,
-      "ms": 1644
+      "ms": 2026
     },
     {
       "name": "r120-coupling",
@@ -920,7 +920,7 @@
       "passed": 45,
       "failed": 0,
       "ok": true,
-      "ms": 1647
+      "ms": 1945
     },
     {
       "name": "r121-pipeline",
@@ -931,7 +931,7 @@
       "passed": 23,
       "failed": 0,
       "ok": true,
-      "ms": 2740
+      "ms": 3266
     },
     {
       "name": "r122-kernel-stress",
@@ -942,7 +942,7 @@
       "passed": 22,
       "failed": 0,
       "ok": true,
-      "ms": 8405
+      "ms": 8504
     },
     {
       "name": "r123-kernel-setup",
@@ -953,7 +953,7 @@
       "passed": 19,
       "failed": 0,
       "ok": true,
-      "ms": 3131
+      "ms": 3862
     },
     {
       "name": "r124-kernel-contract",
@@ -964,7 +964,7 @@
       "passed": 18,
       "failed": 0,
       "ok": true,
-      "ms": 3174
+      "ms": 3640
     },
     {
       "name": "r125-coverage-doc",
@@ -975,7 +975,7 @@
       "passed": 20,
       "failed": 0,
       "ok": true,
-      "ms": 98
+      "ms": 110
     },
     {
       "name": "r126-kernel-m12",
@@ -986,7 +986,7 @@
       "passed": 28,
       "failed": 0,
       "ok": true,
-      "ms": 3393
+      "ms": 3846
     },
     {
       "name": "r126-subsidy-list",
@@ -997,7 +997,7 @@
       "passed": 27,
       "failed": 0,
       "ok": true,
-      "ms": 91
+      "ms": 111
     },
     {
       "name": "r127-kernel-w1",
@@ -1008,7 +1008,7 @@
       "passed": 20,
       "failed": 0,
       "ok": true,
-      "ms": 2895
+      "ms": 3794
     },
     {
       "name": "r128-kernel-w2",
@@ -1019,7 +1019,7 @@
       "passed": 29,
       "failed": 0,
       "ok": true,
-      "ms": 2859
+      "ms": 3582
     },
     {
       "name": "r129-kernel-w3",
@@ -1030,7 +1030,7 @@
       "passed": 33,
       "failed": 0,
       "ok": true,
-      "ms": 3476
+      "ms": 4354
     },
     {
       "name": "r130-kernel-w4",
@@ -1041,7 +1041,7 @@
       "passed": 31,
       "failed": 0,
       "ok": true,
-      "ms": 2740
+      "ms": 3323
     },
     {
       "name": "r131-kernel-w5",
@@ -1052,7 +1052,7 @@
       "passed": 48,
       "failed": 0,
       "ok": true,
-      "ms": 4006
+      "ms": 4703
     },
     {
       "name": "r132-kernel-w6",
@@ -1063,7 +1063,7 @@
       "passed": 37,
       "failed": 0,
       "ok": true,
-      "ms": 3741
+      "ms": 5083
     },
     {
       "name": "r133-kernel-w7",
@@ -1074,7 +1074,7 @@
       "passed": 40,
       "failed": 0,
       "ok": true,
-      "ms": 3365
+      "ms": 5061
     },
     {
       "name": "r134-kernel-w13",
@@ -1085,7 +1085,7 @@
       "passed": 59,
       "failed": 0,
       "ok": true,
-      "ms": 4256
+      "ms": 4457
     },
     {
       "name": "r134-kernel-w8",
@@ -1096,7 +1096,7 @@
       "passed": 38,
       "failed": 0,
       "ok": true,
-      "ms": 3969
+      "ms": 4819
     },
     {
       "name": "r135-kernel-w14",
@@ -1107,7 +1107,7 @@
       "passed": 63,
       "failed": 0,
       "ok": true,
-      "ms": 3420
+      "ms": 4455
     },
     {
       "name": "r135-reminder-message",
@@ -1118,7 +1118,7 @@
       "passed": 17,
       "failed": 0,
       "ok": true,
-      "ms": 1615
+      "ms": 2026
     },
     {
       "name": "r136-kernel-w9",
@@ -1129,7 +1129,7 @@
       "passed": 54,
       "failed": 0,
       "ok": true,
-      "ms": 4084
+      "ms": 5278
     },
     {
       "name": "r137-kernel-w10",
@@ -1140,7 +1140,7 @@
       "passed": 54,
       "failed": 0,
       "ok": true,
-      "ms": 3131
+      "ms": 4436
     },
     {
       "name": "r138-kernel-w11",
@@ -1151,7 +1151,7 @@
       "passed": 59,
       "failed": 0,
       "ok": true,
-      "ms": 7286
+      "ms": 9595
     },
     {
       "name": "r139-kernel-w12",
@@ -1162,7 +1162,7 @@
       "passed": 32,
       "failed": 0,
       "ok": true,
-      "ms": 3721
+      "ms": 4696
     },
     {
       "name": "r140-kernel-help",
@@ -1171,7 +1171,7 @@
       "passed": 22,
       "failed": 0,
       "ok": true,
-      "ms": 1878
+      "ms": 2490
     },
     {
       "name": "r141-kernel-w15",
@@ -1182,7 +1182,7 @@
       "passed": 72,
       "failed": 0,
       "ok": true,
-      "ms": 4298
+      "ms": 5196
     },
     {
       "name": "r142-kernel-w16",
@@ -1193,7 +1193,7 @@
       "passed": 84,
       "failed": 0,
       "ok": true,
-      "ms": 2930
+      "ms": 4619
     },
     {
       "name": "r143-kernel-w17",
@@ -1204,7 +1204,7 @@
       "passed": 51,
       "failed": 0,
       "ok": true,
-      "ms": 3468
+      "ms": 4315
     },
     {
       "name": "r144-kernel-w18",
@@ -1215,7 +1215,7 @@
       "passed": 103,
       "failed": 0,
       "ok": true,
-      "ms": 5667
+      "ms": 6443
     },
     {
       "name": "r145-kernel-w19",
@@ -1226,7 +1226,7 @@
       "passed": 71,
       "failed": 0,
       "ok": true,
-      "ms": 2878
+      "ms": 3483
     },
     {
       "name": "r146-kernel-new19",
@@ -1237,7 +1237,7 @@
       "passed": 66,
       "failed": 0,
       "ok": true,
-      "ms": 3402
+      "ms": 4038
     },
     {
       "name": "r147-world-relay",
@@ -1248,7 +1248,7 @@
       "passed": 31,
       "failed": 0,
       "ok": true,
-      "ms": 1664
+      "ms": 2313
     },
     {
       "name": "r148-orchestration",
@@ -1259,7 +1259,7 @@
       "passed": 24,
       "failed": 0,
       "ok": true,
-      "ms": 1709
+      "ms": 2049
     },
     {
       "name": "r149-body-feel-coupling",
@@ -1270,7 +1270,7 @@
       "passed": 16,
       "failed": 0,
       "ok": true,
-      "ms": 1792
+      "ms": 2218
     },
     {
       "name": "r150-detector-false-positive",
@@ -1281,7 +1281,7 @@
       "passed": 88,
       "failed": 0,
       "ok": true,
-      "ms": 1594
+      "ms": 2034
     },
     {
       "name": "r151-route-triage",
@@ -1292,7 +1292,7 @@
       "passed": 46,
       "failed": 0,
       "ok": true,
-      "ms": 1633
+      "ms": 1985
     },
     {
       "name": "r152-orphan-wiring",
@@ -1303,7 +1303,7 @@
       "passed": 45,
       "failed": 0,
       "ok": true,
-      "ms": 1846
+      "ms": 2206
     },
     {
       "name": "r153-solve-transcendental-eigen",
@@ -1313,7 +1313,7 @@
       "passed": 25,
       "failed": 0,
       "ok": true,
-      "ms": 3429
+      "ms": 4002
     },
     {
       "name": "r154-solve-decimal-units-phrase",
@@ -1323,7 +1323,7 @@
       "passed": 20,
       "failed": 0,
       "ok": true,
-      "ms": 2753
+      "ms": 2785
     },
     {
       "name": "r155-dependency-feasibility",
@@ -1333,7 +1333,7 @@
       "passed": 26,
       "failed": 0,
       "ok": true,
-      "ms": 1636
+      "ms": 1905
     },
     {
       "name": "r156-batch-balance-keys",
@@ -1343,7 +1343,7 @@
       "passed": 24,
       "failed": 0,
       "ok": true,
-      "ms": 1728
+      "ms": 2075
     },
     {
       "name": "r157-units-gaps",
@@ -1354,7 +1354,7 @@
       "passed": 26,
       "failed": 0,
       "ok": true,
-      "ms": 1824
+      "ms": 2286
     },
     {
       "name": "r158-solve-cubic",
@@ -1365,7 +1365,7 @@
       "passed": 20,
       "failed": 0,
       "ok": true,
-      "ms": 2078
+      "ms": 2672
     },
     {
       "name": "r159-injection-contract",
@@ -1376,7 +1376,7 @@
       "passed": 24,
       "failed": 0,
       "ok": true,
-      "ms": 1622
+      "ms": 2047
     },
     {
       "name": "r160-param-contract",
@@ -1387,7 +1387,7 @@
       "passed": 12,
       "failed": 0,
       "ok": true,
-      "ms": 3712
+      "ms": 4517
     },
     {
       "name": "r161-domain-coverage",
@@ -1398,7 +1398,7 @@
       "passed": 24,
       "failed": 0,
       "ok": true,
-      "ms": 3752
+      "ms": 4440
     },
     {
       "name": "r162-domain-coverage-2",
@@ -1409,7 +1409,7 @@
       "passed": 17,
       "failed": 0,
       "ok": true,
-      "ms": 3817
+      "ms": 4834
     },
     {
       "name": "r163-perf-budget",
@@ -1420,7 +1420,7 @@
       "passed": 15,
       "failed": 0,
       "ok": true,
-      "ms": 9825
+      "ms": 8589
     },
     {
       "name": "r164-op-coverage",
@@ -1431,7 +1431,7 @@
       "passed": 27,
       "failed": 0,
       "ok": true,
-      "ms": 4677
+      "ms": 6332
     },
     {
       "name": "r165-unit-display",
@@ -1442,7 +1442,7 @@
       "passed": 20,
       "failed": 0,
       "ok": true,
-      "ms": 1766
+      "ms": 2948
     },
     {
       "name": "r166-unit-prefix",
@@ -1453,7 +1453,7 @@
       "passed": 12,
       "failed": 0,
       "ok": true,
-      "ms": 1790
+      "ms": 2459
     },
     {
       "name": "r167-real-scenarios",
@@ -1464,7 +1464,7 @@
       "passed": 20,
       "failed": 0,
       "ok": true,
-      "ms": 2902
+      "ms": 3522
     },
     {
       "name": "r168-real-scenarios-2",
@@ -1475,7 +1475,7 @@
       "passed": 20,
       "failed": 0,
       "ok": true,
-      "ms": 3686
+      "ms": 4368
     },
     {
       "name": "r169-kernel-finite",
@@ -1484,7 +1484,7 @@
       "passed": 9,
       "failed": 0,
       "ok": true,
-      "ms": 2222
+      "ms": 2988
     },
     {
       "name": "r170-kernel-runtime",
@@ -1493,7 +1493,7 @@
       "passed": 26,
       "failed": 0,
       "ok": true,
-      "ms": 107
+      "ms": 138
     },
     {
       "name": "r171-formula-scale",
@@ -1503,7 +1503,7 @@
       "passed": 37,
       "failed": 0,
       "ok": true,
-      "ms": 2184
+      "ms": 2318
     },
     {
       "name": "r172-pipeline-scale",
@@ -1513,7 +1513,7 @@
       "passed": 16,
       "failed": 0,
       "ok": true,
-      "ms": 3571
+      "ms": 2746
     },
     {
       "name": "r173-formula-channel",
@@ -1524,7 +1524,7 @@
       "passed": 19,
       "failed": 0,
       "ok": true,
-      "ms": 2435
+      "ms": 2506
     },
     {
       "name": "r174-class-distribution",
@@ -1534,7 +1534,7 @@
       "passed": 51,
       "failed": 0,
       "ok": true,
-      "ms": 2652
+      "ms": 2775
     },
     {
       "name": "r175-money-inflation",
@@ -1543,7 +1543,7 @@
       "passed": 72,
       "failed": 0,
       "ok": true,
-      "ms": 2479
+      "ms": 2429
     },
     {
       "name": "r176-fiscal-balance",
@@ -1552,7 +1552,7 @@
       "passed": 50,
       "failed": 0,
       "ok": true,
-      "ms": 2422
+      "ms": 2410
     },
     {
       "name": "r177-kernel-ops",
@@ -1561,7 +1561,7 @@
       "passed": 36,
       "failed": 0,
       "ok": true,
-      "ms": 5977
+      "ms": 5943
     },
     {
       "name": "r178-app-recipes",
@@ -1570,7 +1570,7 @@
       "passed": 89,
       "failed": 0,
       "ok": true,
-      "ms": 3229
+      "ms": 3203
     },
     {
       "name": "r179-perf-guards",
@@ -1579,7 +1579,18 @@
       "passed": 18,
       "failed": 0,
       "ok": true,
-      "ms": 4230
+      "ms": 3813
+    },
+    {
+      "name": "r180-skill-structure",
+      "file": "test-v3/r180-skill-structure.mjs",
+      "command": "node test-v3/r180-skill-structure.mjs",
+      "title": "r180-skill-structure.mjs —— 技能文件结构守护。",
+      "purpose": "为什么：SKILL.md 曾到 14991/15000（几乎写不进新功能），现已拆成 SKILL.md + reference/。 拆完必须有闸，防四类回归： a) SKILL 又长回去  b) 引用 reference 悬空/空文件  c) 写死数字漂移  d) reference 夹带不存在的 operation",
+      "passed": 13,
+      "failed": 0,
+      "ok": true,
+      "ms": 2015
     },
     {
       "name": "r44-fixes",
@@ -1589,7 +1600,7 @@
       "passed": 7,
       "failed": 0,
       "ok": true,
-      "ms": 2310
+      "ms": 2227
     },
     {
       "name": "r49-fixes",
@@ -1599,7 +1610,7 @@
       "passed": 11,
       "failed": 0,
       "ok": true,
-      "ms": 2235
+      "ms": 2421
     },
     {
       "name": "r51-boundaries",
@@ -1609,7 +1620,7 @@
       "passed": 14,
       "failed": 0,
       "ok": true,
-      "ms": 2009
+      "ms": 2193
     },
     {
       "name": "r52-topology-dirty",
@@ -1619,7 +1630,7 @@
       "passed": 12,
       "failed": 0,
       "ok": true,
-      "ms": 2189
+      "ms": 2167
     },
     {
       "name": "r53-units-pressure",
@@ -1629,7 +1640,7 @@
       "passed": 18,
       "failed": 0,
       "ok": true,
-      "ms": 2448
+      "ms": 2318
     },
     {
       "name": "r58-r60-fixes",
@@ -1639,7 +1650,7 @@
       "passed": 36,
       "failed": 0,
       "ok": true,
-      "ms": 2707
+      "ms": 2889
     },
     {
       "name": "r62-consistency-forms",
@@ -1650,7 +1661,7 @@
       "passed": 27,
       "failed": 0,
       "ok": true,
-      "ms": 2064
+      "ms": 2050
     },
     {
       "name": "r62-declaration",
@@ -1661,7 +1672,7 @@
       "passed": 27,
       "failed": 0,
       "ok": true,
-      "ms": 2046
+      "ms": 2078
     },
     {
       "name": "r62-doc-consistency",
@@ -1671,7 +1682,7 @@
       "passed": 102,
       "failed": 0,
       "ok": true,
-      "ms": 2888
+      "ms": 2532
     },
     {
       "name": "r62-formula-matrix",
@@ -1682,7 +1693,7 @@
       "passed": 65,
       "failed": 0,
       "ok": true,
-      "ms": 2586
+      "ms": 3033
     },
     {
       "name": "r62-formula-units-full",
@@ -1693,7 +1704,7 @@
       "passed": 2,
       "failed": 0,
       "ok": true,
-      "ms": 5604
+      "ms": 6135
     },
     {
       "name": "r62-quality",
@@ -1704,7 +1715,7 @@
       "passed": 15,
       "failed": 0,
       "ok": true,
-      "ms": 3757
+      "ms": 3498
     },
     {
       "name": "r62-units-unregistered",
@@ -1715,7 +1726,7 @@
       "passed": 23,
       "failed": 0,
       "ok": true,
-      "ms": 2630
+      "ms": 2215
     },
     {
       "name": "r63-chain-flow",
@@ -1726,7 +1737,7 @@
       "passed": 28,
       "failed": 0,
       "ok": true,
-      "ms": 1827
+      "ms": 1986
     },
     {
       "name": "r64-formula-web",
@@ -1736,7 +1747,7 @@
       "passed": 23,
       "failed": 0,
       "ok": true,
-      "ms": 2672
+      "ms": 2606
     },
     {
       "name": "r65-formula-web-context",
@@ -1746,7 +1757,7 @@
       "passed": 16,
       "failed": 0,
       "ok": true,
-      "ms": 2202
+      "ms": 2610
     },
     {
       "name": "r66-final",
@@ -1757,7 +1768,7 @@
       "passed": 16,
       "failed": 0,
       "ok": true,
-      "ms": 3968
+      "ms": 3864
     },
     {
       "name": "r66-formula-constants",
@@ -1767,7 +1778,7 @@
       "passed": 12,
       "failed": 0,
       "ok": true,
-      "ms": 2506
+      "ms": 2592
     },
     {
       "name": "r67-constant-relations",
@@ -1777,7 +1788,7 @@
       "passed": 9,
       "failed": 0,
       "ok": true,
-      "ms": 2055
+      "ms": 2295
     },
     {
       "name": "r68-random",
@@ -1787,7 +1798,7 @@
       "passed": 13,
       "failed": 0,
       "ok": true,
-      "ms": 1961
+      "ms": 2464
     },
     {
       "name": "r69-feedback-v2",
@@ -1797,7 +1808,7 @@
       "passed": 13,
       "failed": 0,
       "ok": true,
-      "ms": 2118
+      "ms": 2227
     },
     {
       "name": "r70-chain-web",
@@ -1807,7 +1818,7 @@
       "passed": 7,
       "failed": 0,
       "ok": true,
-      "ms": 2430
+      "ms": 2678
     },
     {
       "name": "r71-cross-chain",
@@ -1817,7 +1828,7 @@
       "passed": 8,
       "failed": 0,
       "ok": true,
-      "ms": 2676
+      "ms": 2640
     },
     {
       "name": "r72-cross-flow",
@@ -1827,7 +1838,7 @@
       "passed": 10,
       "failed": 0,
       "ok": true,
-      "ms": 2350
+      "ms": 2358
     },
     {
       "name": "r73-output-coverage",
@@ -1837,7 +1848,7 @@
       "passed": 5,
       "failed": 0,
       "ok": true,
-      "ms": 2325
+      "ms": 2691
     },
     {
       "name": "r74-stress",
@@ -1847,7 +1858,7 @@
       "passed": 17,
       "failed": 0,
       "ok": true,
-      "ms": 8239
+      "ms": 8336
     },
     {
       "name": "r75-batch-label",
@@ -1857,7 +1868,7 @@
       "passed": 8,
       "failed": 0,
       "ok": true,
-      "ms": 2018
+      "ms": 2305
     },
     {
       "name": "r76-label-chars",
@@ -1867,7 +1878,7 @@
       "passed": 16,
       "failed": 0,
       "ok": true,
-      "ms": 2269
+      "ms": 2271
     },
     {
       "name": "r77-stress2",
@@ -1877,7 +1888,7 @@
       "passed": 15,
       "failed": 0,
       "ok": true,
-      "ms": 4060
+      "ms": 3958
     },
     {
       "name": "r78-sys-export",
@@ -1887,7 +1898,7 @@
       "passed": 6,
       "failed": 0,
       "ok": true,
-      "ms": 2181
+      "ms": 2289
     },
     {
       "name": "r79-perf-units",
@@ -1897,7 +1908,7 @@
       "passed": 6,
       "failed": 0,
       "ok": true,
-      "ms": 14283
+      "ms": 12974
     },
     {
       "name": "r80-symbol-query",
@@ -1907,7 +1918,7 @@
       "passed": 6,
       "failed": 0,
       "ok": true,
-      "ms": 3617
+      "ms": 4117
     },
     {
       "name": "r81-math-engine-service",
@@ -1917,7 +1928,7 @@
       "passed": 17,
       "failed": 0,
       "ok": true,
-      "ms": 2136
+      "ms": 2203
     },
     {
       "name": "r82-namespace-units",
@@ -1927,7 +1938,7 @@
       "passed": 19,
       "failed": 0,
       "ok": true,
-      "ms": 2276
+      "ms": 2304
     },
     {
       "name": "r83-service-third",
@@ -1937,7 +1948,7 @@
       "passed": 15,
       "failed": 0,
       "ok": true,
-      "ms": 2247
+      "ms": 2281
     },
     {
       "name": "r84-currency",
@@ -1947,7 +1958,7 @@
       "passed": 14,
       "failed": 0,
       "ok": true,
-      "ms": 1967
+      "ms": 2261
     },
     {
       "name": "r85-extensions",
@@ -1957,7 +1968,7 @@
       "passed": 18,
       "failed": 0,
       "ok": true,
-      "ms": 2203
+      "ms": 2160
     },
     {
       "name": "r86-extensions2",
@@ -1967,7 +1978,7 @@
       "passed": 20,
       "failed": 0,
       "ok": true,
-      "ms": 2025
+      "ms": 2133
     },
     {
       "name": "r87-chains",
@@ -1977,7 +1988,7 @@
       "passed": 18,
       "failed": 0,
       "ok": true,
-      "ms": 2142
+      "ms": 2179
     },
     {
       "name": "r88-declaration-align",
@@ -1987,7 +1998,7 @@
       "passed": 10,
       "failed": 0,
       "ok": true,
-      "ms": 2008
+      "ms": 2024
     },
     {
       "name": "r89-worldmap-astro",
@@ -1997,7 +2008,7 @@
       "passed": 20,
       "failed": 0,
       "ok": true,
-      "ms": 2748
+      "ms": 2782
     },
     {
       "name": "r90-earth-maps",
@@ -2007,7 +2018,7 @@
       "passed": 10,
       "failed": 0,
       "ok": true,
-      "ms": 2813
+      "ms": 2719
     },
     {
       "name": "r91-map-model-export",
@@ -2017,7 +2028,7 @@
       "passed": 9,
       "failed": 0,
       "ok": true,
-      "ms": 2526
+      "ms": 2287
     },
     {
       "name": "r92-map-svg",
@@ -2027,7 +2038,7 @@
       "passed": 15,
       "failed": 0,
       "ok": true,
-      "ms": 2620
+      "ms": 2732
     },
     {
       "name": "r93-earth-node-text",
@@ -2037,7 +2048,7 @@
       "passed": 14,
       "failed": 0,
       "ok": true,
-      "ms": 4525
+      "ms": 4980
     },
     {
       "name": "r94-earth-layers",
@@ -2047,7 +2058,7 @@
       "passed": 12,
       "failed": 0,
       "ok": true,
-      "ms": 2878
+      "ms": 2804
     },
     {
       "name": "r95-feedback-1125",
@@ -2057,7 +2068,7 @@
       "passed": 10,
       "failed": 0,
       "ok": true,
-      "ms": 2366
+      "ms": 2044
     },
     {
       "name": "r96-topo-templates-1914",
@@ -2067,7 +2078,7 @@
       "passed": 21,
       "failed": 0,
       "ok": true,
-      "ms": 2427
+      "ms": 2216
     },
     {
       "name": "r97-intent-routing",
@@ -2077,7 +2088,7 @@
       "passed": 29,
       "failed": 0,
       "ok": true,
-      "ms": 2277
+      "ms": 2187
     },
     {
       "name": "r98-triage",
@@ -2087,7 +2098,7 @@
       "passed": 13,
       "failed": 0,
       "ok": true,
-      "ms": 2243
+      "ms": 2235
     },
     {
       "name": "r99-args-module",
@@ -2098,7 +2109,7 @@
       "passed": 41,
       "failed": 0,
       "ok": true,
-      "ms": 124
+      "ms": 118
     },
     {
       "name": "run-log",
@@ -2108,7 +2119,7 @@
       "passed": 9,
       "failed": 0,
       "ok": true,
-      "ms": 2461
+      "ms": 2285
     },
     {
       "name": "schema-coverage",
@@ -2119,7 +2130,7 @@
       "passed": 11,
       "failed": 0,
       "ok": true,
-      "ms": 2193
+      "ms": 2329
     },
     {
       "name": "skill-sync",
@@ -2129,7 +2140,7 @@
       "passed": 39,
       "failed": 0,
       "ok": true,
-      "ms": 2039
+      "ms": 2116
     },
     {
       "name": "solar-validation",
@@ -2139,7 +2150,7 @@
       "passed": 7,
       "failed": 0,
       "ok": true,
-      "ms": 2067
+      "ms": 2147
     },
     {
       "name": "sponge",
@@ -2149,7 +2160,7 @@
       "passed": 13,
       "failed": 0,
       "ok": true,
-      "ms": 2128
+      "ms": 2098
     },
     {
       "name": "system-dynamics",
@@ -2159,7 +2170,7 @@
       "passed": 9,
       "failed": 0,
       "ok": true,
-      "ms": 2104
+      "ms": 2182
     },
     {
       "name": "system",
@@ -2169,7 +2180,7 @@
       "passed": 11,
       "failed": 0,
       "ok": true,
-      "ms": 1948
+      "ms": 1992
     },
     {
       "name": "terrain-kinds",
@@ -2179,7 +2190,7 @@
       "passed": 15,
       "failed": 0,
       "ok": true,
-      "ms": 1954
+      "ms": 1951
     },
     {
       "name": "tool-batch",
@@ -2189,7 +2200,7 @@
       "passed": 41,
       "failed": 0,
       "ok": true,
-      "ms": 2338
+      "ms": 2392
     },
     {
       "name": "tool-dispatch-numeric",
@@ -2200,7 +2211,7 @@
       "passed": 33,
       "failed": 0,
       "ok": true,
-      "ms": 4693
+      "ms": 4089
     },
     {
       "name": "tool-dispatch-rest",
@@ -2210,7 +2221,7 @@
       "passed": 30,
       "failed": 0,
       "ok": true,
-      "ms": 2298
+      "ms": 2068
     },
     {
       "name": "tool-dispatch",
@@ -2220,7 +2231,7 @@
       "passed": 35,
       "failed": 0,
       "ok": true,
-      "ms": 2099
+      "ms": 2030
     },
     {
       "name": "topology-artifacts",
@@ -2231,7 +2242,7 @@
       "passed": 13,
       "failed": 0,
       "ok": true,
-      "ms": 2158
+      "ms": 2343
     },
     {
       "name": "topology-avoid",
@@ -2242,7 +2253,7 @@
       "passed": 10,
       "failed": 0,
       "ok": true,
-      "ms": 2046
+      "ms": 2078
     },
     {
       "name": "topology-engineering",
@@ -2252,7 +2263,7 @@
       "passed": 15,
       "failed": 0,
       "ok": true,
-      "ms": 1859
+      "ms": 2252
     },
     {
       "name": "topology-entities",
@@ -2262,7 +2273,7 @@
       "passed": 18,
       "failed": 0,
       "ok": true,
-      "ms": 2022
+      "ms": 2236
     },
     {
       "name": "topology-examples",
@@ -2272,7 +2283,7 @@
       "passed": 6,
       "failed": 0,
       "ok": true,
-      "ms": 2363
+      "ms": 1968
     },
     {
       "name": "topology-geometry",
@@ -2282,7 +2293,7 @@
       "passed": 18,
       "failed": 0,
       "ok": true,
-      "ms": 185
+      "ms": 146
     },
     {
       "name": "topology-model",
@@ -2292,7 +2303,7 @@
       "passed": 21,
       "failed": 0,
       "ok": true,
-      "ms": 150
+      "ms": 126
     },
     {
       "name": "topology-ops",
@@ -2302,7 +2313,7 @@
       "passed": 26,
       "failed": 0,
       "ok": true,
-      "ms": 2586
+      "ms": 1931
     },
     {
       "name": "topology-rules",
@@ -2313,7 +2324,7 @@
       "passed": 18,
       "failed": 0,
       "ok": true,
-      "ms": 162
+      "ms": 165
     },
     {
       "name": "topology-structure",
@@ -2323,7 +2334,7 @@
       "passed": 16,
       "failed": 0,
       "ok": true,
-      "ms": 119
+      "ms": 115
     },
     {
       "name": "topology-terrain",
@@ -2334,7 +2345,7 @@
       "passed": 36,
       "failed": 0,
       "ok": true,
-      "ms": 127
+      "ms": 116
     },
     {
       "name": "ucum-compound",
@@ -2344,7 +2355,7 @@
       "passed": 8,
       "failed": 0,
       "ok": true,
-      "ms": 2435
+      "ms": 2176
     },
     {
       "name": "ucum-registry",
@@ -2354,7 +2365,7 @@
       "passed": 17,
       "failed": 0,
       "ok": true,
-      "ms": 2087
+      "ms": 2180
     },
     {
       "name": "unit-bridge",
@@ -2364,7 +2375,7 @@
       "passed": 14,
       "failed": 0,
       "ok": true,
-      "ms": 2776
+      "ms": 2173
     },
     {
       "name": "unit-coverage",
@@ -2374,7 +2385,7 @@
       "passed": 17,
       "failed": 0,
       "ok": true,
-      "ms": 5566
+      "ms": 5883
     },
     {
       "name": "unit-pipeline",
@@ -2384,7 +2395,7 @@
       "passed": 19,
       "failed": 0,
       "ok": true,
-      "ms": 2571
+      "ms": 2960
     },
     {
       "name": "unit-symbols",
@@ -2395,7 +2406,7 @@
       "passed": 11,
       "failed": 0,
       "ok": true,
-      "ms": 2384
+      "ms": 2376
     },
     {
       "name": "units-ancient-4",
@@ -2406,7 +2417,7 @@
       "passed": 67,
       "failed": 0,
       "ok": true,
-      "ms": 1651
+      "ms": 1696
     },
     {
       "name": "units-byzantine-arab",
@@ -2416,7 +2427,7 @@
       "passed": 48,
       "failed": 0,
       "ok": true,
-      "ms": 1509
+      "ms": 1567
     },
     {
       "name": "units-custom",
@@ -2426,7 +2437,7 @@
       "passed": 51,
       "failed": 0,
       "ok": true,
-      "ms": 1807
+      "ms": 1988
     },
     {
       "name": "units-default",
@@ -2436,7 +2447,7 @@
       "passed": 56,
       "failed": 0,
       "ok": true,
-      "ms": 1669
+      "ms": 1797
     },
     {
       "name": "units-era-world",
@@ -2446,7 +2457,7 @@
       "passed": 50,
       "failed": 0,
       "ok": true,
-      "ms": 1741
+      "ms": 1608
     },
     {
       "name": "units-era",
@@ -2456,7 +2467,7 @@
       "passed": 50,
       "failed": 0,
       "ok": true,
-      "ms": 1725
+      "ms": 1578
     },
     {
       "name": "units-extended",
@@ -2466,7 +2477,7 @@
       "passed": 67,
       "failed": 0,
       "ok": true,
-      "ms": 1752
+      "ms": 1702
     },
     {
       "name": "units-extra",
@@ -2476,7 +2487,7 @@
       "passed": 9,
       "failed": 0,
       "ok": true,
-      "ms": 2192
+      "ms": 2112
     },
     {
       "name": "units-imperial",
@@ -2486,7 +2497,7 @@
       "passed": 69,
       "failed": 0,
       "ok": true,
-      "ms": 1667
+      "ms": 2054
     },
     {
       "name": "units-si",
@@ -2496,7 +2507,7 @@
       "passed": 52,
       "failed": 0,
       "ok": true,
-      "ms": 1678
+      "ms": 1756
     },
     {
       "name": "world-build",
@@ -2506,7 +2517,7 @@
       "passed": 12,
       "failed": 0,
       "ok": true,
-      "ms": 1943
+      "ms": 2188
     },
     {
       "name": "world-calendar",
@@ -2516,7 +2527,7 @@
       "passed": 7,
       "failed": 0,
       "ok": true,
-      "ms": 1942
+      "ms": 2076
     },
     {
       "name": "world-map",
@@ -2526,7 +2537,7 @@
       "passed": 22,
       "failed": 0,
       "ok": true,
-      "ms": 4734
+      "ms": 5169
     }
   ],
   "failures": []

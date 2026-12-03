@@ -4,6 +4,15 @@
 
 ## [未发布]
 
+### 优化：技能文件拆分为 SKILL.md + reference/（14991 → 10651 字符）
+
+- **问题**：`skills/world-deduction/SKILL.md` 已到 14991/15000 字符硬上限（余 9），几乎是「加不进新功能」；实测分节占用里「能力速查」9101 字符（61%），其中 topology 2474、manage 2862 共 5336（占该节 59%），多为低频细节。
+- **拆分**：照 `reference/kernel-capabilities.md` 的「SKILL 留入口 + reference 放细节」样板，把 topology / manage 两节整段外移到 `reference/topology-ops.md`、`reference/manage-ops.md`，SKILL 换成两段带真实 operation 名的入口；SKILL 14991 → 10651 字符（余 4349）。
+- **自动生成索引**：新增 `scripts/gen-skill-reference.mjs`（`npm run gen:skill-ref`），从 `lib/index.js` 的 operation enum + `src/data/{formulas,help}.json` 生成 `reference/operations.md`（全部 operation）、`help-index.md`（各 help 节的 key 与摘要）、`formulas-index.md`（公式按分类条数）；幂等（连续两次 md5 一致），SKILL 加「技能自带索引（自动生成，勿手改）」段引用它们。
+- **守护**：新增 `test-v3/r180-skill-structure.mjs`（13 项）：SKILL < 15000、每个引用 reference 存在且非空、每个 reference 被 SKILL 引用、operation/help/公式/推演链四数动态一致（不写死）、reference 与 SKILL 内无「不存在的 operation」（排除内核能力/错误码/`math_execute`），并带三条成对坏样本断言（写错 operation 数 / 引用悬空 / 夹带假 operation 都能被抓）。
+- **文档**：`docs/技能文件编辑设计.md` 记录现状实测、E1–E5 可验收条目、不做清单、数据支撑 10 项与采集方案、计划崩点与推进顺序。
+- **验证**：r180 13/0、skill-sync 39/0、r62 102/0、r148 24/0；build / doccheck / preflight 八项通过。
+
 ### 优化：性能 P1（输入规模闸 / 大矩阵双精度求逆 / decomp hosvd 别名）
 
 - **三处热点核查**：`_kriging_variogram` 已用 `pdist`+`triu_indices` 向量化、bootstrap 已用 `rng.integers(size=(draws,n))` 矩阵抽样、`cap_cox` 已用 `cumsum` 前缀和替代风险集内层循环——无需再改（P1 调研结论基于旧版本）。

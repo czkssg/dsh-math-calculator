@@ -77,32 +77,10 @@ whenToUse: 用户提到世界观、架空设定、推演、星球参数、重力
 | 目标回溯（公式链/模型链） | `backtrace` | `{target:"这座窑一天烧多少煤", given:[...]}` → 链+缺参+可执行调用 |
 | 历史纪元 / 冲突 / 分支 | `history` / `conflict` / `diverge` | `history` 可给 `simulate:{actors,edges,steps,seed}` 一站式 |
 
-### topology：空间、编制、工程
+### topology / 工程（详见 reference）
 
-| 想做什么 | op | 关键参数 |
-|---|---|---|
-| 通用图 / 路径 / 视线 / 可达 | `topology` | `action:"model"（或 "route" / "sightline" / "reachable"）` |
-| 编制拓扑（军队/政府） | `topology` | `action:"org"` + `units:[{id,level,headcount,parent}]` |
-| 地形 / 舱室 / 建筑 | `topology` | `action:"terrain"（或 "ship"）` + 节点/舱室/通道 |
-| 结构容量与**工程校核** | `topology` | `action:"structure"（或 "ship"）` + `kind`：`building`（或 `vehicle` / `space-vessel` / `space-habitat` / `enclosure` / `greenhouse` / `closed-loop` / `megastructure` / `sponge` / `mechanism` / `fluid-power` / `gear-train`）（规则表驱动） |
-| **液压/气动** | `topology` | `kind:"fluid-power"` + `{pressurePa,flowM3s,efficiency,boreMm,rodMm}` → 液压功率/输出功率/推力/回程力/缸速 |
-| **热工** | `topology` | `kind:"thermal"` + `{hotK,coldK,areaM2,uValueWm2K,inputW,outputW}` → 卡诺上限/实际效率/距上限百分比/换热功率 |
-| **电气** | `topology` | `kind:"electric"` + `{voltageV, currentA 或 powerW, lengthM, crossSectionMm2}` → 线阻/压降%/线损/电流密度 |
-| **流体** | `topology` | `kind:"fluid"` + `{diameterM,flowM3s,lengthM,densityKgM3,viscosityPaS,roughnessM}` → 流速/雷诺数/流态/沿程损失/水头 |
-| **多级传动链** | `topology` | `kind:"gear-train"` + `{powerW,rpm,stages:[{ratio,efficiency}]}` → 总传动比/总效率/末级转速与扭矩/逐级累计 |
-| 实体类型 / 自创 / 校验 | `topology` | `action:"entities"（或 "define" / "validate"）` |
-| 拓扑模型存取 | `topology` | `action:"save"（或 "load" / "list" / "export" / "import"）` |
-| 后勤/信息时延（疆域上限） | `topology` | `action:"logistics"` + `{mode,distanceKm,maxRoundTripDays}` |
-| **面状绕障（绕山/绕湖/禁飞区）** | `topology` | `action:"avoid"` + `fromPoint/toPoint:{lat,lon}` + `obstacles:[[[lon,lat],…]]`；`gridKm`/`safetyKm`/`planetRadiusKm` |
-| **公式网（常数→公式→公式）** | `formulas` | `query:"web"`（统计）；`formulaFocus` 传常数名/公式 id，`webDepth`/`webDirection`/`webLimit` |
-| **公式调用带上下游** | `formula` | 默认返回 `value.web`（上游/下游）+ notice；`webContext:false` 关闭 |
-| **架空常数可改** | formulas | 物理常数是参数（c、G、h_planck、NA、Lsun、rayleigh_factor…），默认现实值，params 里直接覆盖 |
-| **常数联动** | constants | 改基础旋钮会自动重算派生量（hbar/R/mu0/sigma/alpha_fs/g/Lsun…）；不带参调用看「→ 派生」；调和办法见 docs/常数关系网.md |
-| **随机数/行为映射** | random | randomSeed + count/min/max/integer；或 randomActors + randomTraits（子流，顺序无关） |
-| **货币符号库** | currency | list/get（中文名/符号/缩写；不做汇率与购买力） |
-| **入口路由** | （自动） | 用 evaluate 算别的需求时，结果里会提示该换哪个 operation（solve/topology/balance…） |
-| **分诊与编排** | `route` / `verify` / `pipeline` | 域与类型分诊（传整句话时还给出任务路线：直答/对账/推演/查证）、双解互验、DAG 编排；`workflow:[{as,op,args}]` 里用 `{{步骤.字段}}` 取上一步输出（如 `{{w.value.planet.surfaceGravity}}`） |
-| **先分诊** | （自动） | 直答/对账/推演/查证四条路；直答跳过全部 11 步，推演才走完整流程 |
+`topology`（图 / 路径 / 编制 / 地形 / 结构容量与工程校核 / 绕障 / 后勤）、`formulas` 公式网与上下游、`formula` 带 web、`constants` 联动、`random`、`currency` 的完整参数表见 [reference/topology-ops.md](reference/topology-ops.md)。
+分诊与编排用 `route` / `verify` / `pipeline`（workflow 里用 `{{步骤.字段}}` 取上一步输出）。
 
 ### astro：天文与历法
 
@@ -115,31 +93,10 @@ whenToUse: 用户提到世界观、架空设定、推演、星球参数、重力
 | 观测精度 → 科技 | `astro` | `action:"tech"` + `{device,precision}` |
 | 气候模型外推自证 | `astro` | `action:"solar-validation"`（金星判适用范围外） |
 
-### manage：帮助与工作区
+### manage / 工作区（详见 reference）
 
-| 想做什么 | op | 关键参数 |
-|---|---|---|
-| 能力目录 / 某节全文 / 按任务搜 | `help` | 不带参=目录；`helpTopic:"矩阵"`；`helpQuery:"..."` |
-| 工作区变量 / 切换世界 / 导出 | `workspace` | `action2:"set"（或 "list" / "export" / "import"）` |
-| 自设单位增删查 | `unit_custom` | `action2:"add/list/remove/check"`+`unit:{display,dimension,factor}`；同名可覆盖，撞标准单位硬拒 |
-| **自动入库** | 任意 op | 加 `saveAs:"记录名"` → 成功结果自动写进统一数据层（失败不入库） |
-| **数据检索（全文）** | `data` | `dataAction:"search", query:"关键词"`（minisearch + 中文分词）；`dataAction:"migrate"` 把旧 workspace/归档导入统一库（幂等） |
-| **全球地图（地形/地质/国家）** | `world-map` | ★`worldTopology:"sphere"`（球体，经度环绕——**跨 180° 经线不绕远路**）或 `"plane"`（天圆地方）；`mapDistance:{from,to}` 查两点实际距离（球体用大圆） | `{mapWidth,mapHeight,seed,seaLevel(陆地目标占比),mountainScale,riverCount,nationCount,mineralDensity,edits,ascii}` → 高度场/地形分类/河流/矿产/国家边界（Voronoi）+ **精细 ASCII 地图（ascii，默认 120×60，含高度带/河矿/国界与图例）**；`edits:[{x,y,height,seaLevel,nation,mineral}]` 改地形/国界/矿产（1–3，0 清除）。★ **随机大陆只作相对位置与距离校验，不作真实底图**；**多尺度**：首都/经济中心/国界段各附局部放大图（value.focusMaps）；**真实地球历史节点** earthNode:"medieval/pre-ww1/pre-ww2/cold-war"（默认文本地图；layers 多层成图，海拔 10 带）；**预存真实地球** earthEra:"1500/…/2000"（简化轮廓）；**地图模型** mapModel:save/load/list + modelName；**导出** export:"txt/md/json/**svg（推荐）**"；SVG 支持 viewBox 放大 |
-| **简化环流** | `world-map` + `climate:true` | 热成风 `u∝−(1/f)·∂T/∂y` + 三圈环流（Hadley/Ferrel/Polar）+ 水汽平流；地球校核：三带风向与量级一致。**定常解，不是 CFD** |
-| **极宏观三机制** | `world-map` + `climate:true` | 季风（降水 ±14%）、洋流（沿岸 ±1.5 K）、云（温度 ∓1–2 K）；粗到只剩常数，不是环流模型 |
-| **通用气候拟合** | `world-map` + `climate:true` | 地球标定的解析模型：`T(φ)=T_eq−ΔT·(1−cos^p φ)`（p 由地球 7 点最小二乘定标）；换行星参数（光照/温室/气压/自转/倾角/陆地率）自动缩放 |
-| **气候层** | `world-map` + `climate:true` | 温度（纬度+海拔递减）、降水（ITCZ/副高/极锋 + 距海 + 迎风坡−雨影）、分区（K 类）、可耕率；`world-build` 加 `useMap:true` 用气候可耕率反算承载力（10% → 46–53%，承载力 14.8 亿 → 68–78 亿） |
-| **完整世界编排** | `world-build` | `{planetMass, planetRadius, orbitAU, starMass, initialPopulation, muPerPerson}` → 一次跑完：世界骨架→可耕土地→承载力→百年人口→粮食上限→疆域半径→舱室需求，并给出**瓶颈**（哪一步先撞上限） |
-| **跨模块对账** | `crosscheck` | 5 项比对（逃逸/年长/排水量/耗氧/人口）；`checkId` 只跑某项 |
-| **系统动力学（存量/流量）** | `simulate` | `{stocks:{name:{initial}}, flows:{name:{to,rate}}（rate 可用存量名与 t）, dt, simSteps}` → 各存量时间序列/峰值/拐点判定（长期动态：人口-资源-污染） |
-| **线性/整数规划（最优配比）** | `optimize` | `{objective, opType:"max"（或 "min"）, constraints:{资源:{max,min}}, lpVariables:{x:{资源:消耗, 目标:贡献}}, integers:[...]}` → 最优值/变量取值/无解或无界 |
-| **统一数据层（记录/血缘）** | `data` | `dataAction:"put"（或 "get"/"query"/"lineage"/"export"/"import"）`；`dataVersion:N` 取历史版本；`compactThreshold` 压缩日志；记录 `{kind,name,tags,refs,payload}`，同名再写即新版本；血缘查「依赖谁/被谁用」 |
-| 自定义量（带量纲新常数） | `custom` | 名称+单位+量纲 |
-| 天体数据 / 依赖传导 | `bodies` / `dependency` | 行星恒星半径质量温度；`node` 查上下游 |
-| 量纲声明体检 | `quantities` | 给定量的量纲声明 |
-| 解析 PDF | `document` | `action:"extract"（或 "tables" / "numbers"）` + `path`（不做 OCR） |
-
-**两处易错**：`workspace` 存的变量默认不参与计算（要 `useWorkspaceVariables:true`）；`constants` 改全局表（`preview:true` 只算不存）。
+`help` / `workspace` / `unit_custom` / `data` / `world-map` / `world-build` / `crosscheck` / `simulate` / `optimize` / `custom` / `bodies` / `dependency` / `quantities` / `document` 的完整参数表见 [reference/manage-ops.md](reference/manage-ops.md)，自动入库用 saveAs。
+两处易错：`workspace` 存的变量默认不参与计算（要 `useWorkspaceVariables:true`）；`constants` 改全局表（`preview:true` 只算不存）。
 
 ## 什么时候该调它
 
@@ -282,6 +239,12 @@ world_state check 悬空引用 / 引用已废弃 / 同主题多版本
 ```
 
 **先 `helpQuery` 再 `helpTopic`**：前者按自然语言找节，后者取全文。不确定某功能怎么用时先搜，比翻目录快。
+
+**技能自带索引（自动生成，勿手改）**：
+- [reference/operations.md](reference/operations.md)：全部 operation 一览
+- [reference/help-index.md](reference/help-index.md)：各 help 节的 key 与摘要
+- [reference/formulas-index.md](reference/formulas-index.md)：公式按分类的条数
+- [reference/kernel-capabilities.md](reference/kernel-capabilities.md)：内核能力名（参数现场查）
 
 ## 常见任务速查
 
