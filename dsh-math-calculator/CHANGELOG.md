@@ -4,6 +4,26 @@
 
 ## [未发布]
 
+### 新增：财政与税收配方（6 条公式 + 1 条推演链 + 1 个 help 配方）
+
+**缺口**：缺口清单 #6「有 fiscal_* 公式，没有演算」——给定税率与支出，算不出「赤字率多少、负债率多高、偿债率紧不紧、按当前增速几年能平衡」。库里 `fiscal_balance` / `primary_balance` / `fiscal_sustainability` 都是单点，没有把「税率 → 收入 → 赤字 → 债务 → 平衡年」串成一条链。
+
+**新增 6 条公式**（888 → 894）：
+
+- `balanced_budget_tax_rate`（power/fiscal）：`expenditure / tax_base`，收支平衡所需征税率；`tax_base` = 人口 × 人均产出，与 `fiscal_revenue` 的 `tax_rate` 同为小数口径（0.12 = 12%）。
+- `fiscal_gap_ratio`（power/fiscal）：`(expenditure - revenue) / gdp`，赤字率（占 GDP，负为盈余）。
+- `debt_to_gdp`（power/fiscal）：`debt / gdp`，负债率（倍，0.8 = 80%）。
+- `debt_service_ratio`（power/fiscal）：`interest_payment / revenue`，偿债率（>0.3 紧绷、>0.5 借新还息，经验参考）。
+- `years_to_balance`（power/fiscal）：`log(expenditure / revenue) / log((1 + revenue_growth) / (1 + expenditure_growth))`，平衡年；只在收入增速 > 支出增速时有正解，增速倒挂给出负值表示「按当前增速永远不平衡」。
+- `deficit_monetization_share`（power/fiscal）：`seigniorage_revenue / deficit`，赤字里靠印钞弥补的比例（0~1），可接 `recipe-money` 算印钞补赤字的通胀后果。
+
+**新增模型链 `fiscal-balance-path`**（11 → 12 条）：财政收入 → 收支余额 → 赤字率 → 负债率 → 偿债率 → 平衡年，6 步、0 悬空。
+
+**新增 help 配方 `recipe-fiscal-balance`**（69 → 70 节）：三处口径易错（`tax_rate` 与 `balanced_budget_tax_rate` 同为小数、`fiscal_gap_ratio`/`debt_to_gdp` 不是百分点、`years_to_balance` 的正解条件）、六条公式、可直接照抄的 `workflow` 骨架、接货币链算印钞补赤字、世界观读法（前工业偿债率长期 >0.3、税率上限受 `agrarian_surplus_rate` 约束）。
+
+**守护** `test-v3/r176-fiscal-balance.mjs`（50 项）：6 条公式存在性与手算锚点（0.1 / 1/60 / 0.8 / 0.18 / 0.6 / 18.50548832 与增速倒挂的负值）、缺参不猜、pipeline 五步端到端、百分数直连小数参数告警、模型链 6 步 0 悬空与 backtrace 命中、help 配方文案与条数/节数动态比对。
+
+**验证**：r176 50/0、r175 72/0（条数断言改为动态比对）、r174 51/0、r62 99/0、skill-sync 39/0、formulas-static 15/0、model-chains 12/0、r148 24/0、r171 37/0、r172 16/0；`npm run build` / `doccheck`（204 文件，四类缺失 0）/ `preflight`（八项）全部通过；文档条数 888→894、节数 69→70 已同步 README / SKILL / setup-kernel / help。全量 **238 套 / 6068 项全绿（失败 0）· v3.2.2**（generatedAt 2026-12-03T16:09:47.335Z）。
 ### 新增：货币与通胀配方（6 条公式 + 1 条推演链 + 1 个 help 配方）
 
 **缺口**：库里有 `inflation_from_money_growth`（货币增速差 → 百分数通胀）与 `purchasing_power`（通胀 → 购买力），但缺「物价指数怎么算」「指数变化怎么变通胀率」，也没有 Cagan 货币需求与铸币税上限，更没有一条链把「物价 → 通胀 → 实际余额 → 铸币税」串起来。

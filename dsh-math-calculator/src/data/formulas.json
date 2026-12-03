@@ -42310,5 +42310,239 @@
   ],
   "confidence": "exact",
   "output": "货币流通速度"
+ },
+ {
+  "frequency": "high",
+  "layer": "derived",
+  "domains": [
+   "economics",
+   "society"
+  ],
+  "confidence": "exact",
+  "id": "balanced_budget_tax_rate",
+  "cat": "power/fiscal",
+  "name": "收支平衡所需的征税率",
+  "expr": "expenditure / tax_base",
+  "params": {
+   "expenditure": {
+    "value": null,
+    "desc": "年财政支出（与税基同口径的货币/折粮）",
+    "quantity": "金额",
+    "dimension": {}
+   },
+   "tax_base": {
+    "value": null,
+    "desc": "税基 = 人口 × 人均年产出（即 fiscal_revenue 里的 population×output_per_capita）",
+    "quantity": "金额",
+    "dimension": {}
+   }
+  },
+  "unit": "无量纲（0.12 表示 12% 的征税率，与 fiscal_revenue 的 tax_rate 同口径）",
+  "desc": "口径：与 fiscal_revenue 的 tax_rate 同是小数（0.12 = 12%），可直接互相代入。收支平衡税率 = 支出 ÷ 税基。实际税率低于它 → 结构性赤字；高于它 → 有财政余量。IMF 债务可持续性框架（Debrun–Ostry–Willems–Wyplosz 2018）把「基本余额能否覆盖 (i−g)·d」当作核心判据，这条给出其中最基础的一步：平衡需要多高的税率。",
+  "keys": [
+   "平衡税率",
+   "财政平衡",
+   "税率",
+   "balanced tax rate"
+  ],
+  "output": "收支平衡所需税率"
+ },
+ {
+  "frequency": "high",
+  "layer": "derived",
+  "domains": [
+   "economics",
+   "society"
+  ],
+  "confidence": "exact",
+  "id": "fiscal_gap_ratio",
+  "cat": "power/fiscal",
+  "name": "赤字率（占 GDP 比重）",
+  "expr": "(expenditure - revenue) / gdp",
+  "params": {
+   "expenditure": {
+    "value": null,
+    "desc": "年财政支出",
+    "quantity": "金额",
+    "dimension": {}
+   },
+   "revenue": {
+    "value": null,
+    "desc": "年财政收入",
+    "quantity": "金额",
+    "dimension": {}
+   },
+   "gdp": {
+    "value": null,
+    "desc": "年 GDP（总产出）",
+    "quantity": "金额",
+    "dimension": {}
+   }
+  },
+  "unit": "无量纲（占 GDP；0.05 表示赤字 5%，-0.02 表示盈余 2%）",
+  "desc": "口径：输出是占 GDP 的比例（小数），正为赤字、负为盈余。与 fiscal_balance（绝对金额）分工：这条除以了 GDP，可直接跨年、跨国比较；IMF 财政缺口分析（fiscal gap）就是从这个口径起步。",
+  "keys": [
+   "赤字率",
+   "财政缺口",
+   "赤字占GDP",
+   "fiscal gap"
+  ],
+  "output": "赤字占GDP比"
+ },
+ {
+  "frequency": "high",
+  "layer": "derived",
+  "domains": [
+   "economics",
+   "society"
+  ],
+  "confidence": "exact",
+  "id": "debt_to_gdp",
+  "cat": "power/fiscal",
+  "name": "负债率（债务 / GDP）",
+  "expr": "debt / gdp",
+  "params": {
+   "debt": {
+    "value": null,
+    "desc": "政府债务余额",
+    "quantity": "金额",
+    "dimension": {}
+   },
+   "gdp": {
+    "value": null,
+    "desc": "年 GDP（总产出）",
+    "quantity": "金额",
+    "dimension": {}
+   }
+  },
+  "unit": "倍（债务总额 ÷ 年 GDP；0.8 表示 80%）",
+  "desc": "口径：债务余额 ÷ 年 GDP，是 debt_dynamics / fiscal_sustainability 里 debt_ratio 的入口值。★ 别把「债务/GDP = 0.8」读成「0.8 年还清」——它只说明债务相当于 0.8 年总产出，偿付能力还要看 fiscal_sustainability 的 (i−g) 与基本余额。",
+  "keys": [
+   "负债率",
+   "债务比",
+   "债务GDP比",
+   "debt to gdp"
+  ],
+  "output": "负债率（债务/GDP）"
+ },
+ {
+  "frequency": "high",
+  "layer": "derived",
+  "domains": [
+   "economics",
+   "society"
+  ],
+  "confidence": "exact",
+  "id": "debt_service_ratio",
+  "cat": "power/fiscal",
+  "name": "偿债率（利息 / 财政收入）",
+  "expr": "interest_payment / revenue",
+  "params": {
+   "interest_payment": {
+    "value": null,
+    "desc": "年利息支出（= 债务 × 平均利率）",
+    "quantity": "金额",
+    "dimension": {}
+   },
+   "revenue": {
+    "value": null,
+    "desc": "年财政收入",
+    "quantity": "金额",
+    "dimension": {}
+   }
+  },
+  "unit": "倍（年利息 ÷ 财政收入；0.3 表示三成收入拿去付息）",
+  "desc": "口径：年利息支出 ÷ 年财政收入。经验参考（不是硬阈值，须声明）：>0.3 通常看作财政紧绷，>0.5 时新增借款多半只能用于付息（借新还息陷阱）。前工业帝国因利率高、增长慢，这个值往往长期压在 0.3 以上。",
+  "keys": [
+   "偿债率",
+   "付息压力",
+   "利息占收入",
+   "debt service"
+  ],
+  "output": "偿债率（利息/收入）"
+ },
+ {
+  "frequency": "high",
+  "layer": "derived",
+  "domains": [
+   "economics",
+   "society"
+  ],
+  "confidence": "exact",
+  "id": "years_to_balance",
+  "cat": "power/fiscal",
+  "name": "收支平衡所需年数",
+  "expr": "log(expenditure / revenue) / log((1 + revenue_growth) / (1 + expenditure_growth))",
+  "params": {
+   "expenditure": {
+    "value": null,
+    "desc": "当期年财政支出（要求 > revenue，否则当期已平衡/盈余）",
+    "quantity": "金额",
+    "dimension": {}
+   },
+   "revenue": {
+    "value": null,
+    "desc": "当期年财政收入",
+    "quantity": "金额",
+    "dimension": {}
+   },
+   "revenue_growth": {
+    "value": 0.02,
+    "desc": "财政收入年增速（小数，0.02 = 2%）",
+    "quantity": "比率",
+    "dimension": {}
+   },
+   "expenditure_growth": {
+    "value": 0.01,
+    "desc": "财政支出年增速（小数）",
+    "quantity": "比率",
+    "dimension": {}
+   }
+  },
+  "unit": "年（收入与支出按各自增速复利到相等的年数）",
+  "desc": "口径：解 rev₀·(1+g_r)^t = exp₀·(1+g_e)^t，得 t = ln(exp₀/rev₀) ÷ ln((1+g_r)/(1+g_e))。★ 只在 g_r > g_e 才有正解（收入涨得比支出快才追得上）；若 g_r ≤ g_e，分母 ≤0，结果无意义，说明「按当前增速永远不平衡，需要提高税率或砍支出」。这条正是缺口清单 #6「税率 → 平衡年」的演算本体。",
+  "keys": [
+   "平衡年",
+   "收支平衡要几年",
+   "财政平衡年",
+   "years to balance"
+  ],
+  "output": "收支平衡所需年数"
+ },
+ {
+  "frequency": "high",
+  "layer": "derived",
+  "domains": [
+   "economics",
+   "society"
+  ],
+  "confidence": "exact",
+  "id": "deficit_monetization_share",
+  "cat": "power/fiscal",
+  "name": "赤字货币化比例",
+  "expr": "seigniorage_revenue / deficit",
+  "params": {
+   "seigniorage_revenue": {
+    "value": null,
+    "desc": "靠印钞得到的收入（= seigniorage 的结果）",
+    "quantity": "金额",
+    "dimension": {}
+   },
+   "deficit": {
+    "value": null,
+    "desc": "当期赤字总额（= expenditure − revenue）",
+    "quantity": "金额",
+    "dimension": {}
+   }
+  },
+  "unit": "无量纲（0~1；0.4 表示赤字 40% 靠印钞弥补）",
+  "desc": "口径：赤字里靠铸币税（印钞）弥补的比例。0 = 全靠借债/动用储备；1 = 全靠印钞。★ 这个值越高，通胀压力越大——把结果接到 recipe-money 的货币链（实际余额 → Cagan → 通胀）就能算「印钞补赤字 → 物价涨多少」。古代铸币减重、近代法币超发都是这条路。",
+  "keys": [
+   "赤字货币化",
+   "印钞补赤字",
+   "铸币税占比",
+   "monetization"
+  ],
+  "output": "赤字货币化比例"
  }
-]
+ ]

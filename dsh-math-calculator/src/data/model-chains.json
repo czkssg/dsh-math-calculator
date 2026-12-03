@@ -495,6 +495,82 @@
      ]
     }
    ]
-  }
+  },
+ {
+  "id": "fiscal-balance-path",
+  "label": "财政演算（税率 → 赤字率 → 负债率 → 偿债率 → 平衡年）",
+  "keywords": [
+   "财政演算",
+   "税收",
+   "税率",
+   "赤字率",
+   "负债率",
+   "偿债率",
+   "平衡年",
+   "财政平衡",
+   "印钞补赤字",
+   "国库"
+  ],
+  "steps": [
+   {
+    "op": "formula",
+    "formula": "fiscal_revenue",
+    "label": "财政收入",
+    "needs": [
+     "population",
+     "output_per_capita",
+     "tax_rate"
+    ]
+   },
+   {
+    "op": "formula",
+    "formula": "fiscal_balance",
+    "label": "收支余额",
+    "needs": [
+     "revenue",
+     "expenditure"
+    ]
+   },
+   {
+    "op": "formula",
+    "formula": "fiscal_gap_ratio",
+    "label": "赤字率",
+    "needs": [
+     "expenditure",
+     "revenue",
+     "gdp"
+    ]
+   },
+   {
+    "op": "formula",
+    "formula": "debt_to_gdp",
+    "label": "负债率",
+    "needs": [
+     "debt",
+     "gdp"
+    ]
+   },
+   {
+    "op": "formula",
+    "formula": "debt_service_ratio",
+    "label": "偿债率",
+    "needs": [
+     "interest_payment",
+     "revenue"
+    ]
+   },
+   {
+    "op": "formula",
+    "formula": "years_to_balance",
+    "label": "平衡年",
+    "needs": [
+     "expenditure",
+     "revenue",
+     "revenue_growth",
+     "expenditure_growth"
+    ]
+   }
+  ]
+ }
  ]
 }

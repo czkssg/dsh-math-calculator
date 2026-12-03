@@ -136,7 +136,7 @@ function formatReport(env, health) {
   if (!env.found) {
     lines.push('  ✗ ' + String(env.error))
     lines.push('  装 Python 3.10+：winget install -e --id Python.Python.3.12（或 python.org 下载）')
-    lines.push('  不装也能用插件内置的 888 条公式，只是内核类能力（55 个）不可用。')
+    lines.push('  不装也能用插件内置的 894 条公式，只是内核类能力（55 个）不可用。')
     return lines
   }
   lines.push('  ✓ Python ' + String(env.version))

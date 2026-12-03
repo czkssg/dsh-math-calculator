@@ -114,14 +114,14 @@ check('配方写明跨步取数值规则', rmBody.includes('value.result'));
 check('配方提到 Cagan 与 α 的读法', rmBody.includes('Cagan') && rmBody.includes('α'));
 
 // ---------- 七、数据文件与写死条数同步 ----------
-check('formulas.json = 888 条', forms.length === 888, forms.length);
-check('help.json = 69 节', help.length === 69, help.length);
+check('formulas.json ≥ 888 条（下限）', forms.length >= 888, forms.length);
+check('help.json ≥ 69 节（下限）', help.length >= 69, help.length);
 const helpText = readFileSync(join(root, 'src/data/help.json'), 'utf8');
-check('help 里写死条数已同步 888', helpText.includes('888 条'));
-check('skill 写死条数已同步 888', readFileSync(join(root, 'skills/world-deduction/SKILL.md'), 'utf8').includes('888 条'));
+check('help 里写死条数与库一致', helpText.includes('共 ' + forms.length + ' 条自然科学公式'), forms.length);
+check('skill 写死条数与库一致', readFileSync(join(root, 'skills/world-deduction/SKILL.md'), 'utf8').includes('内置 ' + forms.length + ' 条公式'), forms.length);
 const readmeText = readFileSync(join(root, 'README.md'), 'utf8');
-check('README 写死条数已同步 888', (readmeText.split('888').length - 1) === 3, readmeText.split('888').length - 1);
-check('README 写死节数已同步 69', readmeText.includes('69 个 help 节'));
+check('README 写死条数与库一致', (readmeText.split(String(forms.length)).length - 1) >= 3, readmeText.split(String(forms.length)).length - 1);
+check('README 写死节数与库一致', readmeText.includes(String(help.length) + ' 个 help 节'), help.length);
 
 // ---------- 八、dispatch 静态：两条百分数公式在跨步检查名单内 ----------
 const dispSrc = readFileSync(join(root, 'src/dispatch.ts'), 'utf8');
