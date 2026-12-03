@@ -74,7 +74,7 @@ npm run preflight  # 自检（版本三处一致、清单声明等）
 | **algebrite 求逆截断浮点** | `inv` 输出 `1.282051...` 带省略号，剥掉后只有 7 位有效数字，静默丢精度 | 含省略号时不采用 algebrite 结果，改走 mathjs 全精度；整数/有理仍走符号精确。守护 `test-v3/r173-formula-channel.mjs` |
 | **打包清单与代码 import 不同步** | 内核 `_graph_planarity` 里 `import networkx`，但 runtime 打包清单、manifest `packages`、`setup-kernel` 自检都只列 sympy/numpy/scipy → 装内置内核的用户调 planarity 报 `No module named networkx`，自检却报「依赖齐全」 | 打包清单、manifest、自检探测三处同源；守护要**真调该能力**（r146 planarity），不能只测三大件的 import |
 | **兜底路径压过显式配置** | `resolveKernelLaunch` 把内置 runtime 排在 `LOCALMATH_PYTHON` 之前，用户显式指定的解释器被静默忽略（排障/多版本共存全失效） | 显式环境变量优先，内置只兜底；守护 r123/r112 |
-
+| **按阶级切份额直接当人口分位用** | `palma_ratio` 要的是「最高 10% 人口 / 最低 40% 人口」的收入份额，而 `class_income_share` 给的是「某个阶级」的份额；直接代入只在顶层阶级人口恰好占 10%、底层恰好占最低 40% 时成立，否则帕尔马算错而 `ok=true` 无提示 | 先按人口分位重切收入分布再算；人口结构不匹配时改用 `gini` / `gini_from_lorenz`。公式 desc 与 help `recipe-class` 都写明这条边界，守护 `test-v3/r174-class-distribution.mjs` |
 
 ## 五、文档索引
 
@@ -106,7 +106,7 @@ npm run preflight  # 自检（版本三处一致、清单声明等）
 `skills/world-deduction/SKILL.md` 是 AI 认识这个插件的入口。
 
 **新增 operation 必须同步 skill**，否则 AI 永远不知道有这功能。
-`test/skill-sync.mjs` 会检查：所有 operation 都被提到、
+`test-v3/skill-sync.mjs` 会检查：所有 operation 都被提到、
 引用的 `helpTopic` 真实存在、写死的数字与当前一致。
 
 ## 七、发版

@@ -41838,5 +41838,201 @@
   "society"
  ],
  "output": "人均口粮需求"
-}
+},
+ {
+  "id": "class_income_share",
+  "cat": "social/inequality",
+  "name": "阶级收入份额（这个阶级拿走多少）",
+  "expr": "class_count * income_per_capita / total_income",
+  "params": {
+   "class_count": {
+    "value": null,
+    "desc": "该阶级的人数",
+    "quantity": "人数",
+    "dimension": {}
+   },
+   "income_per_capita": {
+    "value": null,
+    "desc": "该阶级的人均年收入（与 total_income 同口径）",
+    "quantity": "人均收入",
+    "dimension": {}
+   },
+   "total_income": {
+    "value": null,
+    "desc": "全社会年总收入（与 income_per_capita 同口径）",
+    "quantity": "收入",
+    "dimension": {}
+   }
+  },
+  "unit": "无量纲（0~1；0.35 表示 35%，不是 35）",
+  "desc": "口径：输出是比例（0.35 表示 35%），不是百分数；要百分数请乘 100。某阶级人数×该阶级人均收入÷全社会总收入。palma_ratio 的 top10_share / bottom40_share 是按人口分位切的（最高 10% 人口、最低 40% 人口），不是按阶级切：只有顶层阶级人口恰好占总人口 10%、且底层恰好占最低 40% 时才可直接代入；人口结构不匹配时按人口分位重切收入分布，或改用 gini / gini_from_lorenz。",
+  "keys": [
+   "阶级",
+   "份额",
+   "收入份额",
+   "class share",
+   "income share"
+  ],
+  "confidence": "exact",
+  "output": "该阶级的收入份额（0~1）"
+ },
+ {
+  "id": "class_income_gap",
+  "cat": "social/inequality",
+  "name": "阶级收入倍差（地主比农民富几倍）",
+  "expr": "elite_income_per_capita / peasant_income_per_capita",
+  "params": {
+   "elite_income_per_capita": {
+    "value": null,
+    "desc": "精英/地主阶级人均年收入",
+    "quantity": "人均收入",
+    "dimension": {}
+   },
+   "peasant_income_per_capita": {
+    "value": null,
+    "desc": "农民/劳动者人均年收入（同口径）",
+    "quantity": "人均收入",
+    "dimension": {}
+   }
+  },
+  "unit": "倍（精英人均 ÷ 劳动者人均）",
+  "desc": "阶级关系的直接度量：前工业社会地主对佃农的人均收入常在 5~20 倍，工业化初期资本对劳动 10~30 倍。这个倍差是基尼与帕尔马比值的现实来源，也是 tax_burden_stress 里「还剩多少可以拿走」的基础。",
+  "keys": [
+   "阶级",
+   "倍差",
+   "收入差距",
+   "class gap",
+   "income gap"
+  ],
+  "confidence": "exact",
+  "output": "阶级间人均收入倍差"
+ },
+ {
+  "id": "sharecropping_tenant",
+  "cat": "econ/micro",
+  "name": "分成租佃佃农净得",
+  "expr": "harvest * tenant_share - tenant_cost",
+  "params": {
+   "harvest": {
+    "value": null,
+    "desc": "总收成价值（与 tenant_cost 同口径）",
+    "quantity": "金额",
+    "dimension": {}
+   },
+   "tenant_share": {
+    "value": 0.5,
+    "desc": "佃农分成比例 0—1（五五分成是传统惯例；现代作物分成租赁佃农占 2/3~3/4）",
+    "quantity": "比率",
+    "dimension": {}
+   },
+   "tenant_cost": {
+    "value": 0,
+    "desc": "佃农自己承担的种子/耕牛/雇工成本",
+    "quantity": "金额",
+    "dimension": {}
+   }
+  },
+  "unit": "与 harvest 同单位（佃农净得）",
+  "desc": "分成租佃的会计结式：佃农拿产出的一部分，但要自己垫成本。五五分成下净得一半产出减成本；若租佃还要承担全部投入，实际所得远低于名义分成——这是「名义分成看着公平、佃农仍然穷」的算术。",
+  "keys": [
+   "分成",
+   "租佃",
+   "佃农",
+   "sharecropping",
+   "tenant"
+  ],
+  "confidence": "exact",
+  "output": "佃农净得"
+ },
+ {
+  "id": "labor_share",
+  "cat": "econ/macro",
+  "name": "劳动份额（产出里多少归劳动）",
+  "expr": "1 - capital_elasticity",
+  "params": {
+   "capital_elasticity": {
+    "value": 0.35,
+    "desc": "资本产出弹性 α（前工业 0.5~0.6，现代 0.3~0.4）",
+    "quantity": "弹性",
+    "dimension": {}
+   }
+  },
+  "unit": "无量纲（0~1；0.65 表示 65% 产出归劳动）",
+  "desc": "柯布-道格拉斯 Y=A·K^α·L^(1-α) 在完全竞争下劳动份额恰好是 1-α。前工业 α 常取 0.5~0.6（土地与资本稀缺，劳动份额低），现代 α 0.3~0.4。这是「资本与劳动怎么分」的最简模型。",
+  "keys": [
+   "劳动份额",
+   "资本弹性",
+   "labor share",
+   "cobb-douglas"
+  ],
+  "confidence": "scaling",
+  "output": "劳动份额（0~1）"
+ },
+ {
+  "id": "agrarian_surplus_rate",
+  "cat": "econ/agrarian",
+  "name": "农业剩余率（产出里多少能养活非生产者）",
+  "expr": "(total_output - subsistence_need) / total_output",
+  "params": {
+   "total_output": {
+    "value": null,
+    "desc": "全社会年总产出（与 subsistence_need 同口径，如吨粮或同币值）",
+    "quantity": "产出",
+    "dimension": {}
+   },
+   "subsistence_need": {
+    "value": null,
+    "desc": "全社会维持生存所需的最低消费量（人口×人均口粮）",
+    "quantity": "消费",
+    "dimension": {}
+   }
+  },
+  "unit": "无量纲（0~1；0.3 表示产出中 30% 是可提取的剩余）",
+  "desc": "经济剩余率：总产出扣掉全社会糊口所需后剩下的比例，是供养上层、军队、城市与奢侈消费的上限。前工业农业社会通常 0.1~0.3（粗放农业、运输损耗高时更低）；低于 0.05 时几乎支撑不起任何非生产者，任何额外提取都直接压到生产者口粮上。这是结构上限，不是实际提取量——实际能抽多少还受税制、执行力与运输约束。",
+  "keys": [
+   "剩余",
+   "经济剩余",
+   "农业剩余",
+   "surplus",
+   "agrarian surplus"
+  ],
+  "confidence": "scaling",
+  "output": "可提取剩余占比（0~1）"
+ },
+ {
+  "id": "elite_consumption_share",
+  "cat": "econ/agrarian",
+  "name": "上层消费占产出的份额（养上层吃掉多少）",
+  "expr": "elite_count * elite_consumption_per_capita / total_output",
+  "params": {
+   "elite_count": {
+    "value": null,
+    "desc": "上层人数（含家眷与仆从时口径要说明，否则会低估）",
+    "quantity": "人数",
+    "dimension": {}
+   },
+   "elite_consumption_per_capita": {
+    "value": null,
+    "desc": "上层人均年消费（与 total_output 同口径）",
+    "quantity": "消费",
+    "dimension": {}
+   },
+   "total_output": {
+    "value": null,
+    "desc": "全社会年总产出",
+    "quantity": "产出",
+    "dimension": {}
+   }
+  },
+  "unit": "无量纲（0~1；0.15 表示全部产出的 15% 被上层消费掉）",
+  "desc": "上层消费占全社会产出的份额。与 agrarian_surplus_rate 对照读：这个份额超过剩余率时，上层消费无法由剩余支撑，缺口只能靠进一步榨取生产者口粮（→ subsistence_pressure 上升、famine 风险）或举债/变卖资产。超过且持续，通常就是 elite_overproduction 与 legitimacy_decay 的开端。",
+  "keys": [
+   "上层消费",
+   "精英消费",
+   "elite consumption",
+   "surplus drain"
+  ],
+  "confidence": "scaling",
+  "output": "上层消费占产出比例（0~1）"
+ }
 ]

@@ -331,6 +331,91 @@
      ]
     }
    ]
+  },
+  {
+   "id": "class-distribution",
+   "label": "阶级分配与提取压力",
+   "keywords": [
+    "阶级",
+    "阶级分配",
+    "收入份额",
+    "基尼",
+    "帕尔马",
+    "不平等",
+    "精英",
+    "提取",
+    "剩余",
+    "分成租佃",
+    "地主",
+    "佃农"
+   ],
+   "steps": [
+    {
+     "op": "formula",
+     "formula": "class_income_share",
+     "label": "各阶级收入份额",
+     "needs": [
+      "class_count",
+      "income_per_capita",
+      "total_income"
+     ],
+     "provides": [
+      "s_elite",
+      "s_official",
+      "s_commoner",
+      "s_bottom"
+     ]
+    },
+    {
+     "op": "formula",
+     "formula": "palma_ratio",
+     "label": "帕尔马指数（按人口分位）",
+     "needs": [
+      "top10_share",
+      "bottom40_share"
+     ],
+     "provides": [
+      "palma"
+     ]
+    },
+    {
+     "op": "formula",
+     "formula": "agrarian_surplus_rate",
+     "label": "可提取剩余上限",
+     "needs": [
+      "total_output",
+      "subsistence_need"
+     ],
+     "provides": [
+      "surplus_rate"
+     ]
+    },
+    {
+     "op": "formula",
+     "formula": "elite_consumption_share",
+     "label": "上层消费占产出",
+     "needs": [
+      "elite_count",
+      "elite_consumption_per_capita",
+      "total_output"
+     ],
+     "provides": [
+      "elite_drain"
+     ]
+    },
+    {
+     "op": "formula",
+     "formula": "class_income_gap",
+     "label": "精英/农民人均倍数",
+     "needs": [
+      "elite_income_per_capita",
+      "peasant_income_per_capita"
+     ],
+     "provides": [
+      "income_gap"
+     ]
+    }
+   ]
   }
  ]
 }

@@ -4,6 +4,31 @@
 
 ## [未发布]
 
+### 新增：阶级分配配方（6 条公式 + 1 条推演链 + 1 个 help 配方）
+
+**缺口**：`palma_ratio` 要 `top10_share` / `bottom40_share`，库里没有任何公式能算这两个份额；也没有「阶级之间怎么分」的公式（分成租佃、劳动份额、剩余提取）；更没有一条链把「阶级结构 → 收入分布 → 帕尔马 → 提取压力」串起来。
+
+**新增 6 条公式**（876 → 882）：
+
+- `class_income_share`（social/inequality）：`class_count * income_per_capita / total_income`；几个阶级各调一次，份额相加应 = 1。
+- `class_income_gap`（social/inequality）：`elite_income_per_capita / peasant_income_per_capita`，单位「倍」；前工业 5~20 倍、工业化初期 10~30 倍。
+- `sharecropping_tenant`（econ/micro）：`harvest * tenant_share - tenant_cost`，佃农净得；地主所得 = 收成 × (1 − 分成)。
+- `labor_share`（econ/macro）：`1 - capital_elasticity`，柯布-道格拉斯下的劳动份额。
+- `agrarian_surplus_rate`（econ/agrarian）：`(total_output - subsistence_need) / total_output`，可提取剩余的结构上限（前工业 0.1~0.3）。
+- `elite_consumption_share`（econ/agrarian）：`elite_count * elite_consumption_per_capita / total_output`；超过剩余率时缺口只能压到生产者口粮（→ `subsistence_pressure` 升）。
+
+**新增模型链 `class-distribution`**（9 → 10 条）：份额 → `palma_ratio` → 剩余率 → 精英消费占比 → 阶级收入差距，5 步、0 悬空。
+
+**新增 help 配方 `recipe-class`**（67 → 68 节）：份额口径必须同口径、`gini` 传阶级人均会低估而 `palma_ratio` 按人口分位切、可直接照抄的 `workflow` 骨架、提取与稳定五条公式、读数注意。
+
+**守护** `test-v3/r174-class-distribution.mjs`（51 项）：6 条公式存在性与手算锚点（0.5 / 100 倍 / 400 / 0.65 / 0.79866 / 0.31460）、P1 端到端（四阶级份额 → 帕尔马 **2.8645833333333335**）、帕尔马不替调用方换口径（46.14 对 0.16107 得 286.46）、P2 提取链、模型链 0 悬空、help 配方与写死条数一致。
+
+**文档同步**：README / `skills/world-deduction/SKILL.md` / `scripts/setup-kernel.mjs` / help 里写死的公式条数 876 → 882，help 节数 67 → 68（含 `src/awareness.ts` 与 README 的 66 → 68）。
+
+**守护同步**：`r148-orchestration` 的 help 节数由写死 67 改为动态读 `help.json` 条数；`model-chains` 的「9 条」改为「≥9 条」；`agrarian_surplus_rate` 的 `output` 由 16 字缩为「可提取剩余占比（0~1）」（r73 要求 1–14 字）。
+
+**验证**：r174 51/0、r148 24/0、model-chains 12/0、r73 5/0、r62 97/0、skill-sync 39/0、doccheck（204 文件 / 1401 导出 / 30.1%）、preflight 八项通过；全量 236 套 / 5944 项全绿。
+
 ### 修：内置内核补 networkx、解释器优先级改为显式优先（runtime 1.0.1）
 
 **两个缺陷**：

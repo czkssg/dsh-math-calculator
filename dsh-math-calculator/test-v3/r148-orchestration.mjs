@@ -12,7 +12,7 @@
  *   5. verify 通过/不一致/不可互验三态分明，且「不可互验」不算失败。
  */
 process.env.DSH_MATH_CALC_LOG = 'off'
-import { mkdtempSync } from 'node:fs'
+import { mkdtempSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -34,7 +34,8 @@ const text = (x) => String(x ?? '')
 // ── 1. help 目录 ──
 const help = await run({ operation: 'help' })
 const catalog = text(help.result)
-check('help 标题节数 67', catalog.includes('（67 节）'), catalog.split('\n')[0])
+const helpLen = JSON.parse(readFileSync(`${root}/src/data/help.json`, 'utf8')).length
+check(`help 标题节数 = 实际（${helpLen}）`, catalog.includes(`（${helpLen} 节）`), catalog.split('\n')[0])
 check('help 目录列出 pipeline', /\bpipeline\b/.test(catalog), catalog.length)
 check('help 目录列出 route', /\broute\b/.test(catalog), catalog.length)
 check('help 目录列出 verify', /\bverify\b/.test(catalog), catalog.length)
