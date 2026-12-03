@@ -4,6 +4,13 @@
 
 ## [未发布]
 
+### 优化：技能结构守护补内核能力数（E4）+ 索引刷新挂进 pre-commit（E5）
+
+- **缺口**：`test-v3/r180-skill-structure.mjs` 原先只校验 operation / help / 公式 / 推演链四数，内核能力数（`kernel/localmath_kernel.py` 的 74 个能力）未纳入；`npm run gen:skill-ref` 一直是手动跑，改了 operation / 公式 / help 却忘重生成时，`reference/*.md` 会静默过期。
+- **E4（能力数收敛）**：r180 新增 `kernelCapCount()`——括号匹配取出 `CAPABILITIES = { … }` 整块，再按「4 空格缩进的顶层键 + 冒号 + 左大括号」统计得 74（与 python `len(CAPABILITIES)` 一致）。`analyze` 增「N 个(内核)能力」与实测比对；新增两条断言（可解析且 > 0、SKILL 写的 74 = 实测 74）与一条成对坏样本（把 74 改成 999 能被抓）。r180 13 → 16 项。
+- **E5（索引 freshness 进钩子）**：`.git-hooks/pre-commit` 在 typecheck / doccheck / preflight 之后新增「技能索引 freshness」段——先 `npm run build`（`lib/` 被 `.gitignore` 忽略，不污染提交），再 `npm run gen:skill-ref`，最后 `git diff --quiet -- skills/world-deduction/reference`；若有 diff 则打印「索引已过期，已重新生成，请 git add … 后重新提交」并 exit 1（fail-closed，不自动改 index，避免把未暂存的 src 差异混进提交）。末尾提示改「四项通过」。
+- **验证**：r180 16/0；`gen:skill-ref` 连续两次 md5 一致、reference 无 diff；skill-sync 39/0；doccheck（四类缺失 0）/ preflight 八项通过。
+- **全量**：242 套 / 6231 项全绿（失败 0）· v3.2.2（generatedAt 2026-12-03T18:38:57.024Z，r180 16/0）。
 ### 优化：技能文件拆分为 SKILL.md + reference/（14991 → 10651 字符）
 
 - **问题**：`skills/world-deduction/SKILL.md` 已到 14991/15000 字符硬上限（余 9），几乎是「加不进新功能」；实测分节占用里「能力速查」9101 字符（61%），其中 topology 2474、manage 2862 共 5336（占该节 59%），多为低频细节。

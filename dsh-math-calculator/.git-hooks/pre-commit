@@ -41,4 +41,23 @@ npm run --silent preflight || {
   exit 1
 }
 
-echo "[pre-commit] ✓ 三项通过（全量测试请手动跑 npm run test:report）"
+echo "[pre-commit] 技能索引 freshness（reference/ 是否与当前 operation / formulas / help 同步）..."
+# gen:skill-ref 读 lib 的 operation enum，故先重建 lib（lib/ 被 .gitignore 忽略，安全）。
+npm run --silent build >/dev/null 2>&1 || {
+  echo ""
+  echo "✗ 构建失败——无法生成技能索引，提交已阻止。"
+  exit 1
+}
+npm run --silent gen:skill-ref >/dev/null 2>&1 || {
+  echo ""
+  echo "✗ gen:skill-ref 失败——提交已阻止。"
+  exit 1
+}
+if ! git diff --quiet -- skills/world-deduction/reference; then
+  echo ""
+  echo "✗ 技能索引已过期：reference/*.md 与当前 operation / 公式 / help 不一致。"
+  echo "  已为你重新生成；请 git add dsh-math-calculator/skills/world-deduction/reference 后重新提交。"
+  exit 1
+fi
+
+echo "[pre-commit] ✓ 四项通过（typecheck / doccheck / preflight / 技能索引；全量测试请手动跑 npm run test:report）"

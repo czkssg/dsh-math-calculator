@@ -33,6 +33,26 @@ const KERNEL = new Set(['integrate','differentiate','simplify','solve','dsolve',
 const ERR = new Set(['unknown_subcommand','missing_params','invalid_argument','no_solution','syntax_error','internal_error','resource_exhausted','timeout','unavailable'])
 const TOOL = new Set(['math_execute'])
 
+// 内核能力数：括号匹配取 CAPABILITIES 块，再数顶层能力（每个能力值都是 {…}）。
+function kernelCapCount() {
+  const py = readFileSync(join(root, 'kernel/localmath_kernel.py'), 'utf8')
+  const m = /CAPABILITIES\s*=\s*\{/.exec(py)
+  if (!m) return null
+  let i = m.index + m[0].length
+  let depth = 1
+  let inStr = false
+  let esc = false
+  while (i < py.length && depth > 0) {
+    const c = py[i]
+    if (inStr) { if (esc) esc = false; else if (c === '\\') esc = true; else if (c === '"') inStr = false }
+    else { if (c === '"') inStr = true; else if (c === '{') depth++; else if (c === '}') depth-- }
+    i++
+  }
+  const block = py.slice(m.index + m[0].length, i - 1)
+  return (block.match(/^\s{4}"([^"]+)"\s*:\s*\{/gm) || []).length
+}
+const capCount = kernelCapCount()
+
 function suspicious(corpus) {
   const known = new Set(operations)
   const cand = new Set()
@@ -52,6 +72,8 @@ function analyze(skill, refTexts) {
   if (fN !== null && fN !== formulas.length) problems.push('公式数 ' + fN + ' != ' + formulas.length)
   const sysN = grab(/(\d+)\s*条推演链/)
   if (sysN !== null && sysN !== sysCount) problems.push('推演链 ' + sysN + ' != ' + sysCount)
+  const capN = grab(/(\d+)\s*个(?:内核)?能力/)
+  if (capN !== null && capCount !== null && capN !== capCount) problems.push('能力数 ' + capN + ' != ' + capCount)
   for (const m of skill.matchAll(/reference\/([A-Za-z0-9._-]+\.md)/g)) {
     const p = join(refDir, m[1])
     if (!existsSync(p) || readN(p).trim().length === 0) problems.push('引用悬空 ' + m[1])
@@ -77,6 +99,9 @@ assert('SKILL 长度 < 15000', skill.length < 15000, skill.length + ' 字符（�
 assert('reference 目录有 .md', refFiles.length > 0, String(refFiles.length))
 const realProblems = analyze(skill, refTexts)
 assert('真实技能文件通过结构检查', realProblems.length === 0, realProblems.join(' | '))
+assert('内核能力数可解析（>0）', typeof capCount === 'number' && capCount > 0, String(capCount))
+const skillCapN = (/(\d+)\s*个(?:内核)?能力/.exec(skill) || [])[1]
+assert('SKILL 写的能力数 = 实测 ' + capCount, skillCapN !== undefined && Number(skillCapN) === capCount, String(skillCapN))
 for (const f of refFiles) assert('reference/' + f + ' 被 SKILL 引用', skill.includes('reference/' + f))
 const bad1 = analyze(skill.replace(/(\d+)\s*个\s*operation/, '999 个 operation'), refTexts)
 assert('成对：operation 数写错能被抓', bad1.some((p) => p.indexOf('operation 数') >= 0), JSON.stringify(bad1))
@@ -84,6 +109,8 @@ const bad2 = analyze(skill + '\n[reference/nope-xyz.md](reference/nope-xyz.md)',
 assert('成对：引用悬空能被抓', bad2.some((p) => p.indexOf('引用悬空') >= 0), JSON.stringify(bad2))
 const bad3 = analyze(skill + '\n`not_a_real_op_name`', refTexts)
 assert('成对：可疑 operation 能被抓', bad3.some((p) => p.indexOf('可疑 operation') >= 0), JSON.stringify(bad3))
+const bad4 = analyze(skill.replace(/(\d+)\s*个(?:内核)?能力/, '999 个能力'), refTexts)
+assert('成对：能力数写错能被抓', bad4.some((p) => p.indexOf('能力数') >= 0), JSON.stringify(bad4))
 
 rmSync(home, { recursive: true, force: true })
 console.log('')
