@@ -3,6 +3,24 @@
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 与 [语义化版本](https://semver.org/lang/zh-CN/)。
 
 ## [未发布]
+### 新增：管理幅度与供应链瓶颈配方（4 条公式 + 1 条推演链 + 2 个 help 配方）
+
+补缺口清单 #9（管理幅度量化上限）与 #10（供应链瓶颈）。
+
+**A3 管理幅度**：`span_of_control`（层级深度 = log N / log s）已存在，复用不重复造；新增 `supervision_load`（监督负载 = direct_reports / max_span，倍数口径，1=满载、>1 超载），与 span_of_control 互补（一个算层级深度、一个算某层是否超载），两条 desc 互相点名。
+
+**A4 供应链瓶颈**：新增 `bottleneck_capacity`（串联工序取最小产能，min(process_1, process_2, process_3)；公式通道无数组参数先例，用显式三工序标量）、`bottleneck_share`（瓶颈产能占链产能总和的比重，0~1）、`ramp_up_time`（达产时间 = -log(1-target_factor)/rate，是 capacity_factor 的反解，单位「期」）。
+
+**模型链**：新增 `supply-chain`（3 步：bottleneck_capacity → bottleneck_share → ramp_up_time，0 悬空）。
+
+**help 配方**：新增 `recipe-management`（管理幅度与监督负载，含 pipeline 骨架与跨步取数规则）、`recipe-supply-chain`（供应链瓶颈，含可照抄 workflow 骨架）。
+
+**计数同步**：公式库 914→918（README ×3、SKILL ×2、setup-kernel ×1、help ×3）、help 节数 74→76（README/SKILL/awareness.ts）。
+
+**守护**：test-v3/r182-management-supply.mjs（35 项：4 条公式存在与字段、手算锚点、成对缺参、pipeline 端到端、模型链 0 悬空、help 配方、span_of_control 复用与互相点名）。
+
+**验证**：r182 35/0、r62 105/0、skill-sync 39/0、r73 5/0、formulas-static 15/0、model-chains 12/0、r148 24/0；doccheck、preflight 通过；全量 **244 套 / 6320 项全绿（失败 0）· v3.2.2**（generatedAt 2026-12-04T17:03:04.793Z）。
+
 
 ### 新增：贸易与运输配方（6 条公式 + 1 条推演链 + 1 个 help 配方）
 

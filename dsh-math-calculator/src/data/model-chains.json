@@ -817,6 +817,56 @@
      "formula": "shipping_delay_cost"
     }
    ]
+  } ,
+  {
+   "id": "supply-chain",
+   "label": "供应链瓶颈（工序产能 → 瓶颈 → 占比 → 达产时间）",
+   "keywords": [
+    "供应链",
+    "瓶颈",
+    "工序",
+    "产能",
+    "达产",
+    "爬坡",
+    "supply",
+    "bottleneck",
+    "ramp"
+   ],
+   "steps": [
+    {
+     "op": "formula",
+     "label": "瓶颈产能",
+     "provides": "bottleneck_capacity",
+     "needs": [
+      "process_1",
+      "process_2",
+      "process_3"
+     ],
+     "formula": "bottleneck_capacity"
+    },
+    {
+     "op": "formula",
+     "label": "瓶颈占比",
+     "provides": "bottleneck_share",
+     "needs": [
+      "bottleneck",
+      "process_1",
+      "process_2",
+      "process_3"
+     ],
+     "formula": "bottleneck_share"
+    },
+    {
+     "op": "formula",
+     "label": "达产时间",
+     "provides": "ramp_up_time",
+     "needs": [
+      "target_factor",
+      "rate"
+     ],
+     "formula": "ramp_up_time"
+    }
+   ]
   }
- ]
+  ]
 }

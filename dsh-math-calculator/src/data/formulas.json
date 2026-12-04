@@ -26734,7 +26734,7 @@
    }
   },
   "unit": "层（所需管理层级）",
-  "desc": "层级 h = log N / log s。**「为什么大组织必然臃肿、必然走形」的数学原因。**★ 关键：**层级随规模只按对数增长**（不爆炸），但**每一级都会衰减信息与指令**。  所以问题不是「层太多」，而是**每层的失真会复利**。★ 这里的 s 是硬约束（心理学与组织学实证：**有效的直接下属 4~8 人**，  军队的「三三制」「四四制」都在这范围内）。★ 实用推论：**从 100 人扩到 10 万人（×1000），层级只多 3.9 级**（s=6 时 2.57→6.43）。  所以「大帝国靠加层级」是可行的 —— **真正让它崩的不是层级，是每一级的信息衰减**。★ 世界观用法：判断「这个帝国可能有多大」。  若单程信使需 30 天、可接受的命令往返是 90 天，则半径受限于 15 天路程 ——  这比「层级」更硬（见 sys-info 链的 admin_radius_from_info）。⚠ 这是**最小层级数**（假定满编）。实际组织常因职责划分而多出 1~2 层。⚠ s 若超过 8 会失真：名义上「扁平」，实际是「管不过来」，  此时应视为存在未登记的中间层。★ 实测对照：N=100、s=6 → 2.57 层；N=100000、s=6 → **6.43 层**；N=100000、s=3 → 10.48 层。⚠ 这是**结构下界**（几何算术），不是经验规律：它只算「至少几层」，  真实组织常多 1~2 层。成员的服从与信任是式外的。",
+  "desc": "层级 h = log N / log s。**「为什么大组织必然臃肿、必然走形」的数学原因。**★ 关键：**层级随规模只按对数增长**（不爆炸），但**每一级都会衰减信息与指令**。  所以问题不是「层太多」，而是**每层的失真会复利**。★ 这里的 s 是硬约束（心理学与组织学实证：**有效的直接下属 4~8 人**，  军队的「三三制」「四四制」都在这范围内）。★ 实用推论：**从 100 人扩到 10 万人（×1000），层级只多 3.9 级**（s=6 时 2.57→6.43）。  所以「大帝国靠加层级」是可行的 —— **真正让它崩的不是层级，是每一级的信息衰减**。★ 与 supervision_load 互补（本公式算层级深度，supervision_load 算某一层的实际监督负载）。★ 世界观用法：判断「这个帝国可能有多大」。  若单程信使需 30 天、可接受的命令往返是 90 天，则半径受限于 15 天路程 ——  这比「层级」更硬（见 sys-info 链的 admin_radius_from_info）。⚠ 这是**最小层级数**（假定满编）。实际组织常因职责划分而多出 1~2 层。⚠ s 若超过 8 会失真：名义上「扁平」，实际是「管不过来」，  此时应视为存在未登记的中间层。★ 实测对照：N=100、s=6 → 2.57 层；N=100000、s=6 → **6.43 层**；N=100000、s=3 → 10.48 层。⚠ 这是**结构下界**（几何算术），不是经验规律：它只算「至少几层」，  真实组织常多 1~2 层。成员的服从与信任是式外的。",
   "keys": [
    "管理跨度",
    "层级",
@@ -43206,4 +43206,176 @@
    "society"
   ]
  }
+ ,
+  {
+  "id": "supervision_load",
+  "cat": "social/organization",
+  "name": "监督负载（某一层管得过来吗）",
+  "expr": "direct_reports / max_span",
+  "params": {
+   "direct_reports": {
+    "value": null,
+    "desc": "某上级直接管辖的下属人数",
+    "quantity": "数量",
+    "dimension": {}
+   },
+   "max_span": {
+    "value": 6,
+    "desc": "有效管理幅度（组织学实证 4~8，三三制即 3）",
+    "quantity": "数量",
+    "dimension": {}
+   }
+  },
+  "unit": "无量纲（倍数；1 表示刚好满载，>1 超载，<1 有余量）",
+  "desc": "监督负载 = 直接下属数 / 有效管理幅度。**「这一层管得过来吗」的数学答案。**★ 与 span_of_control 互补：span_of_control 算的是「整个组织要几层」（自上而下算层级深度），本公式算的是「某一层实际管几个人、是否超载」（横向看某一级）。★ 倍数口径：1 = 满载，>1 = 管不过来（超载），<1 = 有余量。★ 有效幅度取 4~8（组织学实证，军队三三制即 3）；传更小的 max_span 表示该层管得更细。★ 实测对照：direct_reports=12、max_span=6 → 2（超载一倍）；direct_reports=6、max_span=6 → 1（满载）；direct_reports=4、max_span=8 → 0.5（有余量）。⚠ 这是结构算式，不判断被管理者的能力与意愿。",
+  "keys": [
+   "监督负载",
+   "管理幅度",
+   "监督",
+   "supervision",
+   "管不过来"
+  ],
+  "layer": "derived",
+  "domains": [
+   "social",
+   "power"
+  ],
+  "output": "监督负载倍数",
+  "sources": [
+   {
+    "type": "textbook",
+    "title": "Introduction to Sociology 3e",
+    "authors": "Conerly, Holmes, Tamang",
+    "publisher": "OpenStax",
+    "url": "https://openstax.org/books/introduction-sociology-3e",
+    "license": "教材引用（未逐字比对）",
+    "accessed": "2026-11-18",
+    "chapter": "第 6 章 群体与组织"
+   }
+  ],
+  "confidence": "scaling"
+ }
+ ,
+  {
+  "id": "bottleneck_capacity",
+  "cat": "power/industry",
+  "name": "瓶颈产能（串联工序取最小）",
+  "expr": "min(process_1, process_2, process_3)",
+  "params": {
+   "process_1": {
+    "value": null,
+    "desc": "第 1 道工序的单位时间产能（与其余工序同口径）",
+    "quantity": "产能",
+    "dimension": {}
+   },
+   "process_2": {
+    "value": null,
+    "desc": "第 2 道工序的单位时间产能",
+    "quantity": "产能",
+    "dimension": {}
+   },
+   "process_3": {
+    "value": null,
+    "desc": "第 3 道工序的单位时间产能",
+    "quantity": "产能",
+    "dimension": {}
+   }
+  },
+  "unit": "与各工序产能同口径（单位时间产能）",
+  "desc": "串联工序的瓶颈产能 = 各工序产能的**最小值**（木桶效应）。**整条链的产出被最慢的一道工序卡死**——前面工序做再多，也要等它放行。★ 参数是各工序的单位时间产能（必须同口径：同时间单位、同产出单位），取最小值即链的上限产能。★ 与 bottleneck_share 配合：算出瓶颈后再看它在链产能总和中占多大比重。★ 多于三道工序时，用 pipeline 逐段取 min，或分次调用。★ 实测对照：process_1=10、process_2=20、process_3=30 → 10；process_1=50、process_2=30、process_3=40 → 30。⚠ 各工序产能必须同口径，否则取最小值没有意义。⚠ 这是稳态上限，未含工序间的在制品库存与调度损耗。",
+  "keys": [
+   "瓶颈",
+   "产能",
+   "供应链",
+   "bottleneck",
+   "木桶"
+  ],
+  "layer": "phenomenological",
+  "domains": [
+   "society"
+  ],
+  "output": "瓶颈工序产能"
+ }
+ ,
+  {
+  "id": "bottleneck_share",
+  "cat": "power/industry",
+  "name": "瓶颈占比（瓶颈在链中有多突出）",
+  "expr": "bottleneck / (process_1 + process_2 + process_3)",
+  "params": {
+   "bottleneck": {
+    "value": null,
+    "desc": "瓶颈工序产能（即 bottleneck_capacity 的结果）",
+    "quantity": "产能",
+    "dimension": {}
+   },
+   "process_1": {
+    "value": null,
+    "desc": "第 1 道工序的单位时间产能",
+    "quantity": "产能",
+    "dimension": {}
+   },
+   "process_2": {
+    "value": null,
+    "desc": "第 2 道工序的单位时间产能",
+    "quantity": "产能",
+    "dimension": {}
+   },
+   "process_3": {
+    "value": null,
+    "desc": "第 3 道工序的单位时间产能",
+    "quantity": "产能",
+    "dimension": {}
+   }
+  },
+  "unit": "无量纲（0~1；越大瓶颈越突出）",
+  "desc": "瓶颈产能占链产能总和的比重 = 瓶颈 / (各工序产能之和)。无量纲 0~1，**值越大说明瓶颈越突出、链的冗余越少**。★ 用途：判断「要不要给瓶颈工序加产能」——占比越高，加瓶颈的边际收益越大；占比低则瓶颈不突出，加别处更划算。★ 与 bottleneck_capacity 配套：先算瓶颈（min），再算占比。★ 实测对照：bottleneck=10、三工序 10/20/30 → 10/60≈0.167；bottleneck=30、三工序 30/35/40 → 30/105≈0.286。⚠ 分母是**各工序产能之和**，不是链的实际产出——这是「瓶颈占产能总和的比重」，不是「瓶颈占实际产出的比重」。⚠ 各工序产能必须与瓶颈同口径。",
+  "keys": [
+   "瓶颈占比",
+   "供应链",
+   "瓶颈",
+   "bottleneck"
+  ],
+  "layer": "phenomenological",
+  "domains": [
+   "society"
+  ],
+  "output": "瓶颈占比"
+ }
+ ,
+  {
+  "id": "ramp_up_time",
+  "cat": "power/industry",
+  "name": "达产时间（爬坡到目标要多久）",
+  "expr": "-log(1 - target_factor) / rate",
+  "params": {
+   "target_factor": {
+    "value": null,
+    "desc": "目标达产比例（0~1 小数，如 0.9 表示要达产 90%）",
+    "quantity": "比例",
+    "dimension": {}
+   },
+   "rate": {
+    "value": null,
+    "desc": "达产速率（每期比例，与 capacity_factor 的 rate 同口径）",
+    "quantity": "速率",
+    "dimension": {}
+   }
+  },
+  "unit": "期",
+  "desc": "达产所需时间 = -ln(1 - 目标达产比例) / 达产速率。**这是 capacity_factor（1 - exp(-rate × time)）的反解**：capacity_factor 由时间求达产比例，本公式由目标比例求所需时间。★ 两公式互补、口径一致：rate 都是每期达产速率，target_factor 是 0~1 的小数比例。★ 实测对照：target_factor=0.9、rate=0.5 → -ln(0.1)/0.5 ≈ 4.605 期；target_factor=0.5、rate=0.2 → -ln(0.5)/0.2 ≈ 3.466 期。⚠ target_factor 必须小于 1（达产 100% 需要无限时间，无有限解）；传 1 或更大会得到非有限值。⚠ 这是几何爬坡模型，不反映现实中的人员培训、设备调试等非线性延迟。",
+  "keys": [
+   "达产时间",
+   "爬坡",
+   "达产",
+   "ramp",
+   "产能爬坡"
+  ],
+  "layer": "derived",
+  "domains": [
+   "society"
+  ],
+  "output": "达产所需期数"
+ }
+ 
  ]

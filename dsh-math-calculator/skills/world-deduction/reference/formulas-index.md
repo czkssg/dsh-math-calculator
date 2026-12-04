@@ -1,6 +1,6 @@
 # 公式库分类索引（自动生成，勿手改）
 
-> 共 914 条公式，124 个分类。按分类查公式用 operation formula / help。
+> 共 918 条公式，124 个分类。按分类查公式用 operation formula / help。
 
 | 分类 | 条数 |
 |---|---|
@@ -61,6 +61,7 @@
 | perception/horizon | 5 |
 | perception/technology | 5 |
 | physics/scaling | 5 |
+| power/industry | 5 |
 | social/famine | 5 |
 | social/politics | 5 |
 | cybernetics/control | 4 |
@@ -81,6 +82,7 @@
 | power/energy | 3 |
 | power/food | 3 |
 | social/network | 3 |
+| social/organization | 3 |
 | social/urban | 3 |
 | statistics/reliability | 3 |
 | agriculture/storage | 2 |
@@ -95,14 +97,12 @@
 | math/series | 2 |
 | operations/inventory | 2 |
 | power/diffusion | 2 |
-| power/industry | 2 |
 | power/information | 2 |
 | social/calendar | 2 |
 | social/ecology | 2 |
 | social/information | 2 |
 | social/medicine | 2 |
 | social/nutrition | 2 |
-| social/organization | 2 |
 | biology/epidemiology | 1 |
 | biology/genetics | 1 |
 | biology/growth | 1 |
