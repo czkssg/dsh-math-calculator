@@ -276,6 +276,8 @@ async function assertKernelCapability(capability: string): Promise<void> {
  * 与 formulas.json 里 unit 写 % 的条目对应。只用于 pipeline 跨步判断
  * 「上游给 12、下游当 0.12 收」这种差 100 倍的接法 —— **不做自动换算**，
  * 那等于替调用方猜口径（R12）。发现不一致就点名，让人自己补 ÷100。
+ * 这些条目多来自工程应用层配方（货币与通胀、阶级分配、贸易与运输等），是配方交付
+ * 时引入的口径闸；新增百分数公式须同步登记到此 Set。
  */
 const PERCENT_OUTPUT_FORMULAS = new Set([
   'mass_percent',
