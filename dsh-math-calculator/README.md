@@ -497,6 +497,15 @@ npm pack
 
 ---
 
+## 运行日志
+
+每次调用的结果与报错、以及内核 stderr / 下载事件等诊断，自动落盘到 `<DSH_MATH_CALC_HOME>/logs/run.log.jsonl`（JSONL）：
+
+- **运行日志**：每条含 `operation` / `ok` / `errorType` / `ms` / `input`（前 200 字符）；单文件超 **2 MB** 轮转成 `run.log.1.jsonl`；
+- **诊断日志**：每条含 `source` / `level` / `message`，覆盖下载事件、内核 stderr、运行时异常。
+
+开关 `DSH_MATH_CALC_LOG`（缺省 `info`）：`off` 全关（含 `warn`/`error`）、`debug` 开 debug 档（已折叠 `DSH_MATH_DEBUG`）、`info` / `warn` / `error` 控制输出级别。写日志失败不影响工具返回（旁路）。详见 [docs/运行日志.md](docs/运行日志.md)。
+
 ## 开发与测试
 
 装机前先跑自检（会检查构建产物、入口契约、运行期依赖、package.json 与注释覆盖）：

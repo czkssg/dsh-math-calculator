@@ -8,10 +8,13 @@
  * - `rotating-file-stream` 4.0.0（MIT，按大小轮转，零依赖）
  *
  * 位置：`<DSH_MATH_CALC_HOME>/logs/run.log.jsonl`；超过 2 MB 轮转成 `run.log.1.jsonl`。
+ * （`runLogDirectory()` 写作 `join(workspaceDirectory(), '..', 'logs')`，而 `workspaceDirectory()`
+ * 本身是 `<HOME>/workspaces`，路径归一化后即 `<HOME>/logs`，与本注释及 docs/运行日志.md 一致。）
  *
  * ## 开关
  *
- * `DSH_MATH_CALC_LOG=off` 时完全跳过（测试与压测用，零开销）。
+ * `DSH_MATH_CALC_LOG`：`off` 全关（含 warn/error，测试与压测用，零开销）；
+ * `debug` 开 debug 档（D3：已折叠原 `DSH_MATH_DEBUG`）；其它值或未设为 `info`。
  *
  * @module dsh-math-calculator/core/run-log
  */
@@ -33,9 +36,37 @@ export interface RunLogEntry {
   input?: string
 }
 
+/** 诊断日志条目：内核 stderr、下载事件等非「单次调用」类事件。 */
+export interface DiagLogEntry {
+  /** ISO 时间；省略则由写入方补。 */
+  at?: string
+  /** 来源（如 kernel-stderr / kernel-download）。 */
+  source: string
+  /** 级别（与 pino 阈值配合：off 全关，debug 档才出 debug）。 */
+  level: 'debug' | 'info' | 'warn' | 'error'
+  /** 内容（单行文本）。 */
+  message: string
+}
+
 /** 日志是否启用（默认开；DSH_MATH_CALC_LOG=off 关闭）。 */
 export function runLogEnabled(): boolean {
   return String(process.env['DSH_MATH_CALC_LOG'] ?? '').toLowerCase() !== 'off'
+}
+
+/**
+ * 日志级别。
+ *
+ * D1：`off` 全关（含 warn/error），由 `runLogEnabled()` 单独判定，不在这里体现；
+ * D3：`debug` 档开 debug 级日志，已折叠原 `DSH_MATH_DEBUG`。
+ *
+ * @returns pino 级别
+ */
+export function runLogLevel(): 'debug' | 'info' | 'warn' | 'error' {
+  const value = String(process.env['DSH_MATH_CALC_LOG'] ?? '').toLowerCase()
+  if (value === 'debug') return 'debug'
+  if (value === 'warn') return 'warn'
+  if (value === 'error') return 'error'
+  return 'info'
 }
 
 /** 日志目录。 */
@@ -48,8 +79,7 @@ export function runLogPath(): string {
   return join(runLogDirectory(), 'run.log.jsonl')
 }
 
-/** 轮转阈值（2 MB，由 rotating-file-stream 执行）。 */
-const MAX_BYTES = 2 * 1024 * 1024
+/** 轮转阈值：2 MB，由 rotating-file-stream 的 size 选项执行（单位大写，用字符串 '2M' 表达）。 */
 
 let stream: RotatingFileStream | null = null
 let logger: Logger | null = null
@@ -61,7 +91,7 @@ function getLogger(): Logger {
   if (!existsSync(dir)) mkdirSync(dir, { recursive: true })
   /** rotating-file-stream 负责轮转；pino 负责 JSON 行与序列化。 */
   stream = createStream('run.log.jsonl', { path: dir, size: '2M', maxFiles: 1, history: 'run.log.1.jsonl' })
-  logger = pino({ level: 'info', base: undefined, timestamp: false }, stream)
+  logger = pino({ level: runLogLevel(), base: undefined, timestamp: false }, stream)
   return logger
 }
 
@@ -74,6 +104,30 @@ export function writeRunLog(entry: RunLogEntry): void {
   if (!runLogEnabled()) return
   try {
     getLogger().info(entry)
+  } catch {
+    /* 日志写失败不抛：旁路功能 */
+  }
+}
+
+/**
+ * 写一条诊断日志（内核 stderr、下载事件等；失败静默，绝不影响工具返回）。
+ *
+ * @param entry - 诊断内容
+ */
+export function writeDiagLog(entry: DiagLogEntry): void {
+  if (!runLogEnabled()) return
+  try {
+    const logger = getLogger()
+    const record = {
+      at: entry.at ?? new Date().toISOString(),
+      source: entry.source,
+      level: entry.level,
+      message: entry.message,
+    }
+    if (entry.level === 'debug') logger.debug(record)
+    else if (entry.level === 'warn') logger.warn(record)
+    else if (entry.level === 'error') logger.error(record)
+    else logger.info(record)
   } catch {
     /* 日志写失败不抛：旁路功能 */
   }
@@ -101,7 +155,10 @@ export function flushRunLog(): void {
  * @returns 日志条目
  */
 export function entryFromResult(args: Record<string, unknown>, result: { ok: boolean; error?: { type?: string; message?: string }; operation?: string }, startedAt: number): RunLogEntry {
-  const input = typeof args['expression'] === 'string' ? args['expression'] : JSON.stringify(args).slice(0, 200)
+  // P0-1：不记工作区变量值（docs/运行日志.md 的隐私承诺）。序列化前剔除该键。
+  const safeArgs: Record<string, unknown> = Object.assign({}, args)
+  delete safeArgs['workspaceVariables']
+  const input = typeof safeArgs['expression'] === 'string' ? safeArgs['expression'] : JSON.stringify(safeArgs).slice(0, 200)
   return {
     at: new Date().toISOString(),
     operation: result.operation ?? (typeof args['operation'] === 'string' ? args['operation'] : 'auto'),
@@ -125,7 +182,16 @@ export function readRecentRunLogs(limit = 50): RunLogEntry[] {
     if (!existsSync(path)) return []
     const text = readFileSync(path, 'utf8')
     const lines = text.trim().split('\n').filter((line) => line !== '')
-    return lines.slice(-limit).map((line) => JSON.parse(line) as RunLogEntry)
+    // P0-7：坏行跳过而非整份丢弃——一行坏 JSON 不该让全部好行都读不出来。
+    const entries: RunLogEntry[] = []
+    for (const line of lines) {
+      try {
+        entries.push(JSON.parse(line) as RunLogEntry)
+      } catch {
+        /* 坏行跳过 */
+      }
+    }
+    return entries.slice(-limit)
   } catch {
     return []
   }

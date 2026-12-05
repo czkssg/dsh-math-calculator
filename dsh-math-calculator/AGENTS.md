@@ -83,6 +83,8 @@ npm run preflight  # 自检（版本三处一致、清单声明等）
 | **索引与校验数字不同步** | `gen:skill-ref` 一直手动跑，改了 operation / 公式 / help 忘重生成 → `reference/*.md` 静默过期；r180 只校验 operation/help/公式/推演链四数，内核能力数（74）改了抓不到 | 把 gen 挂进 `pre-commit`：build（lib 被忽略、安全）→ gen → `git diff --quiet -- skills/world-deduction/reference`，有 diff 就 fail-closed 提示手动 add；r180 用括号匹配数 `CAPABILITIES` 顶层键（4 空格缩进 + 冒号 + 左大括号）补齐能力数校验。守护 `test-v3/r180-skill-structure.mjs` / `.git-hooks/pre-commit` |
 | **贸易类公式的分母决定方向** | 机会成本写成 aY/aX 而不是 aX/aY，比较优势方向完全颠倒；贸易条件把进口/出口写反而「改善」变「恶化」——两者都 `ok=true` 无提示 | 先定分母再写 expr：机会成本 = 生产 1 单位 X 要放弃的 Y 数量（aX/aY，越小越有优势）、贸易条件 = 出口/进口（>1 改善）；desc 写清方向并用成对断言锁（r181 比较优势方向、DWL 倒置为负）。守护 `test-v3/r181-trade-transport.mjs` |
 | **pipeline 步的参数必须放 args 对象里** | workflow 里写 `{as:"s1", op:"evaluate", expression:"..."}`（参数平铺在顶层）→ dispatch 取 `record["args"]` 为空，报「表达式为空」，整条编排第一步就失败 | 每步形如 `{as:"s1", op:"evaluate", args:{expression:"..."}}`、`{as:"s2", op:"formula", args:{formula:"...", params:{...}}}`；参数一律进 `args`，只有 `as`/`op`/`needs` 在顶层。守护 test-v3/r182-management-supply.mjs |
+| **rotating-file-stream 的 size 单位须大写** | 写 `size: 2*1024*1024`（number）或 `size: '2mb'` → TS2769 无匹配重载，编译失败；`size` 只收字符串且单位大写 | 查 `node_modules/rotating-file-stream/dist/types/index.d.ts`：`FileSizeUnit = "B"|"K"|"M"|"G"`，写 `size: '2M'` |
+| **测试统计行须用中文格式** | 测试末尾写 `pass=32 fail=0`，而 `scripts/test-report.mjs` 的 `parseCounts` 正则 `/通过\s*(\d+)\s*[，,]\s*失败\s*(\d+)/` 解析不到 → 报告记「未解析到统计行」，该套被记为 failed=1（实际全绿） | 统计行写 `通过 X，失败 Y`，与框架解析对齐；新增测试先对齐这个格式 |
 
 ## 五、文档索引
 

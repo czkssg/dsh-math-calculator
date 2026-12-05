@@ -285,7 +285,7 @@ world_state check 悬空引用 / 引用已废弃 / 同主题多版本
 
 ## 一句话
 
-**排错先看本地运行日志**：每次调用的结果与报错都自动写到 `<DSH_MATH_CALC_HOME>/logs/run.log.jsonl`（JSONL，每条含 operation/ok/errorType/耗时）。遇到反复报错，先读日志最后几行，比让用户复述快。
+**排错先看本地运行日志**：每次调用的结果与报错、以及内核 stderr / 下载事件等诊断，都自动写到 `<DSH_MATH_CALC_HOME>/logs/run.log.jsonl`（JSONL：运行日志含 operation/ok/errorType/耗时，诊断日志含 source/level/message）。开关 `DSH_MATH_CALC_LOG=off` 全关、`debug` 开 debug 档（已折叠 `DSH_MATH_DEBUG`）。遇到反复报错，先读日志最后几行，比让用户复述快。
 
 **这个工具的价值不在算得快，在算完之后能告诉你「这个数站不站得住」。**
 凡是会被写进设定、或被用来做取舍的数，都过一次检查；纯算术不用。

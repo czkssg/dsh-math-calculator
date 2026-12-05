@@ -22,6 +22,7 @@ import { spawn, type ChildProcess } from 'node:child_process'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { CalcError, type ErrorType } from '../../core/errors.js'
+import { writeDiagLog } from '../../core/run-log.js'
 import { runtimePythonPath } from './runtime.js'
 
 /** 插件与内核之间的契约版本：主版本相同即兼容，次版本只增不改。 */
@@ -218,6 +219,62 @@ function resetChild(makeError: () => CalcError): void {
   rejectAll(makeError)
 }
 
+/** 内核 stderr 环形缓冲上限（行）。崩溃 traceback 常走 stderr，留最近若干行供排障。 */
+const KERNEL_STDERR_MAX = 200
+
+/** 内核 stderr 已入库的行（只保留尾部，超出即丢最旧的）。 */
+const kernelStderrLines: string[] = []
+
+/** 尚未见到换行的半行（stderr 分块到达，末块可能不完整）。 */
+let stderrPending = ''
+
+/**
+ * 取内核 stderr 尾部若干行（诊断用，不影响任何调用结果）。
+ *
+ * 内核不把诊断写进 stdout（那会污染 NDJSON 协议），崩溃 traceback 只走 stderr；
+ * 本函数把这些行留在内存里，配合落盘日志形成「内存尾部 + 文件全量」两级线索。
+ *
+ * @param max - 取最近多少行，默认环形缓冲上限
+ * @returns 尾部行副本（最新的在最后）
+ */
+export function kernelStderrTail(max: number = KERNEL_STDERR_MAX): string[] {
+  return kernelStderrLines.slice(-max)
+}
+
+/**
+ * 把一段内核 stderr 追加进环形缓冲并落盘。
+ *
+ * 只做「转发」：不解析、不改变调用结果，也不在同步调用路径上执行——
+ * 本函数由 stderr 的 data 事件驱动，属于后台异步路径。
+ *
+ * @param chunk - stderr 到达的一段文本
+ */
+function noteKernelStderr(chunk: string): void {
+  stderrPending += chunk
+  const lines = stderrPending.split('\n')
+  stderrPending = lines.pop() ?? ''
+  for (const raw of lines) {
+    const line = raw.replace(/\r$/, '')
+    if (line !== '') {
+      kernelStderrLines.push(line)
+      if (kernelStderrLines.length > KERNEL_STDERR_MAX) kernelStderrLines.shift()
+      writeDiagLog({ source: 'kernel-stderr', level: 'warn', message: line })
+    }
+  }
+}
+
+/** 内核退出时冲刷最后一段没有换行的半行。 */
+function flushKernelStderr(): void {
+  if (stderrPending === '') return
+  const line = stderrPending.replace(/\r$/, '')
+  stderrPending = ''
+  if (line !== '') {
+    kernelStderrLines.push(line)
+    if (kernelStderrLines.length > KERNEL_STDERR_MAX) kernelStderrLines.shift()
+    writeDiagLog({ source: 'kernel-stderr', level: 'warn', message: line })
+  }
+}
+
 /** 启动内核（幂等）。 */
 function ensureChild(): ChildProcess {
   if (child !== null && child.exitCode === null && !child.killed) return child
@@ -226,15 +283,15 @@ function ensureChild(): ChildProcess {
   const spawned = spawn(launch.command, launch.args, { stdio: ['pipe', 'pipe', 'pipe'] })
   spawned.stdout?.setEncoding('utf8')
   spawned.stdout?.on('data', (chunk: string) => consume(chunk))
-  spawned.stderr?.on('data', () => {
-    /* 内核 stderr 不进结果；诊断靠 health */
-  })
+  spawned.stderr?.setEncoding('utf8')
+  spawned.stderr?.on('data', (chunk: string) => noteKernelStderr(chunk))
   spawned.on('error', (error: Error) => {
     consecutiveFailures += 1
     if (consecutiveFailures >= 2) lastFailure = error.message
     rejectAll()
   })
   spawned.on('exit', (code: number | null) => {
+    flushKernelStderr()
     if (pendingIntentionalExits > 0) {
       pendingIntentionalExits -= 1
       rejectAll()

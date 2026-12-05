@@ -39,6 +39,7 @@ import { registerSiUnits } from './units-si-registry.js'
 import { rankOf, nullspaceOf, singularValuesOf, factorizeInt, makeNsolve } from './numeric.js'
 import { registerCustomUnit, type CustomUnit } from './units-custom.js'
 import { loadCustomUnits } from './units-custom-store.js'
+import { writeDiagLog } from './run-log.js'
 
 /** 表达式长度上限（字符）。超过就拒绝，而不是慢慢算。 */
 const MAX_EXPRESSION_LENGTH = 10_000
@@ -865,9 +866,14 @@ function registerMatrixHelpers(math: MathJsInstance): void {
        * 实测（2026-11-13）：第一次就是静默失败，表现为
        * `math.rank === undefined` 而没有任何错误信息。
        */
-      if (process.env['DSH_MATH_DEBUG'] !== undefined) {
-        console.error('[engine] 注册矩阵函数 ' + name + ' 失败：' +
-          (error instanceof Error ? error.message : String(error)))
+      // D3：原 DSH_MATH_DEBUG 折叠进 DSH_MATH_CALC_LOG=debug；走诊断通道落盘。
+      if (process.env['DSH_MATH_CALC_LOG'] === 'debug') {
+        writeDiagLog({
+          source: 'engine',
+          level: 'warn',
+          message: '注册矩阵函数 ' + name + ' 失败：' +
+            (error instanceof Error ? error.message : String(error)),
+        })
       }
     }
   }

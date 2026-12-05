@@ -21,6 +21,7 @@ import {
 } from "./detector.js"
 import { ensureKernelRuntime, runtimePythonPath } from "./features/kernel/runtime.js"
 import { KERNEL_RUNTIME } from "./features/kernel/runtime-manifest.js"
+import { runLogEnabled, writeDiagLog } from "./core/run-log.js"
 
 const PLUGIN_NAME = "dsh-math-calculator"
 const TOOL_NAME = "math_execute"
@@ -48,17 +49,26 @@ const INJECT_LOG_PREFIX = "[dsh-math-calculator][injection] "
  * @param code - 机器可读的事件码
  * @param detail - 附加信息（错误对象或任意值）
  */
-function injectionLog(level: "info" | "warn" | "error", code: string, detail?: unknown): void {
-  // info 是可关的（测试与安静模式）；warn/error 必须始终可见。
-  if (level === "info" && process.env["DSH_MATH_CALC_LOG"] === "off") return
+function injectionLog(level: "debug" | "info" | "warn" | "error", code: string, detail?: unknown): void {
+  // D1：日志全关（DSH_MATH_CALC_LOG=off）时本通道整体静默，含 warn/error；
+  // 只有显式开日志才留痕，避免「关掉日志却仍往控制台刷」的半关状态。
+  if (!runLogEnabled()) return
   const tail =
     detail === undefined
       ? ""
-      : " " + (detail instanceof Error ? detail.message : JSON.stringify(detail))
+      : " " +
+        (detail instanceof Error
+          ? detail.message
+          : typeof detail === "string"
+            ? detail
+            : JSON.stringify(detail))
   const line = INJECT_LOG_PREFIX + code + tail
+  // 控制台是人可见提醒的通道，同时落盘：事后排查「对话莫名卡住」才有线索。
   if (level === "error") console.error(line)
   else if (level === "warn") console.warn(line)
+  else if (level === "debug") console.debug(line)
   else console.info(line)
+  writeDiagLog({ source: "injection", level, message: line })
 }
 
 /**
@@ -367,25 +377,27 @@ export function apply(ctx: any): void {
       if (runtimePythonPath() !== null) return /* 已就绪，静默 */
       if (process.platform !== "win32" || process.arch !== "x64") return
       if (process.env["DSH_MATH_CALC_AUTO_FETCH"] === "0") {
-        console.info("[dsh-math-calculator] 已按 DSH_MATH_CALC_AUTO_FETCH=0 跳过内置内核下载（将回退系统 Python 或内置能力）。")
+        injectionLog("info", "kernel.fetch-skipped", "[dsh-math-calculator] 已按 DSH_MATH_CALC_AUTO_FETCH=0 跳过内置内核下载（将回退系统 Python 或内置能力）。")
         return
       }
       const sizeMb = Math.round(KERNEL_RUNTIME.size / 1048576)
-      console.warn(
+      injectionLog(
+        "warn",
+        "kernel.download-start",
         "[dsh-math-calculator] 首次启用：正在后台下载内置 Python 内核（约 " +
           String(sizeMb) +
           " MB，来源本插件 GitHub Releases）。下载完成前不影响插件其它功能；如需取消，设 DSH_MATH_CALC_AUTO_FETCH=0 并重启。",
       )
       const result = await ensureKernelRuntime()
       if (result.status === "installed") {
-        console.warn("[dsh-math-calculator] 内置 Python 内核已就绪：" + String(result.python))
+        injectionLog("warn", "kernel.installed", "[dsh-math-calculator] 内置 Python 内核已就绪：" + String(result.python))
       } else if (result.status === "disabled" || result.status === "unsupported") {
-        console.info("[dsh-math-calculator] 未启用内置内核：" + String(result.error))
+        injectionLog("info", "kernel.disabled", "[dsh-math-calculator] 未启用内置内核：" + String(result.error))
       } else if (result.status === "failed") {
-        console.warn("[dsh-math-calculator] 内置内核下载失败，已回退系统 Python / 内置能力：" + String(result.error))
+        injectionLog("warn", "kernel.download-failed", "[dsh-math-calculator] 内置内核下载失败，已回退系统 Python / 内置能力：" + String(result.error))
       }
     } catch (error) {
-      console.warn("[dsh-math-calculator] 内置内核准备过程出错（已忽略）：" + (error instanceof Error ? error.message : String(error)))
+      injectionLog("warn", "kernel.prepare-error", "[dsh-math-calculator] 内置内核准备过程出错（已忽略）：" + (error instanceof Error ? error.message : String(error)))
     }
   })()
 }

@@ -21,10 +21,16 @@ import { dirname, join } from 'node:path'
 import { Readable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 import { KERNEL_RUNTIME } from './runtime-manifest.js'
+import { writeDiagLog } from '../../core/run-log.js'
 
-/** 下载/解压的诊断日志前缀。 */
+/**
+ * 下载/解压的诊断日志。
+ *
+ * 走 run-log 的诊断通道落盘（D1：DSH_MATH_CALC_LOG=off 时全关，连 warn/error 也不输出）。
+ * 保留原诊断文案，便于按日志排查下载/校验/解压失败。
+ */
 function log(message: string): void {
-  console.error('[dsh-math-calculator][runtime] ' + message)
+  writeDiagLog({ source: 'kernel-runtime', level: 'warn', message })
 }
 
 /** ensureKernelRuntime 的结论。 */

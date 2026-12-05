@@ -3,6 +3,17 @@
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 与 [语义化版本](https://semver.org/lang/zh-CN/)。
 
 ## [未发布]
+
+### 优化：运行日志四通道诊断落盘（阶段一）
+
+- **缺口**：四通道日志各自散落——`run-log.ts` 落盘运行日志，但 `index.ts` 的下载提醒、`client.ts` 的内核 stderr、`runtime.ts`/`engine.ts` 的诊断只走 `console`（内核 stderr 甚至被显式丢弃），关掉日志后 `warn`/`error` 仍往控制台刷，形成「半关」状态；一行坏 JSON 会让整份日志读不出来。
+- **开关统一（D1）**：`DSH_MATH_CALC_LOG=off` **全关**（含 `warn`/`error`，零开销）；`debug` 开 `debug` 档（**D3**：折叠原 `DSH_MATH_DEBUG`，源码中不再有该环境变量的代码引用）；缺省 `info`。
+- **诊断通道（新增 `writeDiagLog`）**：`index.ts` 的 `injectionLog`、`client.ts` 的内核 stderr、`runtime.ts` 的 `log()`、`engine.ts` 的诊断判断全部经 `writeDiagLog` 落进同一 `run.log.jsonl`，每行带 `source`/`level`/`message`。
+- **内核 stderr 环形缓冲**：`client.ts` 用 200 行环形缓冲存完整行（`kernelStderrTail()` 取尾部），退出时冲刷半行；仅在 stderr 的 `data` 回调（后台异步路径）执行，不进同步调用返回路径。
+- **P0 修复**：`entryFromResult` 序列化前删除 `workspaceVariables`（隐私，P0-1）；`readRecentRunLogs` 逐行 `try/catch` 跳过坏行（P0-7）；`runLogDirectory()` 归一化注释澄清（P0-4 为误报，只改注释）；轮转阈值 `size: '2M'`（rotating-file-stream 单位大写）。
+- **守护**：test-v3/r183-logging-guards.mjs（32 项：off 全关、级别展开与 pino 过滤、环形缓冲、四通道接线、脱敏、坏行跳过、DSH_MATH_DEBUG 折叠）。
+- **文档同步**：docs/运行日志.md 补「诊断日志与开关」章节。
+- **验证**：r183 32/0；build、doccheck（204 文件 / 1406 导出 / 30.1% / 四类缺失 0）、preflight 八项通过。
 ### 新增：管理幅度与供应链瓶颈配方（4 条公式 + 1 条推演链 + 2 个 help 配方）
 
 补缺口清单 #9（管理幅度量化上限）与 #10（供应链瓶颈）。
