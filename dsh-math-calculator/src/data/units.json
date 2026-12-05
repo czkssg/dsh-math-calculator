@@ -534,6 +534,13 @@
    "factor": 1000,
    "note": "公制吨 = 1000 kg。英制长吨请写 longton（2240 lb）"
   },
+    {
+    "name": "亿吨",
+    "aliases": [],
+    "dimension": "mass",
+    "factor": 100000000000,
+    "note": "1 亿吨 = 1e8 吨 = 1e11 kg，中文合成单位（勿直接映射吨，会差 1e8 倍）"
+   },
   {
    "name": "g",
    "aliases": [

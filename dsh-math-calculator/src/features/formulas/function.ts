@@ -162,9 +162,19 @@ export function compileFormula(entry: FormulaEntry, engine: Engine, index?: Rela
         if (typeof raw !== 'string') {
           throw new CalcError('invalid_argument', '参数 ' + spec.name + ' 需要数字或带单位的字符串（收到 ' + JSON.stringify(raw) + '）', '例如 {m:"5 kg"} 或 {m:5}。')
         }
+        const trimmed = raw.trim()
+        /**
+         * 裸数值字符串（含科学计数法）直接取数，按 SI 基准理解。
+         * 否则 "50000000000000"、"5e13" 会走到 evaluate 返回数字，
+         * 被下面的 isUnit 分支误判为「没解析成数值 + 单位」。
+         */
+        if (/^[+-]?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?$/.test(trimmed)) {
+          const bare = Number(trimmed)
+          if (Number.isFinite(bare)) return bare
+        }
         let parsed: unknown
         try {
-          parsed = engine.evaluate(raw.trim())
+          parsed = engine.evaluate(trimmed)
         } catch (error) {
           throw new CalcError('invalid_argument', '参数 ' + spec.name + ' 的单位串解析失败：' + raw + '（' + (error instanceof Error ? error.message : String(error)) + '）', '写法：数值在前、单位在后，如 "5 kg"、"300 K"。')
         }

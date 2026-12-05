@@ -23,7 +23,7 @@ console.log('-- 1. units 无参概览（help 承诺）--')
   const out = await run({ operation: 'units' })
   assert('★ 不带参数 → 单位族概览', out.ok === true && String(out.result).includes('单位族概览'), String(out.result).slice(0, 40))
   assert('★ families 覆盖 ≥ 10 个量纲', out.ok === true && out.value?.families?.length >= 10, String(out.value?.families?.length))
-  assert('★ 总条数 469', out.value?.families?.reduce((sum, item) => sum + item.count, 0) === 469, '')
+  assert('★ 总条数 470', out.value?.families?.reduce((sum, item) => sum + item.count, 0) === 470, '')
 }
 console.log('-- 2. units 单单位 / 换算 --')
 {
