@@ -867,6 +867,94 @@
      "formula": "ramp_up_time"
     }
    ]
+  },
+  {
+    "id": "population-age-structure",
+    "label": "人口年龄结构（劳动占比 → 劳动人口递推 → 劳动力 → 人口增长）",
+    "keywords": [
+      "年龄结构",
+      "人口年表",
+      "劳动年龄",
+      "劳动人口递推",
+      "多期人口",
+      "人口结构"
+    ],
+    "steps": [
+      {
+        "op": "formula",
+        "label": "劳动年龄占比",
+        "formula": "population_age_structure",
+        "needs": [
+          "young",
+          "working",
+          "old"
+        ]
+      },
+      {
+        "op": "formula",
+        "label": "下一期劳动年龄人口",
+        "formula": "population_structure_next",
+        "needs": [
+          "working",
+          "young",
+          "survival_working",
+          "maturation"
+        ]
+      },
+      {
+        "op": "formula",
+        "label": "劳动力",
+        "formula": "labor_force",
+        "needs": [
+          "population",
+          "participation"
+        ]
+      },
+      {
+        "op": "formula",
+        "label": "人口增长",
+        "formula": "population_exponential",
+        "needs": [
+          "N0",
+          "r",
+          "t"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "environment-kuznets",
+    "label": "环境库兹涅茨（拐点收入 → 拐点年）",
+    "keywords": [
+      "库兹涅茨",
+      "EKC",
+      "污染转折",
+      "拐点",
+      "环境库兹涅茨",
+      "污染随收入"
+    ],
+    "steps": [
+      {
+        "op": "formula",
+        "label": "拐点收入",
+        "formula": "kuznets_turning_income",
+        "needs": [
+          "a",
+          "b"
+        ]
+      },
+      {
+        "op": "formula",
+        "label": "拐点年",
+        "formula": "turning_year",
+        "needs": [
+          "a",
+          "b",
+          "income0",
+          "income_growth"
+        ]
+      }
+    ]
   }
   ]
 }

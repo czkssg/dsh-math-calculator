@@ -1,6 +1,6 @@
 # 公式库分类索引（自动生成，勿手改）
 
-> 共 918 条公式，124 个分类。按分类查公式用 operation formula / help。
+> 共 922 条公式，124 个分类。按分类查公式用 operation formula / help。
 
 | 分类 | 条数 |
 |---|---|
@@ -14,10 +14,10 @@
 | biology/physiology | 20 |
 | physics/nuclear | 20 |
 | engineering/thermal | 19 |
+| social/demography | 19 |
 | physics/quantum | 18 |
 | military/combat | 17 |
 | physics/astronomy | 17 |
-| social/demography | 17 |
 | biology/ecology | 16 |
 | econ/macro | 16 |
 | perception/agriculture | 16 |
@@ -81,6 +81,7 @@
 | materials/constitutive | 3 |
 | power/energy | 3 |
 | power/food | 3 |
+| social/development | 3 |
 | social/network | 3 |
 | social/organization | 3 |
 | social/urban | 3 |
@@ -125,6 +126,5 @@
 | military/logistics | 1 |
 | power/trade | 1 |
 | social/collective | 1 |
-| social/development | 1 |
 | social/economics | 1 |
 | social/negotiation | 1 |

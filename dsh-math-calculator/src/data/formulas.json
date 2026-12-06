@@ -43376,6 +43376,178 @@
    "society"
   ],
   "output": "达产所需期数"
+ },
+ {
+  "id": "population_age_structure",
+  "cat": "social/demography",
+  "name": "人口年龄结构（劳动年龄占比）",
+  "expr": "working / (young + working + old)",
+  "params": {
+    "young": {
+      "value": null,
+      "desc": "未成年人口（0~14 岁）",
+      "quantity": "人数",
+      "dimension": {}
+    },
+    "working": {
+      "value": null,
+      "desc": "劳动年龄人口（15~64 岁）",
+      "quantity": "人数",
+      "dimension": {}
+    },
+    "old": {
+      "value": null,
+      "desc": "老年人口（65 岁以上）",
+      "quantity": "人数",
+      "dimension": {}
+    }
+  },
+  "unit": "无量纲（0~1；0.65 表示 65% 是劳动年龄人口）",
+  "desc": "劳动年龄人口占总人口的比例 = working / (young + working + old)。**这是年龄结构最直接的单一指标。**★ 与 dependency_ratio（非劳动/劳动，抚养口径）互补：\n  · 本式是「劳动占比」，越大越能动员劳力；\n  · dependency_ratio 是「抚养负担」，越小越轻。\n  两者是同一结构的正反两面，别混用。★ 与 old_age_dependency_ratio（老年/劳动，%）口径不同：本式含未成年，是全口径劳动占比。★ 世界观用法：判断一个社会「有多少可动员的劳动人口」——0.65 与 0.45 差出近一倍动员能力。⚠ 这是时点静态比例（算术恒等），不含因果；不解释年龄结构为何形成（生育率、医疗、战争）。★ 实测对照：young=300、working=600、old=100 → 600/1000 = 0.6。",
+  "keys": [
+    "年龄结构",
+    "劳动年龄",
+    "劳动占比",
+    "人口结构",
+    "age structure"
+  ],
+  "frequency": "high",
+  "layer": "derived",
+  "domains": [
+    "social"
+  ],
+  "output": "劳动年龄人口占比"
+ },
+ {
+  "id": "population_structure_next",
+  "cat": "social/demography",
+  "name": "下一期劳动年龄人口（年龄结构递推）",
+  "expr": "working * survival_working + young * maturation",
+  "params": {
+    "working": {
+      "value": null,
+      "desc": "当前劳动年龄人口（15~64 岁）",
+      "quantity": "人数",
+      "dimension": {}
+    },
+    "young": {
+      "value": null,
+      "desc": "当前未成年人口（0~14 岁）",
+      "quantity": "人数",
+      "dimension": {}
+    },
+    "survival_working": {
+      "value": 0.98,
+      "desc": "劳动年龄人口的年存活率（0~1；前工业 0.95~0.97，现代 0.98~0.99）",
+      "quantity": "存活率",
+      "dimension": {}
+    },
+    "maturation": {
+      "value": 0.08,
+      "desc": "未成年人口年成熟进入劳动年龄的比例（0~1；15 年年龄段约 0.06~0.09）",
+      "quantity": "成熟率",
+      "dimension": {}
+    }
+  },
+  "unit": "人（下一期劳动年龄人口）",
+  "desc": "下一期劳动年龄人口 = 本期劳动年龄人口 × 年存活率 + 未成年人口 × 年成熟率。**这是「生育率/死亡率 → 年龄结构 → 多期人口表」递推链的核心一步。**★ 递推逻辑：\n  · 本期劳动人口中，survival_working 活到下一期仍属劳动年龄；\n  · 未成年中，maturation 在下一期成熟、进入劳动年龄。\n  ⚠ 不计入退休（劳动→老年）与老年死亡，那是另一步；本式只算劳动年龄的流入。★ 与 population_age_structure 串联：先用本式得下一期劳动人口，再配合下一期 young/old 得新结构占比。★ 多期人口表：用 simulate（存量 working/young/old + 对应流量）或 recurrence 递推，本式给出单期口径。★ 实测对照：working=600、young=300、survival_working=0.98、maturation=0.08 → 600×0.98 + 300×0.08 = 588 + 24 = 612。⚠ 存活率/成熟率是时期假设，不含生育（新生进入 young 的那一步不在此式），完整队列需另设 young 的流入。",
+  "keys": [
+    "年龄结构",
+    "递推",
+    "劳动年龄",
+    "人口表",
+    "成熟率",
+    "age structure"
+  ],
+  "frequency": "high",
+  "layer": "derived",
+  "domains": [
+    "social"
+  ],
+  "output": "下一期劳动年龄人口"
+ },
+ {
+  "id": "kuznets_turning_income",
+  "cat": "social/development",
+  "name": "环境库兹涅茨拐点收入",
+  "expr": "a / (2 * b)",
+  "params": {
+    "a": {
+      "value": null,
+      "desc": "EKC 线性项系数（污染随收入上升的幅度）",
+      "quantity": "系数",
+      "dimension": {}
+    },
+    "b": {
+      "value": null,
+      "desc": "EKC 二次项系数（污染随收入回落的幅度，须 >0）",
+      "quantity": "系数",
+      "dimension": {}
+    }
+  },
+  "unit": "收入（与 a、b 同口径的收入单位）",
+  "desc": "环境库兹涅茨曲线（EKC）倒 U 形的拐点收入 = a / (2b)。**污染随收入先升后降，拐点就是「越过之后污染开始下降」的收入水平。**★ 模型：P(y) = a·y − b·y²（倒 U 形），对 y 求导得 P'(y)=a−2by，令其为 0 即 y* = a/(2b)。\n  · y < y*：污染随收入上升（发展=污染）；\n  · y = y*：污染峰值；\n  · y > y*：污染随收入回落（发展开始治污）。★ 与 turning_year 分工：本式给拐点的**收入水平**，turning_year 由收入水平与收入增速换算成**年份**。★ 世界观用法：判断「这个文明处在污染曲线的哪一段」——还没到拐点，还是已过拐点开始下降。⚠ 这是简化二次型，不保证所有污染物都呈倒 U（有的单调升、有的单调降）；b 须 >0，否则无拐点。★ 实测对照：a=10、b=0.2 → 10/(2×0.2) = 25。",
+  "keys": [
+    "库兹涅茨",
+    "EKC",
+    "转折点",
+    "拐点",
+    "污染",
+    "kuznets"
+  ],
+  "frequency": "medium",
+  "layer": "derived",
+  "domains": [
+    "social"
+  ],
+  "output": "EKC 拐点收入"
+ },
+ {
+  "id": "turning_year",
+  "cat": "social/development",
+  "name": "环境库兹涅茨拐点年",
+  "expr": "(a / (2 * b) - income0) / income_growth",
+  "params": {
+    "a": {
+      "value": null,
+      "desc": "EKC 线性项系数（与 kuznets_turning_income 同口径）",
+      "quantity": "系数",
+      "dimension": {}
+    },
+    "b": {
+      "value": null,
+      "desc": "EKC 二次项系数（须 >0）",
+      "quantity": "系数",
+      "dimension": {}
+    },
+    "income0": {
+      "value": null,
+      "desc": "起始年收入（与拐点收入同口径）",
+      "quantity": "收入",
+      "dimension": {}
+    },
+    "income_growth": {
+      "value": null,
+      "desc": "收入年增长率（小数；0.02 表示年增 2%）",
+      "quantity": "增长率",
+      "dimension": {}
+    }
+  },
+  "unit": "年（距起始年多少年后到达拐点）",
+  "desc": "环境库兹涅茨拐点年 = (拐点收入 − 起始收入) / 收入年增长率。**把 kuznets_turning_income 的拐点收入换算成「第几年到达」。**★ 逻辑：拐点收入 y* = a/(2b)，收入从 income0 以 income_growth 匀速增长，到达 y* 所需年数 = (y* − income0) / income_growth。★ 与 kuznets_turning_income 串联：先算拐点收入，再算拐点年。★ 世界观用法：回答「这个文明还要多少年才越过污染拐点、开始治污」——收入增速越快，拐点来得越早。⚠ income_growth 须 >0；若 income0 ≥ y*，结果为负或 0，表示已过拐点（不在上升段）。⚠ 假设收入匀速增长，未含增速变化与污染治理的滞后。★ 实测对照：a=10、b=0.2 → y*=25；income0=10、income_growth=0.05 → (25−10)/0.05 = 300 年。",
+  "keys": [
+    "库兹涅茨",
+    "EKC",
+    "转折点年",
+    "拐点年",
+    "污染",
+    "turning year"
+  ],
+  "frequency": "medium",
+  "layer": "derived",
+  "domains": [
+    "social"
+  ],
+  "output": "EKC 拐点年"
  }
- 
  ]

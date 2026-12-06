@@ -4,6 +4,26 @@
 
 ## [未发布]
 
+### 新增：人口年龄结构与环境库兹涅茨配方（4 条公式 + 2 条链 + 2 个配方）
+
+补缺口清单 #5（人口整合年表）与 #8（资源/污染转折年），并入应用层配方。
+
+**A1 人口年龄结构**：新增 `population_age_structure`（劳动年龄占比 = working/(young+working+old)，与 dependency_ratio 反口径互补）、`population_structure_next`（下一期劳动年龄人口 = working×survival_working + young×maturation，递推核心）。
+
+**模型链**：新增 `population-age-structure`（劳动占比 → 劳动人口递推 → 劳动力 → 人口增长）。
+
+**A2 环境库兹涅茨拐点**：新增 `kuznets_turning_income`（EKC 倒 U 拐点收入 = a/(2b)）、`turning_year`（拐点年 = (a/(2b)−income0)/income_growth）。
+
+**模型链**：新增 `environment-kuznets`（拐点收入 → 拐点年）。
+
+**help 配方**：新增 `recipe-population`（动态递推 + 多期人口表，含 recurrence 三段模板）、`recipe-environment-kuznets`（含 pipeline 照抄模板）。
+
+**计数同步**：公式库 918→922、模型链 17→19、help 节数 15→17。
+
+**守护**：test-v3/r188-population-kuznets.mjs（10 项：A1/A2 各放行 2 + 拒绝 1 + 静态 2，含手算锚点、分母为 0 / income_growth 为 0 拒绝、链与配方存在）。
+
+**验证**：r188 10/0；build、doccheck、preflight 通过；全量测试见 test-v3/test-report.json。
+
 ### 优化：运行日志四通道诊断落盘（阶段一）
 
 - **缺口**：四通道日志各自散落——`run-log.ts` 落盘运行日志，但 `index.ts` 的下载提醒、`client.ts` 的内核 stderr、`runtime.ts`/`engine.ts` 的诊断只走 `console`（内核 stderr 甚至被显式丢弃），关掉日志后 `warn`/`error` 仍往控制台刷，形成「半关」状态；一行坏 JSON 会让整份日志读不出来。
