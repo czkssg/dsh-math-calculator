@@ -740,6 +740,7 @@ const PARAMETER_SPEC = {
   /** 复合子对象（各自带完整内部结构）。 */
   ledger: { type: 'json', description: 'ledger：{parts:[{name,value}], total} 或占比简写 {士:1,农:85}' },
   balance: { type: 'json', description: 'balance：{items/production, demand, unit} 收支闭合' },
+  items: { type: 'json', description: 'balance 的别名：{键名:{demand,supply,unit?}}，与 balance 等价（P7）' },
   consistency: { type: 'json', description: 'consistency：{claims:[{name,value,unit}]} 同一量多处冲突' },
   interval: { type: 'json', description: 'interval：{value, low, high, note} 区间估算' },
   compare: { type: 'json', description: 'compare：多方案对比 {options:[…], criteria:[…]}' },

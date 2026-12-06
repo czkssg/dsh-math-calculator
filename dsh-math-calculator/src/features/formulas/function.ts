@@ -322,6 +322,53 @@ export function compileAll(
   return map
 }
 
+/** 编辑距离（Levenshtein），用于候选名匹配（P3）。 */
+function editDistance(a: string, b: string): number {
+  const m = a.length
+  const n = b.length
+  if (m === 0) return n
+  if (n === 0) return m
+  const dp: number[] = Array.from({ length: n + 1 }, (_, i) => i)
+  for (let i = 1; i <= m; i++) {
+    let prev = dp[0]
+    dp[0] = i
+    for (let j = 1; j <= n; j++) {
+      const tmp = dp[j]
+      dp[j] = Math.min(dp[j] + 1, dp[j - 1] + 1, prev + (a[i - 1] === b[j - 1] ? 0 : 1))
+      prev = tmp
+    }
+  }
+  return dp[n]
+}
+
+/**
+ * 公式候选名（P3）：findFormula 找不到时，给出最相近的 id/名称。
+ *
+ * ## 为什么要给候选
+ *
+ * 用户传错 id（如 hookes_law，正确 hooke_law）时，只报「没有这条公式」
+ * 会让人无从下手。这里按编辑距离取最相近的若干条，附在报错提示里，
+ * 让用户一眼看到「你是不是想找这个」。
+ *
+ * 判据：目标与 id、name 分别算编辑距离取小，阈值 max(2, 长度/3)，最多返回 max 条。
+ * 只在报错路径调用，不做热路径优化。
+ */
+export function formulaCandidates(formulas: FormulaEntry[], idOrName: string, max = 3): Array<{ id: string; name: string }> {
+  const target = idOrName.trim().toLowerCase()
+  if (target === '') return []
+  const threshold = Math.max(2, Math.ceil(target.length / 3))
+  const scored = formulas
+    .map((formula) => {
+      const dId = editDistance(target, formula.id.toLowerCase())
+      const dName = editDistance(target, formula.name.toLowerCase())
+      return { id: formula.id, name: formula.name, score: Math.min(dId, dName) }
+    })
+    .filter((item) => item.score <= threshold)
+    .sort((a, b) => a.score - b.score)
+    .slice(0, max)
+  return scored.map((item) => ({ id: item.id, name: item.name }))
+}
+
 /**
  * 按 id → 中文名 → keys 别名查找公式。
  *
@@ -365,7 +412,8 @@ export function callFormula(
 ): FormulaCallResult {
   const entry = findFormula(formulas, idOrName)
   if (entry === undefined) {
-    throw new CalcError('unknown_formula', '没有 id、名称或别名为 "' + idOrName + '" 的公式', '用 formulas query 查可用的公式 id；别名可用 help 或 formula 检索看到。')
+    const candidates = formulaCandidates(formulas, idOrName)
+    throw new CalcError('unknown_formula', '没有 id、名称或别名为 "' + idOrName + '" 的公式', candidates.length > 0 ? '相近公式：' + candidates.map((item) => item.id + '（' + item.name + '）').join('、') + '；或用 formulas query 查可用的公式 id。' : '用 formulas query 查可用的公式 id；别名可用 help 或 formula 检索看到。')
   }
   return compileFormula(entry, engine, index).call(values, options)
 }

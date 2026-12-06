@@ -59,7 +59,7 @@ import { convertUnits, describeUnit, parseConversionPhrase } from './features/nu
 import { evaluateFormula } from './features/formulas/evaluate.js'
 import { solveFor } from './features/formulas/solve-for.js'
 import { buildRelationIndex, relationReason, type RelationIndex } from './features/formulas/relations.js'
-import { callFormula, findFormula } from './features/formulas/function.js'
+import { callFormula, findFormula, formulaCandidates } from './features/formulas/function.js'
 import { runFormulaGraph } from './features/formulas/formula-graph.js'
 import { runChainNumeric } from './features/formulas/chain-run.js'
 import { runFormulaWeb, type FormulaWeb } from './features/formulas/web.js'
@@ -1989,7 +1989,8 @@ export function dispatchNew(operation: string, rawArgs: Record<string, unknown>)
       }
       const entry = findFormula(formulaEntries(), id)
       if (entry === undefined) {
-        throw new CalcError('unknown_formula', '没有 id、名称或别名为 "' + id + '" 的公式', '用 formulas query 查可用的公式 id。')
+        const candidates = formulaCandidates(formulaEntries(), id)
+        throw new CalcError('unknown_formula', '没有 id、名称或别名为 "' + id + '" 的公式', candidates.length > 0 ? '相近公式：' + candidates.map((item) => item.id + '（' + item.name + '）').join('、') + '；或用 formulas query 查可用的公式 id。' : '用 formulas query 查可用的公式 id。')
       }
       /**
        * 走「公式即函数」：参数契约 + 相邻公式。
@@ -2041,7 +2042,7 @@ export function dispatchNew(operation: string, rawArgs: Record<string, unknown>)
       return runQuantities({ constants: args['constants'] as never, constantName: typeof args['constantName'] === 'string' ? args['constantName'] : undefined })
 
     case 'balance':
-      return runBalance(args['balance'])
+      return runBalance(args['balance'] ?? args['items'])
 
     case 'custom':
       return runCustom({
