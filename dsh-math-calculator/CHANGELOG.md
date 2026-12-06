@@ -4,6 +4,20 @@
 
 ## [未发布]
 
+（下一轮开发待填）
+
+## [3.3.0] — 2026-12-07
+
+### 收尾：反馈 P3/P6/P7 收口 + B1 内核能力对账 + 文档同步
+
+- **P3 公式报错指引**：`formula` 传错 id 时，报错 hint 现附「相近公式：id（name）」候选（Levenshtein 编辑距离，阈值 max(2, 长度/3)，最多 3 条），不再只给「用 formulas query 查」的泛指引。
+- **P7 balance 别名**：`balance` 操作接受 `items` 作为等价别名（`runBalance(args['balance'] ?? args['items'])`），并把 `items` 登记进 PARAMETER_SPEC，避免「认不出来的参数被忽略」的误导性 notice。
+- **P6 不复现**：derivation:pipeline 与 derivation:dead 实测均正常，按「不复现不改码」原则仅记录。
+- **B1 内核能力对账**：74 个内核能力逐条核对 desc/params 与实现，CAPABILITIES 与 HANDLERS 键集合完全一致、无悬空；41 条 params 差异经读源码确认均为提取器盲区/嵌套子对象/有意设计（econometrics.x 系 r124 断言的兼容别名，刻意不入官方 params），无真缺陷。报告见 docs/B1内核能力对账报告_2026-12-06.md。
+- **守护**：test-v3/r190-formula-balance-guards.mjs（6 项成对断言：P3-1/2/3、P7-1/2/3）。
+- **文档**：docs/剩余工作清单.md 基线更新（公式 922 / 模型链 19 / help 78 / 内核 74 / operation 66），B1/C5/D1 行状态收口。
+- **验证**：r190 6/0；三检通过；全量 252 套 / 6414 项全绿（失败 0）。
+
 ### 新增：人口年龄结构与环境库兹涅茨配方（4 条公式 + 2 条链 + 2 个配方）
 
 补缺口清单 #5（人口整合年表）与 #8（资源/污染转折年），并入应用层配方。
