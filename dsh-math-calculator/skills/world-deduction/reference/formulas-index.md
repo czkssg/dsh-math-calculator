@@ -1,6 +1,6 @@
 # 公式库分类索引（自动生成，勿手改）
 
-> 共 922 条公式，124 个分类。按分类查公式用 operation formula / help。
+> 共 1081 条公式，144 个分类。按分类查公式用 operation formula / help。
 
 | 分类 | 条数 |
 |---|---|
@@ -22,6 +22,7 @@
 | econ/macro | 16 |
 | perception/agriculture | 16 |
 | power/fiscal | 16 |
+| agriculture/crop | 15 |
 | engineering/enclosure | 15 |
 | math/geometry | 15 |
 | perception/architecture | 15 |
@@ -37,19 +38,37 @@
 | physics/gravity | 11 |
 | physics/solid | 11 |
 | physics/relativity | 10 |
+| industry/metallurgy | 9 |
+| industry/reactor | 9 |
+| industry/scale | 9 |
+| livestock | 9 |
+| machinery | 9 |
 | social/inequality | 9 |
+| construction | 8 |
 | engineering/fluid | 8 |
 | engineering/naval | 8 |
+| industry/fermentation | 8 |
+| industry/furnace | 8 |
+| industry/yield | 8 |
+| mining | 8 |
 | physics/waves | 8 |
+| power/gen | 8 |
+| electronics | 7 |
+| fishery | 7 |
+| food | 7 |
+| forestry | 7 |
+| industry/quality | 7 |
 | perception/weather | 7 |
 | social/decision | 7 |
 | social/instability | 7 |
+| textile | 7 |
 | chemistry/mole | 6 |
 | econ/trade | 6 |
 | engineering/building | 6 |
 | engineering/mechanics | 6 |
 | geology/river | 6 |
 | information/signal | 6 |
+| paper | 6 |
 | social/insurance | 6 |
 | chemistry/kinetics | 5 |
 | chemistry/phase | 5 |
@@ -78,6 +97,7 @@
 | chemistry/thermo | 3 |
 | econ/micro | 3 |
 | geology/soil | 3 |
+| light | 3 |
 | materials/constitutive | 3 |
 | power/energy | 3 |
 | power/food | 3 |

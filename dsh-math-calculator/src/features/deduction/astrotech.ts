@@ -95,12 +95,18 @@ export function deriveAstroTech(input: AstroTechInput): AstroTechResult {
   }
 
   if (device === 'pendulum') {
-    /** 秒摆：T=2π√(L/g)，T=2s → L。 */
-    const length = (9.80665 * 4) / (4 * Math.PI * Math.PI)
-    notes.push('秒摆（周期 2 s）长度 = ' + length.toFixed(4) + ' m（g=9.807）')
-    notes.push('周期误差来自摆长误差：ΔL/L = 2ΔT/T；摆长精度 1 mm → 日误差约 ' + ((1 / length) * 0.5 * 86400).toFixed(2) + ' 秒')
+    /** 秒摆：T=2π√(L/g)，T=2s → L = g·T²/(4π²) = g/π²。 */
+    const g = 9.80665
+    const length = (g * 4) / (4 * Math.PI * Math.PI)
+    /** 摆长加工精度（mm）——由 precision 给，默认 1 mm。 */
+    const lengthMm = precision
+    if (!(lengthMm > 0)) throw new Error('摆长精度必须为正（mm）')
+    notes.push('秒摆（周期 2 s）长度 = ' + length.toFixed(4) + ' m（g=' + g + ' m/s²）')
+    /** T ∝ √L → ΔT/T = ½·ΔL/L；日累积误差 = 86400 s × ΔT/T。 */
+    const dayErrorSec = 86400 * 0.5 * (lengthMm / 1000) / length
+    notes.push('周期误差来自摆长误差：ΔL/L = 2ΔT/T；摆长精度 ' + lengthMm + ' mm → 日误差约 ' + dayErrorSec.toFixed(2) + ' 秒')
     notes.push('温度每变化 1 K，黄铜摆长变化约 1.9e-5 → 日误差约 0.8 秒（这就是温度补偿摆的由来）')
-    return { device, input: precision, conclusion: '秒摆 ' + length.toFixed(4) + ' m', value: { secondsPendulumM: length }, notes }
+    return { device, input: lengthMm, conclusion: '秒摆 ' + length.toFixed(4) + ' m，摆长精度 ' + lengthMm + ' mm → 日误差 ' + dayErrorSec.toFixed(2) + ' 秒', value: { secondsPendulumM: length, dayErrorSec }, notes }
   }
 
   if (device === 'shadow') {

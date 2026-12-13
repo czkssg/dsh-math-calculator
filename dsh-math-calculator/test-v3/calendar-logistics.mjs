@@ -37,8 +37,8 @@ console.log('-- 1. 历法换算（地球）--')
 console.log('-- 2. 历法换算（类火星）--')
 {
   const m = calMod.convertCalendarDate({ rotationHours: 24.62, orbitDays: 686.98, absoluteDay: 700 })
-  assert('★ 火星第 700 天 → 第 2 年第 31 天', m.resolvedYear === 2 && m.resolvedDayOfYear === 31, JSON.stringify({ y: m.resolvedYear, d: m.resolvedDayOfYear }))
-  assert('火星年 670 天（含闰）', m.daysInYear === 670, String(m.daysInYear))
+  assert('★ 火星第 700 天 → 第 2 年第 32 天', m.resolvedYear === 2 && m.resolvedDayOfYear === 32, JSON.stringify({ y: m.resolvedYear, d: m.resolvedDayOfYear }))
+  assert('火星年 669 天（base 668 + 闰日）', m.daysInYear === 669, String(m.daysInYear))
 }
 
 console.log('-- 3. 后勤时延（疆域上限）--')

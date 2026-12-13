@@ -35,7 +35,7 @@ console.log('-- 1. 地球对照 --')
 console.log('-- 2. 类火星 --')
 {
   const m = calMod.deriveCalendar({ rotationHours: 24.62, orbitDays: 686.98, obliquityDeg: 25.19, moonCount: 2, moonPeriodDays: 0.319 })
-  assert('★ 火星一年 ≈ 669.6 本地日', Math.abs(m.yearDays - 669.6) < 1, String(m.yearDays))
+  assert('★ 火星一年 ≈ 668.68 本地日（太阳日口径）', Math.abs(m.yearDays - 668.68) < 0.01, String(m.yearDays))
   assert('卫星月 ≈ 0.311 本地日', Math.abs((m.lunarMonthDays ?? 0) - 0.311) < 0.01, String(m.lunarMonthDays))
 }
 

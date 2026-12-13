@@ -2,10 +2,267 @@
 
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 与 [语义化版本](https://semver.org/lang/zh-CN/)。
 
-## [未发布]
+### 优化：world-map 改板块构造驱动地形 + 全链路性能改造（720×360 约 9~10 倍、体积 6.7 倍）
 
-（下一轮开发待填）
+按 `docs/完整世界推演_能力盘点与方案_2026-12-13.md` 第 2 批实施：把纯噪声地形换成板块构造驱动（斐波那契球面种子 + 最近两板块 + 汇聚造山/离散裂谷），同时把整条生成链路的重复付成本压掉。
 
+**算法改动**（`src/features/deduction/world-map.ts`）
+
+1. **板块构造地形**：`plateCount`（默认 14，3–48）、`continentality`（默认 0.45，0.1–1）、`plateWarp`（默认 0.035，0–0.2）、`EDGE_WIDTH = 0.085`。边界法向取两板块中心连线归一化，相对运动在法向的投影 > 0 判汇聚（造山），< 0 判离散（裂谷）——山脉只抬汇聚侧，所以造山带像真实地质一样贴在边界一边，不是对称鼓包。
+2. **海平面改 256 桶直方图分位**：原实现把 25.9 万个 `{h,w}` 对象全量 `sort`，实测 336 ms；改按 256 桶累计面积找分位桶、只对该桶内格精确排序，实测 0.67 ms（500 倍）。
+
+**性能改动**（每处都有微基准依据，不是估算）
+
+| 位置 | 原做法 | 改法 | 实测 |
+| --- | --- | --- | --- |
+| 低频噪声 | 逐格求两次 simplex | 1/4 分辨率 + 双线性插值 | 31.71 → 5.94 ms |
+| 地形分类 | 每格分配 `[[1,0],[-1,0],...]` 数组做四邻 | Float32Array + 内联判断，就地写 `terrainCode` | 避免打包时 142 ms 的 `terrain.flat()` 字符串表 |
+| 国家归属 | 二维数组 + 每格每种子算 `Math.cos` | `Int16Array` 扁平存储 + `cosLat` 按行预计算 | 71 + 35 ms → 数 ms |
+| 国家计数 | 展开二维再数 | 直接扫 `Int16Array` | 16.03 → 2.27 ms |
+| ASCII 采样 | `Set.has(xx + "," + yy)` 字符串拼接查询 | 三张 `Uint8Array` 标志位 | 52 万次拼接 → 数组下标 |
+| 板块法向归一 | `Math.hypot` | 手写 `sqrt` | 6.68 → 0.71 ms |
+| 陆地掩膜 | 无条件 `heights.map(...)` | 移进 `if (climate)` 块 | 默认 climate:false 省 6.47 ms |
+| 三个网格输出 | 裸 base64（1.32 MB） | delta8 + gzip + base64 | 见下 |
+
+**实测对照（干净单模块进程，预热后各 200 次取均值，同一台机器交替两轮）**
+
+| 维度 | 基线 HEAD（v3.3.0） | 当前 | 倍数 |
+| --- | --- | --- | --- |
+| 720×360 不带 ASCII | 864.8 / 800.0 ms | 100.3 / 79.5 ms | **8.6~10.1 倍** |
+| 720×360 带 ASCII（默认） | 894.0 / 796.7 ms | 87.8 / 88.6 ms | **9.0~10.2 倍** |
+| value 体积（默认参数） | — | 229465 字节 | 见下 |
+| value 体积（seed=7） | 1531386 字节 | 244224 字节 | **6.3 倍** |
+
+**体积：达成 6.7 倍，但没到 10 倍（未达成，如实记录）**
+
+默认参数下 value 从 **1531386 → 229465 字节（6.7 倍）**，距方案里写的 ≤200KB 还差 **20559 字节**（seed=7 时差 32040）。剩余缺口全部集中在两个**测试直接读的对外字段**上：
+
+- `minerals`：1166~1535 条 `{x, y, kind, grade}` 对象数组，约 50~66 KB。二进制 + gzip 可压到 3752 字节，但 `r.minerals[0].kind`、`minerals.find(m => m.x === 10)` 这类读法要改成解码调用。
+- `focusMaps`：10 张 ASCII 子图，约 48~59 KB。每张单独 gzip 可压到约 6 KB，但 `focus.ascii.split("\n").length` 这类读法要改。
+
+不动契约的压缩上限实测只有 **7384 字节**（三张 packed 换更优编码），补不上缺口；而且 heights 换 gzip L5 + nations 换 L9 会多花约 25 ms，把 87.8 ms 推回约 110 ms，反而破 ≤100 ms 那条线。因此按作者拍板**如实说明，不改对外形状**。
+
+**顺带修的测试断言**：`test-v3/r89-worldmap-astro.mjs` 原用固定坐标 `edits:[{x:100,y:50,nation:9}]` 验证「改国家归属改变国界段数」。该坐标在新地形里是海洋（`nations[50][100] === -1`），海洋格改归属不产生新边界——断言前提失效。改为先自找内陆格（右邻与下邻同属一国）再改归属，并补一条「能找到内陆格」的断言。
+
+**验证**：world-map 六套（world-map 22、r89 21、r90-earth-maps 10、climate-grid 12、output-lossless 8、r74-stress 17）全绿；陆地占比 0.2900（断言 ±0.01）、山地占比 0.0220（断言 0<ratio<0.3）保持成立；三检全绿。
+
+**未做的第 2 批子项**（方案里有、这轮没动）：2.2 板块运动 → 地震带/火山带/矿床成因（每格带 plateId 与边界类型）、2.3 侵蚀与沉积。这两项属新增能力，不是性能项，按 C17「每项改动对应 A50 四维度之一」留待广度/联动维度推进时再做。
+
+### 修复：mathjs UMD 适配层丢配置，66 条含 `pi` 的公式全部算不了
+
+**现象**：公式求值只要表达式含 `pi` 就报 `Cannot implicitly convert a number with >15 significant digits to BigNumber`。错误消息把责任推给参数值，但参数（如 `damping_ratio = 0.2`）只有 1 位有效数字。`tidal_period`、`overshoot_from_damping`、`circle_area`、`sphere_volume`、`pendulum_period` 等 **66 条公式（跨 26 个分类）** 全部不可用；而 `evaluate 2*pi` 完全正常 —— 两条通道用的不是同一个实例。全量测试 **16 套失败、26 项** 皆源于此。
+
+**根因**：为提速启动把 `import('mathjs')` 换成 UMD 单文件 bundle 时，适配层写成 `create(all, config)`，而 `all` 被定义成 `undefined`，于是落到 `bundle.create(undefined, config)`。UMD bundle 把这种形态当成「没给 factories → 用默认配置」，**把 config 整个丢掉且不报任何错**。后果不是「精度低一点」：实例退回普通 double 模式，内置常数 `pi` / `e` 变回 JS number（`pi` = 3.141592653589793，16 位有效数字），而公式通道把参数包成 BigNumber 求值，两者相遇必然抛隐式转换失败。
+
+**修法**：没有 factories 时走**单参形式** `bundle.create(config)`。实测对照（mathjs 15.2.0）：`create(undefined, cfg)` → `typeof pi === 'number'` ✗；`create(cfg)` → `pi.isBigNumber === true`、`String(pi)` 有 26 位有效数字 ✓。
+
+**验证**：`pi` / `e` 恢复为 BigNumber；`tidal_period`、`overshoot_from_damping`（ζ=0.2 → 0.5258）、`kinetic_energy` 真实调用通过；`evaluate 2*pi`、`units 1 m to km` 不受影响。此前失败的 16 套逐个复跑全绿。守护 `test-v3/r204-mathjs-config.mjs`（12 项，同时断言根因层「pi 是 BigNumber」与用户可见层「含 pi 的公式能算」）。
+
+**教训**：把「多参 API」包成适配层时，先确认**空参分支**是否真的透传 —— `undefined` 很容易被实现方当成「没传，用默认」。已记入踩坑表 9.19。
+
+### 优化：检索与单位换算再提速（本批第五轮）
+
+本轮又压掉三处「每次调用都重复付」的成本：
+
+1. **零命中断据索引化**（`src/features/formulas/query.ts`）：原实现为每个分词遍历全库 1081 条公式、每条再拼一次 `[id, name, ...keys]` 做双向包含判断。改为建一次「全库小写串 + 集合」探针，正向 `blob.includes`、反向查集合。**等价性用 26891 个样本对拍旧实现，不一致 0 个**。
+2. **id → 公式对照表缓存**（同文件）：原每次检索重建 `new Map(formulas.map(...))`，实测单次 216 μs —— 而整次检索才 1.3 ms。改为按公式数组作键的 `WeakMap` 缓存。
+3. **单位名还原正则合并**（`src/core/engine.ts`）：原每次调用都复制、排序整张清洗名表，再为每个名字编译一条正则、跑一遍 replace（实测 **221 μs/次**，单位换算每次都走）。改为懒建一条 alternation 正则 + 只读对照表，建一次复用。
+
+**实测（同脚本、同环境、交替三轮取中位）**：`evaluate 1+1` 1690~2711 μs → **150~157 μs**；`units 1 m to km` 169~239 μs → **132~157 μs**；`formulas 雷诺数` 570~897 μs → **369~415 μs**；单独测 `restoreSanitizedUnitNames` 221 μs → **0.7 μs**。
+
+**验证**：全量 266 套 / 6935 项全绿；单位相关四套（core 52、numeric-align 64、tool-dispatch-numeric 33、r79-perf-units 6）与检索相关六套全部通过。
+
+### 记录：启动耗时基线更正（旧数字是噪声）
+
+此前记录的「启动 483 ms」是**噪声下的偶然低值**，不是稳定基线。用同一脚本、同一环境连续十轮实测（2026-12-13）：
+
+| 版本 | 十轮毫秒 | 中位 | 启动后 RSS |
+| --- | --- | --- | --- |
+| 基线 HEAD（v3.3.0） | 5588 / 6990 / 5634 / 5603 / 6166 / 6699 / 7131 / 6498 / 7998 / 6351 | **约 6.4 s** | 174~178 MB |
+| 当前（v3.3.1） | 1359 / 1121 / 1239 / 1414 / 1344 / 1803 / 1461 / 1350 / 998 / 1104 | **约 1.35 s** | 88~91 MB |
+
+即启动约 4.8 倍、内存降约一半。**注意基线是 v3.3.0（922 条公式 / 78 个 help 节）**，当前是 v3.3.1（1081 条 / 81 节），数据量更大仍更快，结论偏保守。
+
+## [3.3.1] — 2026-12-13
+
+### 接线：gravity / calendar / astrotech / system 四个模块接出对外入口（第 1 批）
+
+按 `docs/完整世界推演_能力盘点与方案_2026-12-13.md` 第 1 批执行。**调研阶段「这四个模块没有对外入口」的结论是静态扫描误判**：`astro.ts` 用 `await import(...)` 动态导入，`dispatch.ts` 的 24 个静态 deduction import 里看不到它们，而 14 个 action 分支其实早已写好并实测可用。真正的缺口是**声明**——AI 看 `tool.ts` 的 schema 只见到 4 个 action，等于没有入口。
+
+**接线与声明（`src/tool.ts` / `src/features/deduction/astro.ts`）**
+
+1. `tool.ts` 的 `astro` 描述从 4 个 action 补成 14 个全清单（rise-set / sun / moon / position / orbit / binary / system / gravity / relativity / calendar / calendar-convert / world-calendar / tech / solar-validation），并列出每个 action 的关键字段名。改前 AI 只知 `sun|rise-set|moon|position`，改后可直接按 schema 调用。
+2. `world-calendar` 分支删掉硬编码 `moonPeriodDays: 27.32`——那是地球的**恒星月**，而 `moonPeriodDays` 的口径是**朔望月**，混用会让一年算成 11.37 个月。改为把 `moonSemiMajorAu` / `moonPeriodDays` / `planetMassEarth` 透传给 `deriveCalendar`，由它自己区分口径。
+
+**历法口径修正（`src/features/deduction/calendar.ts`）**
+
+`rotationHours` 一直是**恒星日**（地球 23.9344696），但老实现直接拿它当本地日去除年长，地球一年因此算成 366.25 天（真实 365.2422），差 0.25%。
+
+- 新增 `solarDayFromSidereal(siderealDayHours, orbitDays)`：`T_solar = T_sidereal / (1 − T_sidereal/24/Y)`。地球 23.9344696 → 24.0000 小时；类火星（24.62 h / 686.98 d）→ 24.6568 小时。
+- 新增 `synodicMonthFromSidereal` 与 `siderealMonthFromSynodic` 一对反解：`S = T·Y/(Y−T)`、`T = S·Y/(S+Y)`。
+- `deriveCalendar` 与 `convertCalendarDate` 统一改太阳日口径。类火星一年 **668.68 本地日**（旧值 669.6 是错的）、木星式（9.9 h / 5.2 AU）**10498.34 本地日**。
+- **保持既有契约**：`lunarMonthDays` 仍是「输入周期原样」；恒星月与朔望月拆成新字段 `siderealMonthDays` / `synodicMonthDays`，`monthsPerYear` 与 `calendarType` 按朔望月判（历法的「月」是月相周期）。
+- 新增 `moonPeriodIsSidereal` 标志：`moonPeriodDays` 按朔望月理解、`moonSemiMajorAu` 走开普勒得恒星月，两者不再混用（混用会把默认地球算成 32.13 天 / 11.37 个月）。
+
+**观测科技（`src/features/deduction/astrotech.ts`）**
+
+`pendulum` 分支的 `precision` 参数声明了却没接线，且硬编码「1 mm」，误差还差 1000 倍（`lengthMm / 1000 / length` 里长度单位没对齐）。改为：秒摆长度由 `g` 算出（0.9936 m），摆长精度 `precision`（mm）真正参与，日误差 `86400 × 0.5 × (precision/1000) / length`。1 mm → **43.48 秒/天**、10 mm → 434.78（线性，双点验证接线真的生效）。
+
+**验收（`test-v3/r205-deduction-wiring.mjs`，59 项）**
+
+| 项 | 结果 |
+| --- | --- |
+| 相对论（太阳质量） | 史瓦西 2953.3394 m、光子球 4430.0091 m、ISCO 8860.0181 m、dτ/dt 0.70711、红移 z 0.41421 |
+| 地球历法（双路径同值） | `world-calendar` 与 `calendar` 的 yearDays delta=0 = 365.2422；小数 5.81 h（365 天 5 小时 49 分）；4 年一闰；恒星月 27.32 / 朔望月 29.53 / 12.37 月每年 |
+| 六条精度链 | 望远镜 100 mm → 1.384 角秒；六分仪 1′ → 1.852 km；航海钟 0.5 s/天 → 0.2319 km/天；钟摆 1 mm → 43.48 s/天；圭表 15 mm → 1 天；历法漂移 0.0078 天 → 128.21 年差 1 天 |
+| 三行星系统 | 希尔球 0.01000 / 0.35507 / 0.43364 AU，周期 1.000 / 11.852 / 29.277 年，稳定不报警；间距 0.005 AU 与越界卫星正确报警，0.03 AU 不误报 |
+
+**连带更新的既有套件**（口径变了，断言跟着改，不是放宽）：`world-calendar.mjs`（365.3→365.2、366.25→365.2422、4331.1→4331.0）、`calendar-logistics.mjs`（火星第 700 天 31→32、年 670→669）、`moon-calendar.mjs`（27.46→27.38 恒星月）。`calendar.mjs` 与 `deduction-world.mjs` 无需改动即全绿。
+### 修复：help「求值 evaluate」节承诺的四类写法实测全部失败
+
+逐条实测 help evaluate 节 29 条示例时发现，文档写「都能直接写」的写法**五种全挂**，另有两处输出与提示词不符。四类缺陷都是插件自己引入的，裸 mathjs 基线对照可证。
+
+**A 教材写法（`2**10` / `π` / `2 × 3` / `6 ÷ 2` / `ln(10)`）**：修前分别报 `syntax`、`unknown_symbol`（π/×/÷）、「没有名为 ln 的函数」。根因是 mathjs 原生没有 `ln`（它的 `log` 就是自然对数），也不认教材写法；而 `detector.ts` 的中文符号正则早已把 `×÷（）` 当算式分隔符，于是「分诊认得出、真算却失败」。修法：`engine.ts` 新增 `registerMathAliases` 注册 `ln → log` 别名；`evaluate.ts` 新增 `normalizeMathSymbols` 在入口做纯字符替换（`**`→`^` 须先于 `*`、`π`→`pi`、`×`→`*`、`÷`→`/`、全角括号→半角），替换后在 notice 里说明改了哪些。
+
+**B `variables` 带单位字符串**：`variables:{V:"10 m/s"}` 修前报 `Cannot convert "10 m/s" to a number` —— mathjs 把 scope 里的字符串当「待转数字的字符串」。修法：`coerceScopeToBigNumber` 加 string 分支，只对含数字的字符串尝试 `engine.evaluate`，解析成 Unit 就写回；描述文字原样保留（不让一句说明拖垮整批）。
+
+**C ★ 显式 `to` 的目标单位被输出层静默改写（最严重，属口径错误）**：`5 cm to inch` → `0.05 m`（差 39 倍）、`1 里 to km` → `500 m`（差 1000 倍）、`1 MJ/day to kW` → `11.57407407 W`、`1 hectare to acre` → `10000 m^2`、`1 N to lbf` → `1 N`。裸 mathjs 全对，说明是插件的 `rebalanceUnitPrefix` / `normalizeDisplayedUnit` 把用户点名的单位换回了「常用档」。`5 cm to in` 曾经正确只因 `in` 恰在白名单里 —— 同一件事两种结果，比一直错更难发现。修法：判据改成「表达式里有没有 `to`」（认后缀式/函数式/`.to("...")` 点式），命中就把 `keepUnit` 一路传下去；**`formatScalar` 与 `toJsonValue` 两条输出路径必须同时传**，否则会出现「result 显示 1.968 inch、value 显示 0.05 m」的自相矛盾。
+
+**D `Math.min(3,5)` 的提示词**：help 写「会提示『去掉 Math. 前缀』」，实际 hint 只说「先给它赋值」，用户照做会困惑。修法：未定义符号分支加前缀判别（`/^Math\b/`，`Mathematics` 这类变量名不误判），命中就换成专用提示。
+
+**文档与实测对齐**：help evaluate 节的【常见语法】补上「入口会做符号替换、ln 与 log 同义、单位与纯数字不能直接相加」；【单位换写】补三条实测锚点（`5 cm to inch → 1.96850394 inch`、`1 里 to km → 0.5 km`、`1 MJ/day to kW → 0.01157407 kW`）。
+
+**踩坑表**：新增 9.8（提示词说不会被改写、实际被改写）、9.9（mathjs 没有 ln）、9.10（variables 带单位字符串）、9.11（错误提示只有「先给它赋值」）四条。
+
+**守护**：`test-v3/r197-evaluate-promises.mjs`（30 项，成对断言）；`test-v3/tool-dispatch-numeric.mjs` 原有断言全绿。
+
+**验证**：build、doccheck（209 文件 / 1441 导出 / 30.6% 注释 / 0 缺注释）、preflight（8 项）全过；r197 30/0。
+
+### 修复：`displayPrecision` 高位输出被 IEEE double 噪声污染
+
+**现象**：`displayPrecision` 调大后，输出不是精确的高位小数，而是 double 的二进制尾巴 —— `1/3` 给 `0.333333333333333314829616256247`、`pi` 给 `3.141592653589793116`、`sqrt(2)` 给 `1.4142135623730951454746219`、`0.1+0.2` 给 `0.2999999999999999889`。
+
+**根因**：引擎本身是对的（`createEngine().evaluate('1/3')` 返回 64 位 Decimal），但 `formatScalar` 的小数分支最后一步把 BigNumber `Number()` 转回 double 再 `toFixed` —— 转换那一刻精度就丢了。
+
+**修法**：新增 `roundDecimalText`（纯字符串十进制四舍五入），BigNumber 分支先用它的 `toString()` 原文按 `displayPrecision` 截断，只有拿不到原文时才回落旧的 `trimDecimal`。四种边界都保持原语义：`displayPrecision:0` 仍只留整数、极小数仍走科学计数、精确值不补零假装精确（`10/4` 仍写 `2.5`）、`0.999` 两位仍进位成 `1`。
+
+**验证**：`1/3` 30 位、`pi` 20 位、`sqrt(2)` 20 位、`e` 20 位、`sin(1)` 20 位、`0.1+0.2` → `0.3` 全部精确；默认 8 位与低位精度不变。
+
+### 修复：`dist` 的 `normalinv` / `quantile` 是「文档有、实现没有」的空承诺
+
+**现象**：help 统计节写着 `normalinv  x=分位数 → 给出对应的值（正态反查）` 与 `quantile  x=分位数 → 给出分位数值`，`docs/功能详解.md` 也把两者列进 dist 的分布名，但调用报「不支持的分布」。
+
+**这是能力退化不是新需求**：v2 的 `src/index.ts` 里两个分支都在（`case 'normalinv'` 调 `normalInv(x)`、`case 'quantile'` 从 expression 求值取数组再算），v3 迁移时整段丢掉，而文档一直没跟着改。
+
+**修法**：
+- `normalinv`：`x` 当左尾概率，返回 `z` 与 `μ+σ·z`；`params:[μ,σ]` 可省（省即标准正态）。参数上限单独放行到 2 个 —— 沿用「必需参数个数」的固定校验会把 `params:[10,2]` 当成多余参数拒掉。`p=0/1` 对应无穷远，显式拒绝而不是返回 `Infinity`（JSON 表示不了，看着像算错）。
+- `quantile`：**口径与 v2 不同** —— v3 的 dist 入口只收 `distribution/params/x`，v2 那种从 expression 取数组的路走不通，改用 `data` 传数据。插值口径与 `stats` 的分位数一致（线性插值，R type 7），保证两个入口的 Q1/Q3 对得上。传 `params` 时报 `unknown_argument` 而不是静默忽略。
+
+**锚点**：`{dist, normalinv, x:0.975}` → `z=1.959964`；与 `{dist, normal, params:[0,1], x:1.95996398}` 的 CDF=0.975 互验成立；`{dist, quantile, x:0.9, data:[1..10]}` → 9.1，与 `stats` 的 Q1=3.25 / Q3=7.75 同口径。
+
+**守护**：`test-v3/r197-evaluate-promises.mjs` 扩到 51 项（新增 R31–R51，含成对断言：放行有效调用 + 拒绝 `p=0` / `σ≤0` / 缺 data / `x∉[0,1]` / 多传 params）。
+
+### 修复：旧套件 `test/run.mjs` 的 8 项失败是断言读错通道（不是产品缺陷）
+
+**现象**：`npm test` 报 8 项失败，看着像大数精度坏了。
+
+**实况**：`value` 通道里的数完全正确（`10^20+5` 就是 `100000000000000000005`、`50!` 65 位一位不差），错的是断言读 `text` —— 渲染文本按设计带千分位与量级标注（`100,000,000,000,000,000,005 (~10²⁰)（约 1.000e+12 亿）`），那是给人读的。另有一项 `1/3` 的 30 位断言把参数写成了 `precision`（引擎精度，固定 64 位）而不是 `displayPrecision`（显示位数）。
+
+**修法**：断言改读 `r.value.value` 数据通道；`precision:30` 改 `displayPrecision:30`。改后 `test/run.mjs` 66/66 全过（正是 `run-all-tests.mjs` 里登记的期望值）。
+
+### 文档与生成物对齐：LIMITS.md 按实测重写 + 守护 r198
+
+**现象**：LIMITS.md 从 2026-10-25 起就停在 v2 的能力表上，里面写着「侧栏工作区面板 支持」「后端 API 路由 支持 12 个端点」「factorial ≤100000」「矩阵边长 200（MAX_MATRIX_SIZE=200）」。而 v3 早就删了客户端，源码里 MAX_MATRIX_SIZE / MAX_INPUT_LENGTH 两个常量**根本不存在**。生成脚本 test/limits.mjs 第一行写的是 mod.runMathTool(a)，而 v3 重构后 lib/index.js 只导出 apply / name / inject / mathExecuteTool —— 脚本**每次运行必抛 TypeError**，没人发现，因为它没挂在任何测试清单上。
+
+**根因**：生成脚本调用的是重构后已被删除的导出，静默崩溃等于文档静默停更；而文档里的上限数字是照抄常量名写的，常量不存在或已不生效时，数字就是错的。
+
+**修法**：test/limits.mjs 改走 mathExecuteTool.execute(args, {})（异步，所有 exec( 补 await）；**逐条实测**后按实测值重写八段，不抄旧文案。关键实测锚点：
+
+- **大数**：factorial(170) ✓（≈7.26e306），factorial(171) 起全报 non_finite；10^400 报 non_finite。根因是 unwrapNumeric（src/features/numeric/evaluate.ts:169-207）把 BigNumber 文本折成 double 再被 evaluate.ts:871-879 拦掉 —— **10^400 报 non_finite 被 test-v3/numeric-boundary.mjs:86 明确守护，属既有行为，本轮不改产品行为**，只把口径写清。
+- **规模上限**：500×500 trace 可算（723ms）；表达式是两条限制叠加——≤10000 字符 **且** ≤2000 运算符（4001 字符报「约 4000 个运算符，超过 2000 个的解析上限」，20001 字符报「表达式超过 10000 字符上限」）；precision 传 1/256/257 返回位数相同，上下界未强制。
+- **安全防护**：process / constructor / import 注入被拦截；createUnit('smoot','1.702 m') **未拦截**且**污染同进程后续调用**（之后 1 smoot to m → 1.702 m）；内置单位不可覆盖。
+- **多项式求根**：findRoots 只返回实根（Math.abs(v.im)<1e-9 ? v.re : null），旧档案写「含复数」是错的；0 根时 value=[] 但 ok=true。
+- **世界观推演**：constants 实为 43 个量 / 23 个基础旋钮 / 5 个无量纲（旧文案「14 个派生量」错）；impact 需 traceTarget；feasibility 11 条约束。
+- **UI**：lib/client.js 不存在、清单无 client 字段、src/ 无 /api/ 路由 → 「侧栏工作区面板」「后端 API 路由」改标**已移除**。
+
+**同步**：README.md:477 的引用从「78 条，46 项支持 / 19 项不支持」改为「84 条，34 条支持 / 20 条不支持；其余为「部分」「未核」「已移除」」。
+
+**守护**：新增 test-v3/r198-generated-docs.mjs（24 项断言）：生成脚本不许读 lib/ 构建产物、不许调已删除的 runMathTool；FORMULAS.md 的条数与 src/data/formulas.json 一致且不自称旧快照；LIMITS.md 不把已移除能力写成「支持」；README 引 LIMITS 的条数与表格行数一致。
+
+**踩坑表**：新增 9.14（生成脚本调已删除导出、文档停更六个月才发现）、9.15（BigNumber 可精确表示的大整数被 double 上限误判 non_finite）、9.16（源码里没有的常量别在文档里抄当上限，要实测边界）。
+
+### 修复：第7批第一产业（畜牧 + 食品）3 处百分数口径缺陷
+
+**现象**：`dressing_percentage`、`egg_production_rate`、`product_yield` 三条公式的 `unit` 写「%」，但 `expr` 没有乘 100 —— 输出是 0.75 / 10 / 0.75（小数），而 `desc` 锚点写的是 72~78% / 90~96% / 72~78%，**相差 100 倍**。
+
+**根因**：写公式时先定了 `unit` 的「%」口径，却忘了在 `expr` 里乘 100，与「先定口径再写 expr」的坑表条目直接冲突。
+
+**修法**：三处 `expr` 改为 `(x / y) * 100`；三处 `unit` 改标明确口径 —— `dressing_percentage` / `product_yield` 改 `%（0.72 表示 72%）`、`egg_production_rate` 改 `%（0.90 表示 90%；蛋鸡高峰 0.90~0.96）`。
+
+**验证**：`dressing_percentage`（75/100）→ 75、`egg_production_rate`（95/100）→ 95、`product_yield`（75/100）→ 75，均与 `desc` 锚点吻合。
+
+**同步**：help.json 的 d-primary 节标题从「林业/渔业/采掘 22 条」扩展为「林业/渔业/采掘/畜牧/食品 38 条」，正文新增畜牧 9 条与食品 7 条两段。
+
+**守护**：新增 `test-v3/r199-formula-primary-g7.mjs`（60 项断言）：16 条存在性与结构、3 处 % 口径（expr 含 `* 100` + unit 明写）、16 条数值锚点逐一对账、help 节标题与正文同步。
+
+
+### 修复：第8批第二产业（纺织 + 造纸 + 轻工）4 处百分数口径缺陷
+
+**现象**：`dye_uptake` / `pulp_yield` / `leather_yield` / `furniture_material_utilization` 的 `unit` 写「%」但 `expr` 未乘 100，输出 0.75 / 0.47 / 0.6 / 0.8，与 `desc` 锚点（75% / 47% / 60% / 80%）差 100 倍。
+
+**根因**：与第7批同类——定百分数口径时忘在 `expr` 里乘 100，`unit` 只写了「%」未标小数口径。
+
+**修法**：四处 `expr` 改为 `(x / y) * 100`；`unit` 改标明确口径——`dye_uptake` 改 `%（0.75 表示 75%）`、`pulp_yield` 改 `%（0.47 表示 47%）`、`leather_yield` 改 `%（0.60 表示 60%；按面积计的得革率）`、`furniture_material_utilization` 改 `%（0.80 表示 80%；另可按体积算）`。
+
+**验证**：`dye_uptake`（100/25）→ 75、`pulp_yield`（47/100）→ 47、`leather_yield`（30/50）→ 60、`furniture_material_utilization`（80/100）→ 80，均与 `desc` 锚点吻合。
+
+**同步**：help.json 新增 d-secondary 节「第二产业（纺织/造纸/轻工 16 条）」，正文分纺织 7 条、造纸 6 条、轻工 3 条三段；help 节数 79 → 80，awareness.ts 与 SKILL.md 的写死节数同步为 80。
+
+**守护**：新增 `test-v3/r200-formula-secondary-g8.mjs`（117 项断言）：16 条存在性与结构、4 处 % 口径（expr 含 `* 100` + unit 明写）、16 条数值锚点逐一对账、help d-secondary 节同步、写死数字同步。
+
+### 修复：help 新增节必须补齐字段集（d-secondary 缺字段致 helpQuery 搜索报 internal）
+
+第 8 批在 help.json 插入 d-secondary 节时只写了 `key/title/body` 三个字段，而邻近节（d-primary / d-chemeng）都带 `tier/weight/short/summary/aliases`。help 的 helpQuery 搜索对缺失字段取 `.toLowerCase()`，命中 undefined 即抛 `internal: Cannot read properties of undefined (reading 'toLowerCase')`，导致 r62-declaration 16 项、r62-doc-consistency 1 项、tool-dispatch-rest 1 项失败。
+
+修法：给 d-secondary 补齐 tier="core" / weight=10 / short="第二产业" / summary / aliases，字段集与邻近节一致。
+
+验证：r62-declaration 27/0、r62-doc-consistency 109/0、tool-dispatch-rest 30/0 全绿；r200 新增「d-secondary 字段完整」断言防回归。
+
+
+### 修复：第9批第二产业（建筑+机械+电子）rebar_ratio 百分数口径缺陷
+
+第 9 批在核对建筑 8 条公式时发现 `rebar_ratio`（配筋率）的 `unit` 写「比率（%）」但 `expr` 未乘 100，输出 0.012（小数），与 desc 锚点「1.2%」差 100 倍。
+根因：定 % 口径时忘在 expr 里乘 100，与第 7 批 dressing_percentage / egg_production_rate / product_yield 同类。
+修法：`expr` 改为 `(rebar_area / section_area) * 100`，`unit` 改标明确口径「%（0.012 表示 1.2%）」。
+验证：真实 node 直调 lib/index.js 实测 rebar_ratio 1200/100000 → 1.2（%）；24 条锚点全部对账通过。
+help 同步：d-secondary 节从「纺织/造纸/轻工 16 条」扩为「纺织/造纸/轻工/建筑/机械/电子 40 条」，新增建筑 8 条 / 机械 9 条 / 电子 7 条三段。
+守护：r201 57 项断言（结构 / % 口径 / 24 条锚点 / help 同步）全绿。
+
+### 修复：第10批电力（能源转换与电网统计）3 处口径缺陷
+
+第 10 批核对电力 8 条公式（power/gen 7 条 + engineering/thermal 1 条）时发现 3 处口径缺陷：
+- **transmission_loss**：`unit` 写「比率（%；我国平均约 5~6%）」但 `expr` 未乘 100，输出 0.055 差 100 倍。修：`expr` 改 `((supply_energy - sales_energy) / supply_energy) * 100`，`unit` 改「%（0.055 表示 5.5%；我国平均约 5~6%）」。
+- **grid_peak_valley**：同样 `unit` 写「比率（%）」但 `expr` 未乘 100。修：`expr` 改 `((maximum_load - minimum_load) / maximum_load) * 100`，`unit` 改「%（0.35 表示 35%；我国多数省份 30~40%）」。
+- **rankine_efficiency**：参数 desc 把 `h_out_condenser` 误定义成「冷凝器出口焓（低压饱和水约 2e5）」，代入示例值算出 1.003（恒大于 1）。修：改「透平出口焓（排汽焓 J/kg；如 3MPa 饱和汽膨胀到 0.005MPa 约 1.886e6，不是冷凝器出口的饱和水）」；`h_pump_out` 改「锅炉给水焓（泵出口 J/kg；≈ 冷凝水焓 + 泵功，如 3MPa 机组约 1.41e5）」。
+
+验证：真实 node 直调 lib/index.js 实测 transmission_loss 5.5、grid_peak_valley 30、rankine_efficiency 0.3444778；8 条锚点全对。
+help 同步：新增 d-power 节「电力（能源转换与电网统计 8 条）」，字段集齐全（第8批踩过字段不全的坑），help 节数 80 → 81，awareness.ts / SKILL.md / r194 / r200 写死数字同步 81。
+守护：r202 38 项断言（结构 / % 口径 / rankine 参数 desc / 8 条锚点 / help 同步 / 计数同步）全绿。
+### 修复：README 写死 help 节数随第10批同步（断言漂移）
+
+第 10 批新增 d-power 节、help 节数 80 → 81 后，README.md 第 3 行仍写「69 个 operation / 80 个 help 节」，导致读 README 断言节数的 r175-money-inflation 与 r181-trade-transport 各 1 项失败。
+修：README 节数 80 → 81，命中 1 次后替换；重跑 r175（72/0）、r181（51/0）全绿。属第 10 批收口后的断言漂移，非产品缺陷。
+### 修复：自设单位注册不得污染标准单位（含复合单位符号）
+
+安全评估发现最高风险项：`unit_custom add` 的自设单位注册可顶掉标准单位，盲区在含斜杠的复合单位符号。
+
+- **现象**：`unit_custom add display:"m/s" factor:2` 被放行，注册名 `uMs`；归一阶段把输入 `1 m/s` 改写成 `1 uMs`，`1 m/s to km/h` 从基线 **3.6** 变 **7.2**（被自定义单位顶掉，差 2 倍 = factor）。
+- **根因**：`normalizeCustomUnits` 把每个自设单位的 display 名原样替换成注册名；`collectExisting` 的标准名集合取 `math.Unit.UNITS` 的键，而该表**不含复合单位**（m/s、kg/m3、J/kg）。`validateCustomUnit` 的「纯英文短名」正则不拦含斜杠的符号，「显示名撞标准名」守卫也因 Unit.UNITS 无复合单位而漏判 → 放行；`registerCustomUnit` 用 `{ override: true }` 无条件覆盖。
+- **修法**：①`validateCustomUnit` 新增第 5 参 `isStandardUnit`，用 `math.Unit.parse` 动态判定显示名是否可解析成标准单位符号，是则硬拒（错误信息点名「标准单位符号」）；②`registerCustomUnit` 在 createUnit 前用 `Unit.parse` 探测注册名，是标准单位符号则拒绝（纵深防御）。
+- **验证**：`add display:"m/s" factor:2` 被拒，复测 `1 m/s to km/h` 仍 3.6；纯字母标准符号 kg/cm 仍被拒；中文名「维尔」与普通英文名 myspeed 正常注册不误伤。
+- **守护**：r203 14 项断言（基线 / 六类标准符号拒绝 / 拒绝后不污染 / check 干跑 / 放行 / 覆盖自己回归）全绿。
+
+**回归修复**：首版把注册名探测写成「`Unit.parse` 能解析即标准单位符号」，但覆盖自己时注册名已注册进 mathjs，`Unit.parse` 会解析成功，导致 r152 的「改 factor 覆盖自己」被误拒（r152 由 41/4 变 45/0 前先出现 4 项失败）。修法：注册名探测排除 `u` 前缀——自设注册名由 `toRegistryName` 保证一律以 `u` 开头，标准单位符号不以 `u` 前缀，故「非 `u` 前缀、且能被 `Unit.parse` 解析」才是标准单位符号。r203 补「覆盖自己」回归断言。
 ## [3.3.0] — 2026-12-07
 
 ### 收尾：反馈 P3/P6/P7 收口 + B1 内核能力对账 + 文档同步

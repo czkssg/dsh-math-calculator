@@ -180,8 +180,25 @@ export async function runAstro(input: AstroInput = {}): Promise<AstroOutcome> {
     const obliquity = typeof input.obliquityDeg === 'number' ? input.obliquityDeg : 23.44
     const moonCount = typeof input.moonCount === 'number' ? input.moonCount : 1
     if (!(a > 0) || !(starMass > 0)) throw new CalcError('invalid_argument', 'world-calendar 需要正轨道半径与恒星质量', '')
-    const yearDaysEarth = Math.sqrt((a ** 3) / starMass) * 365.25
-    const result = calMod.deriveCalendar({ rotationHours: rotation, orbitDays: yearDaysEarth, obliquityDeg: obliquity, moonCount, moonPeriodDays: 27.32 })
+    /**
+     * 一年（地球日）：给了 orbitDays 直接采用（真实数据优先），否则开普勒 sqrt(a³/M) × 回归年 365.2422。
+     * 用 365.2422 而非 365.25：1 AU 处开普勒周期就是地球回归年，365.25 会多给 0.0078 天（5.81 h → 6.00 h）。
+     */
+    const TROPICAL_YEAR_DAYS = 365.2422
+    const yearDaysEarth = typeof input.orbitDays === 'number' && input.orbitDays > 0
+      ? input.orbitDays
+      : Math.sqrt((a ** 3) / starMass) * TROPICAL_YEAR_DAYS
+    /**
+     * 卫星周期透传：不写死 27.32（那是地球的**恒星月**，而 moonPeriodDays 的口径是**朔望月**，
+     * 差 2 天会让一年算成 11.37 个月）。给了半长轴就交给开普勒，否则用 deriveCalendar 的默认。
+     */
+    const calInput: Parameters<typeof calMod.deriveCalendar>[0] = {
+      rotationHours: rotation, orbitDays: yearDaysEarth, obliquityDeg: obliquity, moonCount,
+    }
+    if (typeof input.moonSemiMajorAu === 'number' && input.moonSemiMajorAu > 0) calInput.moonSemiMajorAu = input.moonSemiMajorAu
+    if (typeof input.moonPeriodDays === 'number' && input.moonPeriodDays > 0) calInput.moonPeriodDays = input.moonPeriodDays
+    if (typeof input.planetMassEarth === 'number' && input.planetMassEarth > 0) calInput.planetMassEarth = input.planetMassEarth
+    const result = calMod.deriveCalendar(calInput)
     lines.push('', '【world → 历法】')
     lines.push('  轨道 ' + a + ' AU / 恒星 ' + starMass + ' M☉ → 一年 ' + yearDaysEarth.toFixed(1) + ' 地球日')
     for (const note of result.notes) lines.push('  ' + note)

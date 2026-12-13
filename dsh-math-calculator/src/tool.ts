@@ -18,7 +18,7 @@
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import { TOOL_DESCRIPTION, suggestOperation } from './awareness.js'
 import { dispatchNew, MIGRATED_OPERATIONS } from './dispatch.js'
-import { toJsonValue } from './core/format.js'
+import { isCleanJsonValue, toJsonValue } from './core/format.js'
 import { tryUnitPipeline } from './core/unit-pipeline.js'
 import { entryFromResult, writeRunLog } from './core/run-log.js'
 import { putRecord } from './features/data-store/store.js'
@@ -206,7 +206,7 @@ const PARAMETER_SPEC = {
   vector: { type: 'json', description: '向量' },
   data: { type: 'array', items: { type: 'number' }, description: '数据序列' },
   dataY: { type: 'array', items: { type: 'number' }, description: '第二条数据序列' },
-  distribution: { type: 'string', description: '分布名（normal/binomial/poisson/exponential/chisquare/t）' },
+  distribution: { type: 'string', description: '分布名（normal/binomial/poisson/exponential/chisquare/t；normalinv=正态逆查、quantile=经验分位数，两者都把 x 当分位数）' },
   params: { type: 'json', description: '分布参数：数组 [均值,标准差] 或对象' },
   x: { type: 'number', description: '分布求值点' },
   degree: { type: 'integer', description: '回归阶数 / 根 / PCE 多项式阶数（1..6）' },
@@ -214,15 +214,17 @@ const PARAMETER_SPEC = {
   solveFor: { type: 'string', description: '反解：给定目标值求这条公式的某个参数（如 solveFor:"sigma"）' },
   targetValue: { type: 'number', description: '反解的目标结果值' },
   solveRange: { type: 'object', additionalProperties: true, description: '反解的数值搜索区间 {min,max}（符号解失败时用）' },
-  formulaGraph: { type: 'boolean', description: '输出公式-链结构图（公式 + 22 条链）' },
+  formulaGraph: { type: 'boolean', description: '输出公式-链结构图（公式 + 28 条链）' },
   webDepth: { type: 'number', description: 'formulas web：上下游展开层数（默认 2，最大 5）' },
   webDirection: { type: 'string', description: 'formulas web：down（下游）/ up（上游）/ both' },
   webLimit: { type: 'number', description: 'formulas web：每层最多显示几条（默认 20）' },
+  dedupThreshold: { type: 'number', description: 'formulas query:"dedup" 的语义阈值（0~1，默认 0.92；越低捞得越多、误报也越多）' },
+  dedupIds: { type: 'array', items: { type: 'string' }, description: 'formulas query:"dedup" 只在这些公式 id 之间比较（缺省全库；库里不存在的 id 静默忽略）' },
   webContext: { type: 'boolean', description: 'formula：调用时附带上下游（默认开；false 关闭）' },
   neighbors: { type: 'boolean', description: '配合 query:"neighbors" 列出与某公式相邻的公式（共用参数/常数/标签）' },
   formulaFocus: { type: 'string', description: '结构图焦点：公式 id 或链 id' },
   formulas: { type: 'array', items: { type: 'json', description: '"kleiber" 或 {formula,overrides?,label?}' }, description: '批量调公式' },
-  overrides: { type: 'object', additionalProperties: true, description: '覆盖公式参数' },
+  overrides: { type: 'object', additionalProperties: true, description: '公式参数覆盖（与 params 等价；公式调用用 overrides 或 params，分布参数用 params 的数组/对象）' },
   query: { type: 'string', description: '检索词；"sys" 看体系链；kernel capabilities 的关键词过滤（按能力名/说明/领域匹配）' },
   recurrence: { type: 'string', description: '递推式，如 "P*2"' },
   periods: { type: 'integer', description: '递推期数（默认 12，上限 5000）' },
@@ -612,7 +614,7 @@ const PARAMETER_SPEC = {
   maxDepth: { type: 'number', description: 'backtrace：展开深度（默认 2）' },
   astro: {
     type: 'json',
-    description: '天文历表：{action:"sun|rise-set|moon|position", date:"2026-06-21T12:00:00Z", lat, lon, elevation}',
+    description: '天文：真实地球历表 + 任意天体轨道 + 引力相对论 + 历法与观测科技。action 十四个：sun|position（太阳位置）、rise-set（日出日落）、moon（月相）、solar-validation；orbit（单天体轨道）、binary（双星）、system（多行星+卫星，出希尔球/洛希极限）、world-calendar（world 参数推历法）、calendar（直接给历法参数）、calendar-convert（历法换算）、gravity（圆轨道/逃逸/潮汐）、relativity（史瓦西半径/光子球/ISCO/时间膨胀/红移）、tech（观测精度→科技能力六链）。常用字段：date、lat、lon、elevation、massKg、radiusM、speedMps、separationM、bodies、starMass、orbitAU、elements、system、device（telescope|sextant|clock|pendulum|shadow|calendar-drift）、precision、yearErrorDays、rotationHours、orbitDays、obliquityDeg、moonPeriodDays、moonSemiMajorAu、planetMassEarth',
   },
   document: {
     type: 'json',
@@ -878,6 +880,16 @@ const PARAMETER_SPEC = {
   nsym: { type: 'integer', description: 'info:rscode 的校验符号个数（2-32 的偶数）' },
   errorValues: { type: 'array', items: { type: 'integer' }, description: 'info:rscode 注入错误的幅值（缺省全 1）' },
 } as const
+
+/**
+ * 参数名白名单（模块级常量）。
+ *
+ * 原实现写在 `execute` 里：`new Set(Object.keys(PARAMETER_SPEC))` ——
+ * 每次调用都重新枚举 686 个键并建 Set，实测 cpu-prof 里
+ * `execute@lib/tool.js` 自耗时占 18%（这部分就是它 + 后续字符串拼接）。
+ * 参数表在模块加载后就不再变，提到模块级建一次即可。
+ */
+const KNOWN_PARAM_KEYS: ReadonlySet<string> = new Set(Object.keys(PARAMETER_SPEC))
 
 /** 插件名。 */
 const PLUGIN_NAME = 'dsh-math-calculator'
@@ -1330,8 +1342,19 @@ export const mathExecuteTool = {
      * 「value is not lossless JSON」——表现为「整个工具崩了、错误还读不出」。
      * 实测 R48 的 ledger 致命错误就是这个（parts[i].note 缺省时被赋 undefined）。
      * 在出口统一清理，比在 60 多个 op 里各修一次可靠。
+     *
+     * ## 为什么通常是空操作（2026-12-13）
+     *
+     * 主通道（新实现）的值已经过 `toJsonValue`，它现在自己就丢弃 `undefined` 键、
+     * 把数组里的 `undefined` 转 `null`——与这里的语义逐条相同。所以对绝大多数调用，
+     * 下面这趟递归只是又走一遍同样的树（实测占该 operation 的 20%）。
+     * 保留它是为了兜住不走 `toJsonValue` 的分支（单位管道、老入口、批量汇总），
+     * 那些路径的值是直接拼出来的。
+     *
+     * 判据用 `isCleanJsonValue`——`toJsonValue` 返回的树登记在弱集合里，查一次是 O(1)，
+     * 不再为「已知干净」的值走第二遍深拷贝。
      */
-    if (result.value !== undefined) {
+    if (result.value !== undefined && !isCleanJsonValue(result.value)) {
       result = { ...result, value: stripUndefined(result.value) as never }
     }
     /**
@@ -1340,8 +1363,7 @@ export const mathExecuteTool = {
      * 只提示不报错：拼错的参数仍可能是别的 op 的合法键。
      */
     const rawArgsUnknown = (args ?? {}) as Record<string, unknown>
-    const knownKeys = new Set(Object.keys(PARAMETER_SPEC))
-    const ignoredKeys = Object.keys(rawArgsUnknown).filter((key) => !knownKeys.has(key) && rawArgsUnknown[key] !== undefined)
+    const ignoredKeys = Object.keys(rawArgsUnknown).filter((key) => !KNOWN_PARAM_KEYS.has(key) && rawArgsUnknown[key] !== undefined)
     if (ignoredKeys.length > 0) {
       const ignoredText = '这些参数名认不出来，已被忽略：' + ignoredKeys.join(', ') + '。可用参数见工具 schema，或 `{operation:"help"}` 查用法。'
       result = { ...result, notice: result.notice !== undefined && result.notice !== '' ? ignoredText + '\n' + result.notice : ignoredText }

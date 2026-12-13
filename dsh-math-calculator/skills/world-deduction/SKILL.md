@@ -44,6 +44,8 @@ whenToUse: 用户提到世界观、架空设定、推演、星球参数、重力
 | 单条公式 | `formula` | `formula` + `params`（单位可写 "300 K"）；反解用 `solveFor`+`targetValue` |
 | 多条公式 / 链传导 / 结构图 | `formulas` | `query:"chain"（或 "neighbors" / "graph"）`，或 `formulas:[...]` 批量 |
 | 公式参数表 | `formula-table` | 不传参看全表 |
+| 公式检索（字面+语义） | `formulas` | `query:"关键词"`；口语长句也能命中，语义未就绪时静默退回纯字面 |
+| 公式去重 | `formulas` | `query:"dedup"`；结构层确定重复 / 语义层疑似分开报，`dedupThreshold` 调阈值（默认 0.92）、`dedupIds` 限定范围；脚本 `npm run dedup:formulas` 同一实现 |
 | 单位换算 / 量纲体检 | `units` / `units_audit` | `unitFrom`/`unitTo`/`unitValue`；`claims` |
 | 账本闭合 / 收支 / 口径冲突 / 区间 / 方案对比 | `ledger` / `balance` / `consistency` / `interval` / `compare` | 分项；冲突判据 ≥10% 或 ≥2 倍 |
 
@@ -60,7 +62,7 @@ whenToUse: 用户提到世界观、架空设定、推演、星球参数、重力
 省略 `query` 取全部 74 项；按能力名/说明/领域做子串匹配，命中 0 项会提示换词。
 
 - 常驻进程：首调约 1 s，之后 4~7 ms。表达式过 AST 白名单（非 `eval`），属性访问与 `__import__` 会被拒。
-- 不装内核也能用：内置 922 条公式照常工作。integrate/differentiate/simplify/solve 自动回退内置（notice 说明）；其余报 `unavailable`，不硬猜。
+- 不装内核也能用：内置 1081 条公式照常工作。integrate/differentiate/simplify/solve 自动回退内置（notice 说明）；其余报 `unavailable`，不硬猜。
 - 参数形态按类分：符号类给 `expr`；数值类给 `data`/`matrix`/`vars`/`bracket`/`system`，不是 `expression`。
 - 能力名单与坑见 [reference/kernel-capabilities.md](reference/kernel-capabilities.md)（只列名字，参数一律现查）。
 ### derive：推演与对账
@@ -92,6 +94,8 @@ whenToUse: 用户提到世界观、架空设定、推演、星球参数、重力
 | 历法推导 / 换算 / from-world | `astro` | `action:"calendar"（或 "calendar-convert" / "world-calendar"）` |
 | 观测精度 → 科技 | `astro` | `action:"tech"` + `{device,precision}` |
 | 气候模型外推自证 | `astro` | `action:"solar-validation"`（金星判适用范围外） |
+
+历法两个易错：`rotationHours` 是**恒星日**（地球 23.9344696），本地日由它换算出太阳日（→24.0000 h，一年 365.2422 天）；月分三个口径——`lunarMonthDays` 输入原样 / `siderealMonthDays` 恒星月 27.32 / `synodicMonthDays` 朔望月 29.53（历法用它）。`moonPeriodDays` 按朔望月理解，给 `moonSemiMajorAu` 才走开普勒得恒星月，混用会把一年算成 11.37 个月。
 
 ### manage / 工作区（详见 reference）
 
@@ -136,8 +140,8 @@ world           星球参数 → 体感画像（重力/昼夜/气候/天空/生�
   ↓ brief:true 时只给 296 字符摘要（省 93%）
 derivation      接着往下推：敏感度/结论翻转/逆推校准/相图
   ↓ 29 个子命令
-formula         要具体数值时调公式（922 条，params/overrides 改参数；solveFor 可反解）
-  ↓ query:"sys" 可看 22 条推演链怎么连
+formula         要具体数值时调公式（1081 条，params/overrides 改参数；solveFor 可反解）
+  ↓ query:"sys" 可看 28 条推演链怎么连
 ```
 
 **关键**：`world` 只给「这个世界长什么样」，不给「所以会怎样」。后者要接 `derivation` 与 `formula`。
@@ -232,7 +236,7 @@ world_state check 悬空引用 / 引用已废弃 / 同主题多版本
 上面只给流程与判据。**具体字段、参数、子命令清单在工具内**：
 
 ```
-{operation:"help"}                        能力目录（78 节带简介；含 pipeline/route/verify 细则）
+{operation:"help"}                        能力目录（81 节带简介；含 pipeline/route/verify 细则）
 {operation:"help", helpTopic:"world"}     星球参数字段表（20+ 个带默认值）
 {operation:"help", helpTopic:"evaluate"}  函数清单与语法
 {operation:"help", helpQuery:"账本对不上"} 按任务描述搜（不用记 key）

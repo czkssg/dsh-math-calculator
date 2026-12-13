@@ -24,7 +24,8 @@ async function run(args) { return tool.execute(args, {}) }
 console.log('-- 1. 地月耦合 --')
 {
   const e = calMod.deriveCalendar({ moonSemiMajorAu: 0.00257, planetMassEarth: 1 })
-  assert('★ 地月 a=0.00257 → 恒星月约 27.4 天', Math.abs((e.lunarMonthDays ?? 0) - 27.46) < 0.3, String(e.lunarMonthDays))
+  assert('★ 地月 a=0.00257 → 开普勒恒星月 27.46 天（本地日）', Math.abs((e.lunarMonthDays ?? 0) - 27.4585) < 0.01, String(e.lunarMonthDays))
+  assert('★ 同时给出朔望月 29.69 天', Math.abs((e.synodicMonthDays ?? 0) - 29.6906) < 0.01, String(e.synodicMonthDays))
   assert('仍判阴阳历', e.calendarType.includes('阴阳历'), e.calendarType)
 }
 
@@ -38,7 +39,7 @@ console.log('-- 3. 经 tool（卫星半长轴）--')
 {
   const out = await run({ operation: 'astro', astro: { action: 'calendar', rotationHours: 24, orbitDays: 365.2422, obliquityDeg: 23.44, moonSemiMajorAu: 0.00257, planetMassEarth: 1 } })
   assert('★ calendar 接受 moonSemiMajorAu', out.ok === true && out.result.includes('太阴月'), out.result.slice(0, 120))
-  assert('月长来自开普勒（27.4 天）', out.result.includes('27.46') || out.result.includes('27.45'), out.result.slice(0, 200))
+  assert('恒星月来自开普勒（27.38 天）', out.result.includes('27.38'), out.result.slice(0, 200))
 }
 
 console.log('')
