@@ -181,7 +181,7 @@ export function runFormulaWeb(web: FormulaWeb, formulas: WebFormula[], query: We
       '',
       '  环样例：' + (web.meta?.sampleCycles ?? []).slice(0, 2).map((cycle) => cycle.join(' → ')).join('；'),
       '',
-      '★ 公式边只保留「输出组 == 输入组 + 量纲一致」的强边；弱相关在 formulas query:"neighbors"。',
+      '★ 公式边按物理量粗组名相连（同组即连，含大量弱相关）；强边（输出量名 ↔ 参数量名匹配）在公式调用的上下游里优先排序并标注，弱相关不删、仅降噪。查单条用 formulas query:"web"。',
     ]
     return {
       result: lines.join('\n'),

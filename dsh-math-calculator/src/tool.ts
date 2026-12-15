@@ -722,6 +722,11 @@ const PARAMETER_SPEC = {
   asciiWidth: { type: 'number', description: 'world-map：ASCII 宽度（默认 120，20–240）' },
   asciiHeight: { type: 'number', description: 'world-map：ASCII 高度（默认 宽度/2，10–160）' },
   focusRegions: { type: 'json', description: 'world-map：自定义重点区域 [{name,x,y,radius,detail}]（detail=子图列数，越大越细；替代自动检测）' },
+  vertical: { type: 'string', description: 'world-map：垂向多层档位 none/default/full（默认 default：地下 8 层与空中 6 层 1/4 分辨率 + 矿产标记；full 另含球壳 6 层与更高分辨率）' },
+  verticalLayers: { type: 'json', description: 'world-map：垂向各层数量 {underground,air,shells}（默认 8/6/6；给 shells 即生成球壳）' },
+  focusQuery: { type: 'json', description: 'world-map：局部高精度查询 {x,y,radius,zoom,layers}（给坐标就从 1024×512 锚点场按 zoom 倍重采该窗口，不重生成全图；返回 focusQuery.ascii 与地下剖面，默认 32 层）' },
+  verticalPoint: { type: 'json', description: 'world-map：单点垂向查询 {x,y,layers}（返回 vertical.point：地层列岩性/深度 + 空中各层高度/压力/温度/密度）' },
+  maxElevationM: { type: 'number', description: 'world-map：地形抬到海拔用的最大高程 m（默认 2500，与 grid-climate 同口径）' },
   timezoneMinutes: { type: 'integer', description: 'astro rise-set：时区偏移分钟（UTC+8=480）；不给则按经度推算' },
   earthNode: { type: 'string', description: 'world-map：真实地球历史节点（medieval / pre-ww1 / pre-ww2 / cold-war）——按真实国界填充' },
   format: { type: 'string', description: 'world-map：earthNode 的输出格式；省略=文本地图（给 AI 读），传 svg 才出矢量（体积大）' },
@@ -1367,6 +1372,18 @@ export const mathExecuteTool = {
     if (ignoredKeys.length > 0) {
       const ignoredText = '这些参数名认不出来，已被忽略：' + ignoredKeys.join(', ') + '。可用参数见工具 schema，或 `{operation:"help"}` 查用法。'
       result = { ...result, notice: result.notice !== undefined && result.notice !== '' ? ignoredText + '\n' + result.notice : ignoredText }
+      /**
+       * §7.6：`derivation` 的未知参数提示前置到 **result 正文首行**。
+       *
+       * 推演调用的输出是一段长文本，参数写错时提示只落在 notice 末尾的小字里，
+       * 调用方几乎看不见（实测：`derivation civilization + mapWidht/worldMap` 的
+       * 提示就在 1907 字符正文之外的 notice）。这里只对 derivation 加这一份正文前缀，
+       * 其它 operation 保持原样——全局塞进正文会破坏已有断言（r75 要求非 derivation
+       * 的 result 不含「认不出来」）。
+       */
+      if (result.operation === 'derivation' && typeof result.result === 'string' && result.result.trim() !== '') {
+        result = { ...result, result: ignoredText + '\n' + result.result }
+      }
     }
     /** 自动入库：给 saveAs 就把结果写进统一数据层（失败不影响返回）。 */
     const rawSaveArgs = (args ?? {}) as Record<string, unknown>

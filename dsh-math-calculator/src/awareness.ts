@@ -30,22 +30,8 @@ import { loadWorkspaceFile, workspaceDirectory } from './io/workspace-store.js'
 import { existsSync, readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { FORMULA_COUNT } from './core/formula-count.js'
 import { buildBriefPlaybook, buildPlaybook } from './playbook.js'
-
-/**
- * 公式条数（系统提示里显示）。
- *
- * 阶段 2 删了老 `formulas.ts`；现在从 `src/data/formulas.json` 读，
- * 与真正的公式库同源，避免「提示里的数字落后于库」。
- */
-const FORMULA_COUNT = (() => {
-  try {
-    const data = JSON.parse(readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'src', 'data', 'formulas.json'), 'utf8'))
-    return Array.isArray(data) ? data.length : 0
-  } catch {
-    return 0
-  }
-})()
 
 /** 提示档位。 */
 export type PromptMode = 'off' | 'brief' | 'full'
@@ -130,7 +116,7 @@ export const TOOL_DESCRIPTION = [
    * 关键是**必须告诉 AI 这个两步动作存在**，否则它会以为 help 只给目录、
    * 或者干脆不去查 —— 那功能就等于不存在。
    */
-  '某功能不确定怎么用 → help 看目录（78 节带简介），再 helpTopic:"world" 取该节全文。',
+  '某功能不确定怎么用 → help 看目录（81 节带简介），再 helpTopic:"world" 取该节全文。',
   '',
   '读输出：[精确]/[标度]/[量级]/[仅方向] 是可信度标签，引用时保留；',
   '【跨模块一致性】✗ 先修正设定；【模型可信度】标出哪些数是地球标定。',
@@ -357,7 +343,7 @@ export function suggestOperation(text: string, operation: string): string | unde
   }
   /** ②c 微积分三分：导数 / 积分 / 代数变形。 */
   if (has(/求导|导数|微分|derivative|d\/dx/i)) return '看起来要**求导**。用 operation:"derivative" + expression + variable。'
-  if (has(/积分|integral|∫|原函数/i)) return '看起来要**积分**。用 operation:"integral"（定积分给 from/to）。'
+  if (has(/积分|integral|integrate|∫|原函数/i)) return '看起来要**积分**。用 operation:"integral"（定积分给 from/to）。'
   if (has(/化简|展开|simplify|expand/i)) return '看起来要**代数化简/展开**。用 operation:"simplify" 或 "expand"。'
   if (has(/因式|求根|roots/i)) return '看起来要**求根**。用 operation:"roots"（给多项式系数）。'
   /** ②d 线代：特征值优先于一般矩阵运算。 */

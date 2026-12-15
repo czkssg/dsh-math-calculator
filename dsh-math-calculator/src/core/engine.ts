@@ -25,7 +25,7 @@
  * @module dsh-math-calculator/core/engine
  */
 
-import { create, all, type MathJsInstance } from 'mathjs'
+import { create, all, type MathJsInstance } from './mathjs.js'
 import { readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -38,6 +38,7 @@ import { rebindDefaults } from './units-default-rebind.js'
 import { registerSiUnits } from './units-si-registry.js'
 import { rankOf, nullspaceOf, singularValuesOf, factorizeInt, makeNsolve } from './numeric.js'
 import { registerCustomUnit, type CustomUnit } from './units-custom.js'
+import { erf } from './stats.js'
 import { loadCustomUnits } from './units-custom-store.js'
 import { writeDiagLog } from './run-log.js'
 
@@ -70,6 +71,38 @@ const MAX_PAREN_DEPTH = 200
  * **替换顺序很重要**：长词优先（`平方公里` 必须在 `平方` 与 `公里` 之前），
  * 否则会被拆错。老代码在这里出过 `公里` 被拆成 `公` + `里` 的 bug。
  */
+/**
+ * 汉字字符检测（U+4E00–U+9FFF）。
+ *
+ * 提到模块级是为了让热点路径共用同一个字面量正则对象：
+ * 每次调用现写 `/[\u4e00-\u9fa5]/` 会新建 RegExp 对象（虽小，但在
+ * 每调用都要跑的归一函数里是白扔的分配）。
+ */
+const CJK_CHAR = /[\u4e00-\u9fa5]/
+
+/**
+ * 别名表**可能匹配**的最小前提：文本含汉字，或含长英文词。
+ *
+ * ## 为什么可以用它跳过大表扫描（2026-12-13 性能）
+ *
+ * 全量别名键实测 **820 条**（手写 225 + 数据表自动 735，去重后 820），
+ * 按字符类分只有三类：
+ *
+ * | 类别 | 条数 | 例 |
+ * |---|---|---|
+ * | 含汉字 | 665 | `里`、`平方公里`、`吨标煤` |
+ * | 长英文（≥5 字母，或两词全称） | 154 | `meter`、`metric ton`、`nautical mile` |
+ * | 短英文 / 兼容符号 | 1 + 5 | `yr`、`㎡` `㎢` `㎝` `㎜` `㎞` |
+ *
+ * 前两类之外只剩 `yr`（2 字母）和 5 个 U+33xx 兼容符号。
+ * 所以判据取「含汉字 **或** 含 `[A-Za-z][A-Za-z0-9_]{4,}` 或两词全称
+ * **或** 含那 6 个例外字符」，即可覆盖全部 820 条，无遗漏。
+ *
+ * ⚠ 这是**充分条件**而非充要条件：命中不代表一定替换（还要过前文/后边界判定），
+ * 但**不命中就一定不会替换** —— 早退只跳过「注定无命中」的扫描。
+ */
+const ALIAS_MAY_MATCH = /[\u4e00-\u9fa5]|[\u3300-\u33ff]|[A-Za-z][A-Za-z0-9_]{4,}|[A-Za-z][A-Za-z0-9_]{2,} [A-Za-z][A-Za-z0-9_]{2,}|\byr\b/
+
 const CJK_UNIT_ALIASES: Array<[string, string]> = [
   /**
    * ## ⚠ 市制必须放在最前面
@@ -287,20 +320,50 @@ let AUTO_CJK_ALIASES: Array<[string, string]> | null = null
 const SANITIZED_UNIT_NAMES = new Map<string, string>()
 
 /**
+ * 还原用的合并正则与对照表（懒建一次）。
+ *
+ * 起先每调用一次就复制、排序整张表，再给每个名字编译一条正则、跑一遍 replace
+ * （实测 221 μs/次，单位换算每次都走这里）。表在建库完成后不再变化，
+ * 所以合并成一条 alternation 正则、配套一张只读表，建一次就够了。
+ */
+let SANITIZED_RESTORE: { regex: RegExp; names: Map<string, string> } | null = null
+
+/**
+ * 把一段文本里的字符转义成正则字面量。
+ *
+ * @param text - 原文
+ * @returns 可安全拼进正则的文本
+ */
+function escapeRegExpText(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, (hit) => '\\' + hit)
+}
+
+/**
+ * 取（或建）还原用的合并正则；表空时返回 null。
+ *
+ * 长的名字排在前面，`rad_dose` 才不会被 `rad` 先截掉。
+ *
+ * @returns 合并正则与对照表
+ */
+function sanitizedRestoreRule(): { regex: RegExp; names: Map<string, string> } | null {
+  if (SANITIZED_UNIT_NAMES.size === 0) return null
+  if (SANITIZED_RESTORE !== null && SANITIZED_RESTORE.names.size === SANITIZED_UNIT_NAMES.size) return SANITIZED_RESTORE
+  const keys = [...SANITIZED_UNIT_NAMES.keys()].sort((a, b) => b.length - a.length)
+  const regex = new RegExp('(?<![A-Za-z0-9])(?:' + keys.map(escapeRegExpText).join('|') + ')(?![A-Za-z0-9])', 'g')
+  SANITIZED_RESTORE = { regex, names: new Map(SANITIZED_UNIT_NAMES) }
+  return SANITIZED_RESTORE
+}
+
+/**
  * 把清洗过的单位名还原成数据表原名（整词匹配）。
  *
  * @param text - 渲染文本
  * @returns 替换后的文本
  */
 export function restoreSanitizedUnitNames(text: string): string {
-  if (SANITIZED_UNIT_NAMES.size === 0) return text
-  let out = text
-  const names = [...SANITIZED_UNIT_NAMES.entries()].sort((a, b) => b[0].length - a[0].length)
-  for (const [safe, name] of names) {
-    const pattern = new RegExp('(?<![A-Za-z0-9])' + safe + '(?![A-Za-z0-9])', 'g')
-    out = out.replace(pattern, name)
-  }
-  return out
+  const rule = sanitizedRestoreRule()
+  if (rule === null) return text
+  return text.replace(rule.regex, (hit: string) => rule.names.get(hit) ?? hit)
 }
 
 function registerDataUnits(math: MathJsInstance): void {
@@ -498,6 +561,24 @@ function autoCjkAliases(): Array<[string, string]> {
 }
 
 /**
+ * 按「最长优先」排好序的别名表（进程内建一次）。
+ *
+ * 表本身由 `CJK_UNIT_ALIASES`（手写 225 条）+ `autoCjkAliases()`
+ * （units.json 自动补 735 条）拼成，都是模块级常量，进程内不会变。
+ *
+ * @returns 按键长度降序的 [别名, 目标] 列表
+ */
+function SORTED_UNIT_ALIASES(): Array<[string, string]> {
+  if (SORTED_ALIASES_CACHE === null) {
+    SORTED_ALIASES_CACHE = [...CJK_UNIT_ALIASES, ...autoCjkAliases()].sort((a, b) => b[0].length - a[0].length)
+  }
+  return SORTED_ALIASES_CACHE
+}
+
+/** `SORTED_UNIT_ALIASES()` 的缓存（null = 还没建）。 */
+let SORTED_ALIASES_CACHE: Array<[string, string]> | null = null
+
+/**
  * 把表达式里的中文/历史单位写法归一成 mathjs 认识的形式。
  *
  * 处理顺序（每一步都有踩坑记录，不要随意调换）：
@@ -572,8 +653,28 @@ export function normalizeUnits(source: string): string {
    * 手写表继续保留（它带更准的映射，如 `里 → cnli` 而非 `li`），
    * 但**缺的那些从 units.json 自动补**：中文别名 → 该单位的英文 name。
    * 这样以后 units.json 加条目，这里自动跟上，不用再手工维护两份。
+   *
+   * ## ★ 表只建一次（2026-12-13 性能）
+   *
+   * 这里原先**每次调用都重排 820 条**（`[...a, ...b].sort(...)`）。
+   * `sort` 在 820 条上是 O(n log n) 比较 + 新建两个数组 + 一次 spread，
+   * 实测单次约 40us —— 对一个纯 ASCII 表达式（`1+1`）来说全是白花的。
+   * 输入表在进程内不变（`autoCjkAliases()` 自带 `AUTO_CJK_ALIASES` 缓存），
+   * 所以提到模块级 `SORTED_UNIT_ALIASES` 惰性建一次即可。
    */
-  const sorted = [...CJK_UNIT_ALIASES, ...autoCjkAliases()].sort((a, b) => b[0].length - a[0].length)
+  const sorted = SORTED_UNIT_ALIASES()
+
+  /**
+   * ## ★ 命中不了就别扫（2026-12-13 性能）
+   *
+   * 820 条别名全部含汉字、长英文词、`yr` 或 U+33xx 兼容符号（判据见
+   * `ALIAS_MAY_MATCH` 的注释）。文本一个都不含时，下面这层
+   * `while × for` 双重循环（O(字符数 × 820)）**不可能替换任何东西**。
+   *
+   * 实测：`1 N to lbf` 的别名扫描占 `normalizeUnits` 总耗时的 99%
+   * （229.5us → 2.4us）。跳过它行为完全不变，因为「不命中就不改」。
+   */
+  if (!ALIAS_MAY_MATCH.test(source)) return source
 
   while (i < source.length) {
     let matched = false
@@ -731,6 +832,25 @@ function normalizeEraUnitsInText(source: string): string {
    * ```
    */
   if (/erau[A-Z]/.test(source)) return source
+  /**
+   * ## ★ 不含汉字就必然匹配不到（2026-12-13 性能）
+   *
+   * 本函数**全部**的匹配目标都是汉字：
+   *
+   * - `ERAS`（商/周/秦汉/汉…）≈ 41 个朝代词，全是汉字；
+   * - `UNITS`（尺/里/丈/步…）≈ 118 个单位名，全是汉字；
+   * - `ERA_ALIAS_KEYS()` 的 833 条别名（`清营造尺`/`@default@商尺`…）**实测非汉字键 0 条**。
+   *
+   * 三者拼出约 1.4 万种「朝代 + 单位」写法，任一命中都要求文本含汉字。
+   * 所以纯 ASCII 输入（`1 N to lbf`、`sqrt(2)`、公式的 `a*b/c`）**可以直接返回**。
+   *
+   * 这一条是性能改造的关键：本函数原先对**每个**表达式都跑完
+   * 1.4 万次 `includes` + 833 次整词替换，实测单次约 1000us，
+   * 占 `evaluate` 总耗时的 41.5%（cpu-prof 20000 次调用，
+   * 见 `normalizeEraUnitsInText` 自耗时 23172/55875 样本）。
+   * 加这一行后同一路径降到 0.1us，且**行为完全不变**。
+   */
+  if (!CJK_CHAR.test(source)) return source
   const ERAS = [
     // 中国
     '商', '周', '秦汉', '汉', '三国', '晋', '南北朝', '隋', '唐', '宋', '元', '明', '清', '民国', '现代',
@@ -887,6 +1007,44 @@ function registerMatrixHelpers(math: MathJsInstance): void {
     math.import({ nsolve: makeNsolve((text: string) => math.parse(text)) }, { override: true })
   } catch {
     /* 同上 */
+  }
+}
+
+/**
+ * 补上 mathjs **没有但用户一定会写**的数学写法。
+ *
+ * ## 为什么必须补
+ *
+ * help 的「常见语法」写「ln(10) 能直接写」，但 mathjs **只有 log、没有 ln**：
+ *
+ * ```
+ *   math.evaluate('ln(10)')  →  Undefined function ln
+ *   math.evaluate('log(10)') →  2.302585092994046
+ * ```
+ *
+ * 而 mathjs 的 `log` 本身就是**自然对数**（`log10`/`log2` 才是别的底）。
+ * 教材、编程语言（Python/R/JS 的 Math.log）里 `ln` 一律指自然对数，
+ * 所以这不是「用户写错」，是引擎缺个别名。
+ *
+ * 这是踩坑表「提示词承诺未验证」的同类问题：文档里写了、实测失败，
+ * 只能补实现或改文档——补实现更符合用户预期。
+ *
+ * 只加别名、不改既有函数语义：`log` 仍是自然对数，`log10`/`log2` 不动。
+ *
+ * @param math - mathjs 实例
+ */
+function registerMathAliases(math: MathJsInstance): void {
+  try {
+    math.import({ ln: math.log }, { override: true })
+  } catch (error) {
+    /* 同名已存在或只读时忽略，但 debug 下留痕 */
+    if (process.env['DSH_MATH_CALC_LOG'] === 'debug') {
+      writeDiagLog({
+        source: 'engine',
+        level: 'warn',
+        message: '注册 ln 别名失败：' + (error instanceof Error ? error.message : String(error)),
+      })
+    }
   }
 }
 
@@ -1085,6 +1243,28 @@ export function createEngine(): Engine {
    * 是 mathjs 内置的，所以只有这几个要自己补。
    */
   registerMatrixHelpers(math)
+  /**
+   * 补 `ln` 等 mathjs 缺失的常用写法（help 已承诺可直接写）。
+   * 位置紧跟矩阵函数：同样走 `math.import`，必须在删 `import` 之前。
+   */
+  registerMathAliases(math)
+  /**
+   * 注册 BigNumber 可用的 `erf`（§7.6）。
+   *
+   * mathjs 内置的 `erf` 是 typed-function，签名只收 `number`；引擎以
+   * `number: 'BigNumber'` 建实例，于是 `erf(...)` 在 BigNumber 参数下直接报
+   * `Unexpected type of argument ... actual: BigNumber`（且被包成 syntax 错误，
+   * 提示语把责任推给参数值）。这里用 stats.ts 的 Abramowitz-Stegun 实现覆盖注册，
+   * 入参先经 `math.number` 收敛成 double——erf 本身是实数函数，double 精度（~1e-7）
+   * 对它够用，与公式结果口径一致。
+   *
+   * 位置必须在 `delete math.import` 之前，与矩阵函数/别名同一组。
+   */
+  try {
+    math.import({ erf: (x: never) => math.bignumber(erf(math.number(x as unknown as number))) }, { override: true })
+  } catch {
+    /* 注册失败不阻断引擎：保留 mathjs 原生 erf，至少不新增错误 */
+  }
   /**
    * 注册**英制工业与市制细分**单位。
    *
