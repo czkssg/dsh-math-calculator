@@ -2,6 +2,35 @@
 
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 与 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+### 修复与新增：world-map 参数契约加固 + 生态层接出（P2 / P1）
+
+按 `docs/完整世界推演_能力盘点与方案_2026-12-13.md` 第 3 批推进。
+
+**P2 参数契约**（`src/dispatch.ts`）：`world-map` 的参数直接决定网格大小与耗时，此前拼错的键（`mapWidht`）或嵌套结构（`worldMap`）被**静默忽略**——`ok=true` 但按默认值算，调用方以为生效。现在该分支加**白名单校验**：白名单外且非 `undefined` 的键明确抛 `unknown_argument`，拒绝提示点名参数；工具级全局键（`precision`/`displayPrecision`/`saveAs` 等）走独立豁免，合法调用不被误拒。守护 `test-v3/r209-world-map-param-contract.mjs`（13 项全绿）。
+
+**P1 生态层**（`src/features/deduction/biome.ts`、`grid-climate.ts`、`ecosystem.ts`、`world-map.ts`）：`climate:true` 时，把逐格算出的温度/降水/海拔用 Whittaker 式分类做成**生物群落**（biome），并接上能量金字塔，让「生物群落」「承载力」这类生态问可算。此前逐格气候数据算完只留分区摘要就丢弃。
+
+1. `biome.ts` 新建 16 种群落与标定 NPP（`classifyBiome` / `biomeNppKgC`），按温度×降水×海拔分类。
+2. `grid-climate.ts` 逐格算 biome 并按纬度权重统计 `biomeShare`。
+3. `ecosystem.ts` 抽出 `nppToCapacity`（NPP→承载力后半段）与 `ecosystemFromInsolation`（给能量直接算+判定），`ecosystemFromWorld` 复用同一套口径。
+4. `world-map.ts` 气候摘要新增 biome / biomeShare / biomes（每群落 NPP 与最大承载人口）/ ecosystem；输入接 `starMass` / `orbitAU` / `albedo`，全球生态承载力随恒星与轨道位置单调变化。
+5. `dispatch.ts` 白名单补 `starMass`/`orbitAU`/`albedo`，气候文本补生物群落与生态承载力行。
+
+守护：`test-v3/r210-world-map-biome-ecosystem.mjs`（19 项全绿）；tsc / doccheck / preflight 全绿。
+
+### 修复：§7.4 formula-web 量名噪音降噪 + §7.6 两条半修（v15）
+
+按 `docs/剩余工作清单.md` §7.9 第 4 项推进。
+
+**§7.4 量名噪音**（`src/features/formulas/web-context.ts`、`web.ts`）：公式网的连边此前**只按物理量粗组名相等**相连，数量/比率/金额/指数四个粗组各连出数万条边，默认输出里像 `momentum → fiscal_revenue.population` 这种量名不相干的占绝大多数，判别力很低。现改为**运行时判定强边**：上游公式 `output` 与下游参数 `quantity` 相等或互相包含（≥2 字）即为强边，强边优先排序、弱边在摘要里明确标注【粗组】；`value.web` **全量边不剪断**（既有消费与守护要求下游非空），只做降噪与标注。`web.ts` 同步修正「公式边只保留强边」的不实声明。
+
+**§7.6 两条半修**：
+
+1. `awareness.ts` 积分正则补 `integrate`——`integrate(...)` 此前无提示，现与 `integral(...)` 给出一致的入口提示。
+2. `src/core/engine.ts` 从 `stats.ts` 导入 Abramowitz-Stegun 的 `erf`，以 BigNumber 可接受的方式注册——此前 `1/2*pi^(1/2)*erf(1)` 直接报 `syntax`（mathjs typed-function 对 BigNumber 签名不匹配），现可正常求值（≈0.7468241328）。
+3. `src/tool.ts` 仅对 `derivation` 把未知参数提示从 notice 末尾小字**前置到 result 正文首行**——推演输出是长文本，参数写错时提示几乎看不见；其它 operation 保持原样，不破坏已有断言。
+
+守护：`test-v3/r208-web-context-7-4-7-6.mjs`（28 项全绿）；tsc / doccheck / preflight / 全量测试全绿。
 ### 优化：world-map 改板块构造驱动地形 + 全链路性能改造（720×360 约 9~10 倍、体积 6.7 倍）
 
 按 `docs/完整世界推演_能力盘点与方案_2026-12-13.md` 第 2 批实施：把纯噪声地形换成板块构造驱动（斐波那契球面种子 + 最近两板块 + 汇聚造山/离散裂谷），同时把整条生成链路的重复付成本压掉。

@@ -83,6 +83,7 @@ import { runAstro } from './features/deduction/astro.js'
 import { runDocument } from './features/document/pdf.js'
 import { tryUnitPipeline } from './core/unit-pipeline.js'
 import { queryFormulas, type FormulaEntry } from './features/formulas/query.js'
+import { runDedup, renderDedup } from './features/semantic/dedup.js'
 import { runCurrency, type CurrencyFile } from './features/currency/currency.js'
 import { renderEarthMap, type EarthMapsFile } from './features/deduction/earth-maps.js'
 import { renderMapSvg } from './features/deduction/map-svg.js'
@@ -198,7 +199,7 @@ function exportMapFile(result: Record<string, unknown>, format: string, hint: st
   return file
 }
 /**
- * 新实现分发入口（64 个 operation）。
+ * 新实现分发入口（69 个 operation）。
  *
  * @param operation - operation 名（已归一）
 /**
@@ -613,9 +614,45 @@ export function dispatchNew(operation: string, rawArgs: Record<string, unknown>)
     delete rest['op']
     return dispatchNew(inner, rest)
   }
-  const worldDeps = {
-    constants: constantsTable(),
-    starClasses: dataOf<Array<Record<string, unknown>>>('stars', 'stars.json', []) as never,
+  /**
+   * 区间端点类型门禁（2026-12-15）：from / to 只认有限数字。
+   *
+   * 旧行为：`typeof args['from'] === 'number' ? ... : undefined` —— 传字符串 "0" 被当成没给，
+   * integral 会静默退回不定积分（还带 + C）、ode 静默用默认 0..1，ok=true 看不出参数没生效。
+   * 现在明确报 invalid_argument；impact 的 from 是节点名（字符串合法），不在此列。
+   */
+  if (operation === 'derivative' || operation === 'integral' || operation === 'simplify' || operation === 'expand' || operation === 'ode') {
+    for (const key of ['from', 'to']) {
+      const value = args[key]
+      if (value !== undefined && (typeof value !== 'number' || !Number.isFinite(value))) {
+        const shown = typeof value === 'string' ? '"' + value + '"' : String(value)
+        throw new CalcError(
+          'invalid_argument',
+          operation + ' 的 ' + key + ' 必须是数字（收到 ' + shown + '，类型 ' + (value === null ? 'null' : typeof value) + '）',
+          'from / to 是数值区间端点，请直接传数字（如 from: 0, to: 3），不要加引号；π 等常量请传数值（如 to: 3.141592653589793）。',
+        )
+      }
+    }
+  }
+  /**
+   * ## ★ worldDeps 必须惰性（2026-12-13 性能）
+   *
+   * 这两个值只有 `world` 一个分支用，但原先放在 switch **之前**，
+   * 于是**每个** operation（含 evaluate）都要付一次：
+   * `constantsTable()` 每次重建整张常量表（316 项 `Object.fromEntries`），
+   * cpu-prof 实测占 dispatchNew 自耗时的 4.52%。
+   *
+   * 改成按需取用（`worldDeps()` 内部仍有模块级缓存，不重复读盘）。
+   */
+  let worldDepsCache: { constants: Record<string, number>; starClasses: never } | null = null
+  const worldDeps = (): { constants: Record<string, number>; starClasses: never } => {
+    if (worldDepsCache === null) {
+      worldDepsCache = {
+        constants: constantsTable(),
+        starClasses: dataOf<Array<Record<string, unknown>>>('stars', 'stars.json', []) as never,
+      }
+    }
+    return worldDepsCache
   }
 
   switch (operation) {
@@ -648,7 +685,7 @@ export function dispatchNew(operation: string, rawArgs: Record<string, unknown>)
           )
         }
       }
-      const outcome = runWorld(args as WorldOpInput, worldDeps)
+      const outcome = runWorld(args as WorldOpInput, worldDeps())
       /** 把这次的世界参数记进工作区，供 derivation 等下游默认沿用。 */
       const remembered = rememberWorldInputs((outcome.value as { inputs?: unknown } | null)?.inputs)
       /**
@@ -717,7 +754,7 @@ export function dispatchNew(operation: string, rawArgs: Record<string, unknown>)
        * 拿到的是地球量级的结果且毫无提示。现在继承 + 声明来源，显式传参优先。
        */
       const inherit = withInheritedWorld(args)
-      return withNotice(runDerivation(inherit.args, worldDeps), inherit.note)
+      return withNotice(runDerivation(inherit.args, worldDeps()), inherit.note)
     }
 
     case 'topology': {
@@ -741,6 +778,33 @@ export function dispatchNew(operation: string, rawArgs: Record<string, unknown>)
     }
 
     case 'world-map': {
+      /**
+       * P2 参数契约：world-map 的参数直接决定网格大小与耗时，拼错的键
+       * （如 mapWidht）或嵌套结构（如 worldMap）会被静默忽略、ok=true
+       * 但实际按默认值算，调用方以为生效。这里对白名单外的键明确拒绝，
+       * 而不是只在 notice 里提示。
+       */
+      const WORLD_MAP_PARAM_KEYS: ReadonlySet<string> = new Set([
+        'worldTopology', 'planetRadiusKm', 'mapDistance', 'climate',
+        'mapSeed', 'seed', 'mapWidth', 'mapHeight', 'seaLevel', 'mountainScale',
+        'riverCount', 'nationCount', 'mineralDensity', 'edits',
+        'globalMeanK', 'greenhouseK', 'ascii', 'asciiWidth', 'asciiHeight',
+        'focusRegions', 'vertical', 'verticalLayers', 'focusQuery', 'verticalPoint',
+        'maxElevationM', 'earthNode', 'format', 'layers', 'colorOverrides',
+        'countryOverrides', 'earthEra', 'mapModel', 'modelName', 'export',
+        'svgWidth', 'viewBox', 'graticule', 'svgLabels', 'svgMinerals',
+        'starMass', 'orbitAU', 'albedo',
+      ])
+      /** 工具级全局键（不属 world-map 参数，但任何 operation 都可能带）。 */
+      const WORLD_MAP_GLOBAL_KEYS: ReadonlySet<string> = new Set(['operation', 'as', 'calls', 'precision', 'displayPrecision', 'saveAs', 'label', 'terse', 'expression'])
+      const worldMapUnknown = Object.keys(args).filter((key) =>
+        !WORLD_MAP_PARAM_KEYS.has(key) &&
+        !WORLD_MAP_GLOBAL_KEYS.has(key) &&
+        args[key] !== undefined
+      )
+      if (worldMapUnknown.length > 0) {
+        throw new CalcError('unknown_argument', 'world-map 不认识这些参数：' + worldMapUnknown.join(', '), 'world-map 的参数名拼错或嵌套了别的结构，会被静默忽略并按默认值算。可用参数见工具 schema。')
+      }
       /** 真实地球历史节点：默认输出**文本地图**（给 AI 读），需要矢量图才给 svg。 */
       if (typeof args['earthNode'] === 'string' && (args['earthNode'] as string).trim() !== '') {
         const borders = dataOf<BorderCountry[]>('earth-borders', 'earth-borders.json', [])
@@ -780,7 +844,7 @@ export function dispatchNew(operation: string, rawArgs: Record<string, unknown>)
       if (modelAction === 'save') {
         if (modelName === '') throw new CalcError('missing_params', 'mapModel 为 save 时需要 modelName', '例：{operation:"world-map", mapModel:"save", modelName:"北境地图", mapSeed:7}。')
         const snapshot: Record<string, unknown> = {}
-        for (const key of ['mapSeed', 'mapWidth', 'mapHeight', 'seaLevel', 'mountainScale', 'riverCount', 'nationCount', 'mineralDensity', 'worldTopology', 'planetRadiusKm', 'earthEra', 'asciiWidth', 'asciiHeight', 'edits', 'climate']) {
+        for (const key of ['mapSeed', 'mapWidth', 'mapHeight', 'seaLevel', 'mountainScale', 'riverCount', 'nationCount', 'mineralDensity', 'worldTopology', 'planetRadiusKm', 'earthEra', 'asciiWidth', 'asciiHeight', 'edits', 'climate', 'vertical', 'verticalLayers', 'verticalPoint']) {
           if (args[key] !== undefined) snapshot[key] = args[key]
         }
         const record = putRecord({ kind: 'map-model', name: modelName, payload: snapshot })
@@ -819,7 +883,11 @@ export function dispatchNew(operation: string, rawArgs: Record<string, unknown>)
         }
         return { result: earth.ascii, value: earthValue } as never
       }
-      const result = generateWorldMap({ topology: args['worldTopology'] === 'plane' ? 'plane' : 'sphere', planetRadiusKm: num(args, 'planetRadiusKm'), distance: args['mapDistance'] !== undefined ? (args['mapDistance'] as { from: { x: number; y: number }; to: { x: number; y: number } }) : undefined, width: num(args, 'mapWidth'), height: num(args, 'mapHeight'), seed: num(args, 'mapSeed') ?? num(args, 'seed'), seaLevel: num(args, 'seaLevel'), mountainScale: num(args, 'mountainScale'), riverCount: num(args, 'riverCount'), nationCount: num(args, 'nationCount'), mineralDensity: num(args, 'mineralDensity'), edits: Array.isArray(args['edits']) ? (args['edits'] as Array<Record<string, unknown>>).map((edit) => ({ x: Number(edit['x'] ?? 0), y: Number(edit['y'] ?? 0), ...(edit['height'] !== undefined ? { height: Number(edit['height']) } : {}), ...(edit['seaLevel'] !== undefined ? { seaLevel: Number(edit['seaLevel']) } : {}), ...(edit['nation'] !== undefined ? { nation: Number(edit['nation']) } : {}), ...(edit['mineral'] !== undefined ? { mineral: Number(edit['mineral']) } : {}) })) : undefined, climate: bool(args, 'climate') === true, globalMeanK: num(args, 'globalMeanK'), greenhouseK: num(args, 'greenhouseK'), ascii: bool(args, 'ascii') !== false, asciiWidth: num(args, 'asciiWidth'), asciiHeight: num(args, 'asciiHeight'), focusRegions: Array.isArray(args['focusRegions']) ? (args['focusRegions'] as Array<Record<string, unknown>>).map((region) => ({ ...(typeof region['name'] === 'string' ? { name: region['name'] } : {}), x: Number(region['x'] ?? 0), y: Number(region['y'] ?? 0), ...(region['radius'] !== undefined ? { radius: Number(region['radius']) } : {}), ...(region['detail'] !== undefined ? { detail: Number(region['detail']) } : {}) })) : undefined })
+      const verticalArg = typeof args['vertical'] === 'string' ? (args['vertical'] as 'none' | 'default' | 'full') : undefined
+      const verticalLayersArg = args['verticalLayers'] !== undefined ? (args['verticalLayers'] as { underground?: number; air?: number; shells?: number }) : undefined
+      const focusQueryArg = args['focusQuery'] !== undefined ? (args['focusQuery'] as { x: number; y: number; radius?: number; zoom?: number; layers?: number }) : undefined
+      const verticalPointArg = args['verticalPoint'] !== undefined ? (args['verticalPoint'] as { x: number; y: number; layers?: number }) : undefined
+      const result = generateWorldMap({ topology: args['worldTopology'] === 'plane' ? 'plane' : 'sphere', planetRadiusKm: num(args, 'planetRadiusKm'), distance: args['mapDistance'] !== undefined ? (args['mapDistance'] as { from: { x: number; y: number }; to: { x: number; y: number } }) : undefined, width: num(args, 'mapWidth'), height: num(args, 'mapHeight'), seed: num(args, 'mapSeed') ?? num(args, 'seed'), seaLevel: num(args, 'seaLevel'), mountainScale: num(args, 'mountainScale'), riverCount: num(args, 'riverCount'), nationCount: num(args, 'nationCount'), mineralDensity: num(args, 'mineralDensity'), edits: Array.isArray(args['edits']) ? (args['edits'] as Array<Record<string, unknown>>).map((edit) => ({ x: Number(edit['x'] ?? 0), y: Number(edit['y'] ?? 0), ...(edit['height'] !== undefined ? { height: Number(edit['height']) } : {}), ...(edit['seaLevel'] !== undefined ? { seaLevel: Number(edit['seaLevel']) } : {}), ...(edit['nation'] !== undefined ? { nation: Number(edit['nation']) } : {}), ...(edit['mineral'] !== undefined ? { mineral: Number(edit['mineral']) } : {}) })) : undefined, climate: bool(args, 'climate') === true, globalMeanK: num(args, 'globalMeanK'), greenhouseK: num(args, 'greenhouseK'), ascii: bool(args, 'ascii') !== false, asciiWidth: num(args, 'asciiWidth'), asciiHeight: num(args, 'asciiHeight'), focusRegions: Array.isArray(args['focusRegions']) ? (args['focusRegions'] as Array<Record<string, unknown>>).map((region) => ({ ...(typeof region['name'] === 'string' ? { name: region['name'] } : {}), x: Number(region['x'] ?? 0), y: Number(region['y'] ?? 0), ...(region['radius'] !== undefined ? { radius: Number(region['radius']) } : {}), ...(region['detail'] !== undefined ? { detail: Number(region['detail']) } : {}) })) : undefined, vertical: verticalArg, verticalLayers: verticalLayersArg, focusQuery: focusQueryArg, verticalPoint: verticalPointArg, maxElevationM: num(args, 'maxElevationM'), starMass: num(args, 'starMass'), orbitAU: num(args, 'orbitAU'), albedo: num(args, 'albedo') })
       const lines = ['═══ 全球地图（中等精度）═══', '']
       for (const note of result.notes) lines.push('  ' + note)
       /** 气候层：value 里有，文本也要给（否则用户以为没生成）。 */
@@ -827,7 +895,50 @@ export function dispatchNew(operation: string, rawArgs: Record<string, unknown>)
         lines.push('', '【气候层】')
         lines.push('  分区：' + Object.entries(result.climate.zoneShare).map(([zone, share]) => zone + ' ' + (share * 100).toFixed(0) + '%').join('；'))
         lines.push('  可耕率 ' + (result.climate.arableRatio * 100).toFixed(1) + '%（约 ' + Math.round(result.climate.arableKm2).toLocaleString('en-US') + ' km²）')
+        /** 生物群落：占比 + 每种 NPP 与最大承载人口（P1 生态层）。 */
+        if (result.climate.biomeShare !== undefined) {
+          lines.push('  生物群落：' + Object.entries(result.climate.biomeShare).map(([biome, share]) => biome + ' ' + (share * 100).toFixed(0) + '%').join('；'))
+          for (const entry of result.climate.biomes) {
+            lines.push('    · ' + entry.name + '：NPP ' + entry.nppKgC.toExponential(2) + ' kg C/yr，最大承载 ' + (entry.capacityPeople / 1e8).toFixed(1) + ' 亿人')
+          }
+        }
+        /** 全球生态承载力（能量金字塔）。 */
+        if (result.climate.ecosystem !== undefined) {
+          lines.push('  生态承载力：' + result.climate.ecosystem.verdict + '——' + result.climate.ecosystem.note + '（NPP ' + result.climate.ecosystem.netPrimaryProduction.toExponential(2) + ' kg C/yr）')
+        }
         for (const note of result.climate.notes) lines.push('  ' + note)
+      }
+      /** 垂向多层摘要（vertical !== none 才有）：每类只报层数/分辨率/体积，不把整张字符图贴进文本。 */
+      if (result.vertical !== undefined) {
+        const v = result.vertical
+        lines.push('', '【垂向多层 vertical=' + v.mode + '】')
+        if (v.underground !== undefined) {
+          lines.push('  地下 ' + v.underground.layers + ' 层（' + v.underground.width + '×' + v.underground.height + '，深度步长 ' + v.underground.depthStepM.toFixed(0) + ' m）：出露占比 ' + v.underground.exposedFraction.map((f) => (f * 100).toFixed(1) + '%').join(' / '))
+          lines.push('  图例：' + Object.entries(v.underground.legend).map(([k, label]) => k + '=' + label).join(' ') + '，. = 未出露')
+        }
+        if (v.air !== undefined) {
+          lines.push('  空中 ' + v.air.layers + ' 层（' + v.air.width + '×' + v.air.height + '，标高 H=' + v.air.model.scaleHeightM.toFixed(0) + ' m，层高系数 ' + v.air.layerFactors.map((f) => f + 'H').join('/') + '）：气压档位 ' + Object.entries(v.air.legend).map(([k, label]) => k + ' ' + label).join(' '))
+        }
+        if (v.shells !== undefined) {
+          lines.push('  球壳 ' + v.shells.layers + ' 层（' + v.shells.width + '×' + v.shells.height + '）：半径比 ' + v.shells.radiusRatios.map((r) => r.toFixed(2)).join('/') + '，可见陆面占比 ' + v.shells.visibleFraction.map((f) => (f * 100).toFixed(2) + '%').join(' / '))
+        }
+        if (v.topics !== undefined) lines.push('  专题：矿产逐格标记 mineralsPacked（' + v.topics.width + '×' + v.topics.height + '，' + v.topics.mineralsPacked.length + ' 字符；矿种 ' + v.topics.mineralKinds.join('/') + '）')
+        if (v.point !== undefined) {
+          const pt = v.point
+          lines.push('  单点 (' + pt.x + ',' + pt.y + ') 海拔 ' + pt.elevationM.toFixed(0) + ' m')
+          lines.push('  地层（岩性/深度 m）：' + pt.strata.map((sp) => sp.lithology + '@' + sp.depthM.toFixed(0)).join(' '))
+          lines.push('  空中（高度 m / 压力 Pa / 温度 K / 密度 kg/m³）：' + pt.altitude.map((ap) => ap.altitudeM.toFixed(0) + 'm ' + ap.pressurePa.toFixed(1) + 'Pa ' + ap.temperatureK.toFixed(1) + 'K ' + ap.densityKgM3.toFixed(4)).join('；'))
+        }
+      }
+      if (result.focusQuery !== undefined) {
+        const fq = result.focusQuery
+        lines.push('', '【局部高精度 focusQuery（' + fq.cols + '×' + fq.rows + '，zoom=' + fq.zoom + '，列密度 ' + fq.densityRatio.toFixed(2) + '×）】')
+        lines.push(fq.note)
+        lines.push('', fq.ascii)
+        if (fq.undergroundCrossSection !== undefined && fq.undergroundCrossSection.length > 0) {
+          lines.push('', '地下剖面（中心行，' + fq.undergroundCrossSection.length + ' 层；每层一行 RLE，decodeRleRows 解码）：')
+          for (let li = 0; li < fq.undergroundCrossSection.length; li += 1) lines.push('  L' + li + ' ' + fq.undergroundCrossSection[li])
+        }
       }
       if (result.ascii !== undefined) lines.push('', result.ascii)
       if (Array.isArray(result.focusMaps) && result.focusMaps.length > 0) {
@@ -1495,7 +1606,7 @@ export function dispatchNew(operation: string, rawArgs: Record<string, unknown>)
         throw new CalcError('missing_params', 'impact 需要 traceTarget（要查影响的量）', '例如 {operation:"impact", traceTarget:"建筑高度上限"}。')
       }
       const inherit = withInheritedWorld(args)
-      return withNotice(runDerivation({ derivation: 'impact', traceTarget: target, ...(inherit.args['world'] !== undefined ? { world: inherit.args['world'] } : {}) }, worldDeps), inherit.note)
+      return withNotice(runDerivation({ derivation: 'impact', traceTarget: target, ...(inherit.args['world'] !== undefined ? { world: inherit.args['world'] } : {}) }, worldDeps()), inherit.note)
     }
 
     case 'bodies': {
@@ -1592,6 +1703,15 @@ export function dispatchNew(operation: string, rawArgs: Record<string, unknown>)
       const callerScope = rec(args, 'variables') ?? {}
       let workspaceScope: Record<string, number> = {}
       try {
+        /**
+         * 每次 evaluate 都会读一次工作区（大多数工作区其实是空的）。
+         *
+         * 原实现每次都 `existsSync` + 可能 `readFileSync` + `JSON.parse`，
+         * 实测单次 21.6us，cpu-prof 里 `existsSync` 占 dispatchNew 自耗时的
+         * 19.68%。现在 `loadWorkspaceFile` 自己带进程内缓存（见
+         * src/io/workspace-store.ts），这里保持原有语义不变——
+         * 谁写了工作区谁负责让缓存失效。
+         */
         const wsName = typeof args['workspace'] === 'string' && (args['workspace'] as string).trim() !== '' ? (args['workspace'] as string).trim() : currentWorkspace()
         const ws = loadWorkspaceFile(wsName)
         if (ws.useWorkspaceVariables === true && ws.variables !== undefined) workspaceScope = ws.variables
@@ -1695,12 +1815,13 @@ export function dispatchNew(operation: string, rawArgs: Record<string, unknown>)
 
     case 'dist':
       if (typeof args['distribution'] !== 'string') {
-        throw new CalcError('missing_params', 'dist 需要 distribution（分布名）', '可用：normal / binomial / poisson / exponential / chisquare / t。')
+        throw new CalcError('missing_params', 'dist 需要 distribution（分布名）', '可用：normal / binomial / poisson / exponential / chisquare / t / normalinv / quantile。')
       }
       if (typeof args['x'] !== 'number' || !Number.isFinite(args['x'])) {
         throw new CalcError('missing_params', 'dist 需要 x（求值点）', '例如 {operation:"dist", distribution:"normal", params:[0,1], x:0}。')
       }
-      return toOutcome(distribution(args['distribution'], args['params'], args['x'], displayPrecisionOf(args)))
+      /** `data` 只有 `quantile` 用（经验分位数的数据来源），其余分布拿到它会报错。 */
+      return toOutcome(distribution(args['distribution'], args['params'], args['x'], displayPrecisionOf(args), args['data']))
 
     case 'regression':
       return toOutcome(regression(args['data'], args['dataY'], typeof args['degree'] === 'number' ? args['degree'] : 1))
@@ -1843,6 +1964,35 @@ export function dispatchNew(operation: string, rawArgs: Record<string, unknown>)
     case 'formulas': {
       /** 合并：query:"table" 走公式参数表（原 formula-table）。 */
       if (args['query'] === 'table') return dispatchNew('formula-table', args)
+      /**
+       * 语义去重：query:"dedup" 走库内自查（不检索、不返回公式，只报重复）。
+       *
+       * 放在 table 之后、entries 之前没有依赖问题——它自己取 entries。
+       * 阈值可从 args.threshold 覆盖（0~1），非数字时用默认 0.92。
+       */
+      if (args['query'] === 'dedup') {
+        const rawThreshold = args['dedupThreshold']
+        const dedupThreshold = typeof rawThreshold === 'number' && rawThreshold > 0 && rawThreshold <= 1
+          ? rawThreshold
+          : undefined
+        /**
+         * 限定范围（dedupIds）：只在这些 id 之间比较。
+         *
+         * 参数名不叫 ids/threshold——这两个名字在 tool.ts 里已被别的 operation 占用
+         * （threshold 是阈值判断的对象参数），复用会让调用方传 0.88 直接报类型错。
+         */
+        const rawIds = args['dedupIds']
+        const dedupIds = Array.isArray(rawIds)
+          ? rawIds.filter((x): x is string => typeof x === 'string' && x.length > 0)
+          : null
+        const dedupEntries = formulaEntries()
+        const nameById = new Map<string, string>()
+        for (const entry of dedupEntries) nameById.set(entry.id, entry.name)
+        return runDedup(dedupEntries, dedupThreshold, dedupIds).then((report) => toOutcome({
+          result: renderDedup(report, (id) => nameById.get(id) ?? id),
+          value: report,
+        })) as never
+      }
       const entries = formulaEntries()
       /**
        * 批量公式：逐条调用（一条失败不影响其它条）。
@@ -1955,7 +2105,15 @@ export function dispatchNew(operation: string, rawArgs: Record<string, unknown>)
         }
         return toOutcome(evaluateSystem(buildEngine(), entries, system, initial, displayPrecisionOf(args)))
       }
-      return toOutcome(queryFormulas(entries, query, typeof args['limit'] === 'number' ? args['limit'] : 8))
+      /**
+       * ★ 检索现在是异步的（要等语义编码），而 dispatchNew 是同步签名。
+       *
+       * 沿用 kernel 分支的既有约定（见 :1036 与 :929-931 的注释）：
+       * **直接返回 Promise**，由 tool.ts 的 `await Promise.resolve(...)` 承接。
+       * 这里不加 await（同步函数里不合法），也不用 as never 掩盖类型——
+       * DispatchOutcome 已声明可返回 Promise。
+       */
+      return queryFormulas(entries, query, typeof args['limit'] === 'number' ? args['limit'] : 8).then(toOutcome) as never
     }
 
     case 'formula': {

@@ -74,6 +74,40 @@ export interface EcosystemState {
 }
 
 /**
+ * 由净初级生产量（NPP）算承载力：NPP（kg C/yr）→ 化学能 → 可食能量 → 人口。
+ *
+ * 这是能量流链的**后半段**：给定 NPP 就能算承载力，供逐群落（biome）使用，
+ * 不依赖行星接收能量。与 computeEcosystem 共用同一套折扣，避免两套口径。
+ *
+ * @param nppKgC - 净初级生产量（kg C / yr）
+ * @param options - 覆盖参数
+ * @returns 承载力核心字段（不含 verdict）
+ */
+export function nppToCapacity(
+  nppKgC: number,
+  options: { appropriation?: number; meatFraction?: number; perCapitaEnergy?: number; discount?: number } = {},
+): { netPrimaryProduction: number; availableEnergy: number; foodEnergy: number; meatFraction: number; theoreticalCapacity: number; carryingCapacity: number; perCapitaEnergy: number }
+  {
+  const appropriation = options.appropriation ?? ECO_CONSTANTS.appropriation
+  const meatFraction = Math.max(0, Math.min(1, options.meatFraction ?? 0.2))
+  const perCapita = options.perCapitaEnergy ?? ECO_CONSTANTS.perCapitaEnergyJ
+  const discount = options.discount ?? ECO_CONSTANTS.realWorldDiscount
+
+  // NPP（碳质量）→ 化学能
+  const nppEnergyJ = (nppKgC / ECO_CONSTANTS.carbonFraction) * ECO_CONSTANTS.biomassEnergyDensity
+  const availableEnergy = nppEnergyJ * appropriation
+  const harvestable = availableEnergy * ECO_CONSTANTS.harvestEfficiency
+  const plantFood = harvestable * (1 - meatFraction)
+  const meatFood = harvestable * meatFraction * ECO_CONSTANTS.trophicEfficiency
+  const foodEnergy = plantFood + meatFood
+
+  const theoreticalCapacity = foodEnergy / Math.max(perCapita, 1)
+  const carryingCapacity = theoreticalCapacity * discount
+
+  return { netPrimaryProduction: nppKgC, availableEnergy, foodEnergy, meatFraction, theoreticalCapacity, carryingCapacity, perCapitaEnergy: perCapita }
+}
+
+/**
  * 计算生态承载力。
  *
  * 用「能量比例缩放」而不是「逐项折扣相乘」——后者每项都要猜系数，误差会累积。
@@ -86,34 +120,45 @@ export function computeEcosystem(
   insolationJ: number,
   options: { appropriation?: number; meatFraction?: number; perCapitaEnergy?: number; discount?: number } = {},
 ): EcosystemState {
-  const appropriation = options.appropriation ?? ECO_CONSTANTS.appropriation
-  const meatFraction = Math.max(0, Math.min(1, options.meatFraction ?? 0.2))
-  const perCapita = options.perCapitaEnergy ?? ECO_CONSTANTS.perCapitaEnergyJ
-  const discount = options.discount ?? ECO_CONSTANTS.realWorldDiscount
-
   // 关键：按「地球接收能量」的比例缩放地球实测 NPP。
   const npp = ECO_CONSTANTS.earthNPP * (insolationJ / ECO_CONSTANTS.earthAbsorbedJ)
+  return { ...nppToCapacity(npp, options), netPrimaryProduction: npp }
+}
 
-  // NPP（碳质量）→ 化学能
-  const nppEnergyJ = (npp / ECO_CONSTANTS.carbonFraction) * ECO_CONSTANTS.biomassEnergyDensity
-  const availableEnergy = nppEnergyJ * appropriation
-  const harvestable = availableEnergy * ECO_CONSTANTS.harvestEfficiency
-  const plantFood = harvestable * (1 - meatFraction)
-  const meatFood = harvestable * meatFraction * ECO_CONSTANTS.trophicEfficiency
-  const foodEnergy = plantFood + meatFood
+/**
+ * 由行星年吸收能量（J/yr）算生态承载力 + 判定。
+ *
+ * 与 ecosystemFromWorld 的区别：这里直接给能量，不解析 world 对象——
+ * world-map 逐格算完气候后要接生态层，手上只有辐射量。
+ *
+ * @param insolationJ - 行星年吸收能量（J/yr）
+ * @param options - 覆盖参数
+ * @returns 生态系统状态 + 判定
+ */
+export function ecosystemFromInsolation(
+  insolationJ: number,
+  options: { appropriation?: number; meatFraction?: number; perCapitaEnergy?: number; discount?: number } = {},
+): EcosystemState & { verdict: 'ample' | 'tight' | 'overdrawn'; note: string } {
+  const state = computeEcosystem(insolationJ, options)
+  // 与地球实际人口对比
+  const ratio = state.carryingCapacity / ECO_CONSTANTS.earthPopulation
 
-  const theoreticalCapacity = foodEnergy / Math.max(perCapita, 1)
-  const carryingCapacity = theoreticalCapacity * discount
-
-  return {
-    netPrimaryProduction: npp,
-    availableEnergy: availableEnergy,
-    foodEnergy: foodEnergy,
-    meatFraction: meatFraction,
-    theoreticalCapacity: theoreticalCapacity,
-    carryingCapacity: carryingCapacity,
-    perCapitaEnergy: perCapita,
+  let verdict: 'ample' | 'tight' | 'overdrawn' = 'ample'
+  let note = ''
+  if (ratio >= 0.8) {
+    verdict = 'ample'
+    note = '承载力约 ' + (state.carryingCapacity / 1e8).toFixed(0) + ' 亿人，与地球同量级'
+  } else if (ratio >= 0.1) {
+    verdict = 'tight'
+    note = '承载力约 ' + (state.carryingCapacity / 1e8).toFixed(1) + ' 亿人，只有地球的 ' +
+      (ratio * 100).toFixed(0) + '%，人口会受严格限制'
+  } else {
+    verdict = 'overdrawn'
+    note = '承载力仅 ' + (state.carryingCapacity / 1e8).toFixed(2) + ' 亿人（地球的 ' +
+      (ratio * 100).toFixed(1) + '%），难以支撑大人口'
   }
+
+  return { ...state, verdict: verdict, note: note }
 }
 
 /**
@@ -142,27 +187,7 @@ export function ecosystemFromWorld(
   const absorbed = intercepted * (1 - albedo)
   const insolationJ = absorbed * 365.25 * 86400
 
-  const state = computeEcosystem(insolationJ, options)
-
-  // 与地球实际人口对比
-  const ratio = state.carryingCapacity / ECO_CONSTANTS.earthPopulation
-
-  let verdict: 'ample' | 'tight' | 'overdrawn' = 'ample'
-  let note = ''
-  if (ratio >= 0.8) {
-    verdict = 'ample'
-    note = '承载力约 ' + (state.carryingCapacity / 1e8).toFixed(0) + ' 亿人，与地球同量级'
-  } else if (ratio >= 0.1) {
-    verdict = 'tight'
-    note = '承载力约 ' + (state.carryingCapacity / 1e8).toFixed(1) + ' 亿人，只有地球的 ' +
-      (ratio * 100).toFixed(0) + '%，人口会受严格限制'
-  } else {
-    verdict = 'overdrawn'
-    note = '承载力仅 ' + (state.carryingCapacity / 1e8).toFixed(2) + ' 亿人（地球的 ' +
-      (ratio * 100).toFixed(1) + '%），难以支撑大人口'
-  }
-
-  return { ...state, verdict: verdict, note: note }
+  return ecosystemFromInsolation(insolationJ, options)
 }
 
 /**

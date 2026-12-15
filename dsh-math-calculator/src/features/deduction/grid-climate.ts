@@ -12,6 +12,7 @@
 import { annualMeanTemperature, climateZone } from './climate.js'
 import { fitPlanetClimate } from './climate-model.js'
 import { computeCirculation } from './circulation.js'
+import { classifyBiome, type BiomeName } from './biome.js'
 
 /** 输入。 */
 export interface GridClimateInput {
@@ -49,6 +50,10 @@ export interface GridClimateResult {
   precipitationMm: number[][]
   zone: string[][]
   zoneShare: Record<string, number>
+  /** 生物群落网格（逐格分类，见 biome.ts）。 */
+  biome: string[][]
+  /** 群落占比（仅陆地，权重按 cos 纬度）。 */
+  biomeShare: Record<string, number>
   arableRatio: number
   notes: string[]
 }
@@ -103,6 +108,7 @@ export function computeGridClimate(input: GridClimateInput): GridClimateResult {
   const temperatureC: number[][] = []
   const precipitationMm: number[][] = []
   const zone: string[][] = []
+  const biome: string[][] = []
   const stepX = Math.max(1, Math.floor(cols / 24))
   for (let y = 0; y < rows; y += 1) {
     const lat = (y / rows - 0.5) * 180
@@ -112,6 +118,7 @@ export function computeGridClimate(input: GridClimateInput): GridClimateResult {
     temperatureC.push([])
     precipitationMm.push([])
     zone.push([])
+    biome.push([])
     for (let x = 0; x < cols; x += 1) {
       const isLand = land[y][x]
       /** 海拔：把「海平面以上」的相对高度映射到 0–maxElev（否则 0–1 噪声当海拔会全冻结）。 */
@@ -153,9 +160,12 @@ export function computeGridClimate(input: GridClimateInput): GridClimateResult {
       const thermalZone = climateZone(lat, tempC, true, Math.abs(tempC) * 0.4 + 6)
       const arid = precip < 200 ? '干旱（沙漠）' : precip < 450 ? '半干旱（草原）' : thermalZone
       zone[y].push(arid)
+      /** 生物群落：温度 × 降水 × 海拔（见 biome.ts，earth 标定）。 */
+      biome[y].push(classifyBiome(tempC, precip, elevation) as BiomeName)
     }
   }
   const zoneShare: Record<string, number> = {}
+  const biomeShare: Record<string, number> = {}
   let landArea = 0
   let arableArea = 0
   for (let y = 0; y < rows; y += 1) {
@@ -165,10 +175,13 @@ export function computeGridClimate(input: GridClimateInput): GridClimateResult {
       landArea += weight
       const name = zone[y][x]
       zoneShare[name] = (zoneShare[name] ?? 0) + weight
+      const biomeName = biome[y][x]
+      biomeShare[biomeName] = (biomeShare[biomeName] ?? 0) + weight
       arableArea += weight * arableOf(name)
     }
   }
   for (const key of Object.keys(zoneShare)) zoneShare[key] = landArea > 0 ? zoneShare[key] / landArea : 0
+  for (const key of Object.keys(biomeShare)) biomeShare[key] = landArea > 0 ? biomeShare[key] / landArea : 0
   const arableRatio = landArea > 0 ? arableArea / landArea : 0
   const notes = [
     '温度：复用 climate.ts 的 annualMeanTemperature（纬度+温室+气压），海拔递减 ' + lapse + ' K/km',
@@ -176,8 +189,9 @@ export function computeGridClimate(input: GridClimateInput): GridClimateResult {
     ...windField.notes.slice(0, 3).map((line) => '环流：' + line),
     '分区：' + Object.entries(zoneShare).map(([key, value]) => key + ' ' + (value * 100).toFixed(1) + '%').join('、'),
     '可耕率 ' + (arableRatio * 100).toFixed(1) + '%（温带 60%、热带 40%、草原 35%、沙漠 1%、苔原 2%）',
+    '生物群落 ' + Object.entries(biomeShare).map(([key, value]) => key + ' ' + (value * 100).toFixed(1) + '%').join('、'),
   ]
-  return { temperatureC, precipitationMm, zone, zoneShare, arableRatio, notes }
+  return { temperatureC, precipitationMm, zone, zoneShare, biome, biomeShare, arableRatio, notes }
 }
 /**
  * 极宏观大气/海洋/云（粗到只剩几个常数）。
