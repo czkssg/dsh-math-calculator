@@ -117,7 +117,16 @@ export function unpackDelta8(packed: string, length: number): Uint8Array {
 const ANCHOR_W = 1024
 const ANCHOR_H = 512
 /** 锚点场缓存：同一进程内重复生成同 seed 不再重算（最多保留 2 份）。 */
-const anchorCache = new Map<string, Float32Array>()
+/** 锚点场复合结果：高度 + 板块归属 + 边界类型（三者同一次板块构造算出）。 */
+interface AnchorField {
+  /** 归一化高度场（0–1）。 */
+  height: Float32Array
+  /** 最近板块索引（0–plateCount−1）。 */
+  plateId: Uint8Array
+  /** 边界类型编码：0 内部、1 碰撞、2 张裂、3 转换。 */
+  boundary: Uint8Array
+}
+const anchorCache = new Map<string, AnchorField>()
 
 /**
  * 噪点场在锚点网格上的直接求值（不随目标分辨率变化）。
@@ -150,7 +159,7 @@ function noiseOnAnchor(noise2: (x: number, y: number) => number, freqX: number, 
  * @param mountainScale - 山脉强度
  * @returns 归一化高度场（锚点分辨率）
  */
-function buildAnchorHeight(seed: number, plateCount: number, continentality: number, plateWarp: number, topology: WorldTopology, mountainScale: number): Float32Array {
+function buildAnchorField(seed: number, plateCount: number, continentality: number, plateWarp: number, topology: WorldTopology, mountainScale: number): AnchorField {
   const key = seed + '|' + plateCount + '|' + continentality + '|' + plateWarp + '|' + topology + '|' + mountainScale
   const cached = anchorCache.get(key)
   if (cached !== undefined) return cached
@@ -183,6 +192,8 @@ function buildAnchorHeight(seed: number, plateCount: number, continentality: num
   const cosLat = new Float32Array(ANCHOR_H)
   for (let ay = 0; ay < ANCHOR_H; ay += 1) cosLat[ay] = Math.max(0.01, Math.cos((((ay + 0.5) / ANCHOR_H) - 0.5) * Math.PI))
   const heightField = new Float32Array(ANCHOR_W * ANCHOR_H)
+  const plateId = new Uint8Array(ANCHOR_W * ANCHOR_H)
+  const boundary = new Uint8Array(ANCHOR_W * ANCHOR_H)
   for (let ay = 0; ay < ANCHOR_H; ay += 1) {
     const latScale = cosLat[ay]
     const latScale2 = latScale * latScale
@@ -224,6 +235,13 @@ function buildAnchorHeight(seed: number, plateCount: number, continentality: num
       }
       value += latScale * 0.04
       heightField[index] = value
+      /** 板块归属与边界类型：collide 符号即边界成因，近板块索引即 plateId。 */
+      plateId[index] = nearIndex
+      if (edge > 0) {
+        if (collide > 0) boundary[index] = 1
+        else if (collide < 0) boundary[index] = 2
+        else boundary[index] = 3
+      }
     }
   }
   let lo = Infinity
@@ -239,8 +257,14 @@ function buildAnchorHeight(seed: number, plateCount: number, continentality: num
     const oldest = anchorCache.keys().next().value
     if (oldest !== undefined) anchorCache.delete(oldest)
   }
-  anchorCache.set(key, heightField)
-  return heightField
+  const field: AnchorField = { height: heightField, plateId, boundary }
+  anchorCache.set(key, field)
+  return field
+}
+
+/** 仅取锚点高度场（focusQuery 等只需地形时复用同一份构造结果）。 */
+function buildAnchorHeight(seed: number, plateCount: number, continentality: number, plateWarp: number, topology: WorldTopology, mountainScale: number): Float32Array {
+  return buildAnchorField(seed, plateCount, continentality, plateWarp, topology, mountainScale).height
 }
 
 /**
@@ -268,6 +292,37 @@ function sampleAnchorHeight(anchor: Float32Array, width: number, height: number)
       const bottom = anchor[y1 * ANCHOR_W + x0] * (1 - tx) + anchor[y1 * ANCHOR_W + x1] * tx
       out[rowBase + x] = top * (1 - ty) + bottom * ty
     }
+  }
+  return out
+}
+
+/** 从锚点场采样板块归属与边界类型到目标网格（最近邻，保持离散编码不插值）。 */
+function sampleAnchorPlateField(field: AnchorField, width: number, height: number): { plateId: Uint8Array; boundary: Uint8Array } {
+  const plateId = new Uint8Array(width * height)
+  const boundary = new Uint8Array(width * height)
+  const pick = (source: Uint8Array, out: Uint8Array): void => {
+    for (let y = 0; y < height; y += 1) {
+      const gy = Math.max(0, Math.min(ANCHOR_H - 1, Math.round(((y + 0.5) / height) * ANCHOR_H - 0.5)))
+      const rowBase = y * width
+      for (let x = 0; x < width; x += 1) {
+        const gx = Math.max(0, Math.min(ANCHOR_W - 1, Math.round(((x + 0.5) / width) * ANCHOR_W - 0.5)))
+        out[rowBase + x] = source[gy * ANCHOR_W + gx]
+      }
+    }
+  }
+  pick(field.plateId, plateId)
+  pick(field.boundary, boundary)
+  return { plateId, boundary }
+}
+
+/** Uint8Array 扁平 → 二维网格（小网格返回用，供人/测试直接读每格编码）。 */
+function toUint8Grid(values: Uint8Array, width: number, height: number): number[][] {
+  const out: number[][] = []
+  for (let y = 0; y < height; y += 1) {
+    const row: number[] = new Array(width)
+    const base = y * width
+    for (let x = 0; x < width; x += 1) row[x] = values[base + x]
+    out.push(row)
   }
   return out
 }
@@ -399,6 +454,20 @@ export interface MineralDeposit {
   grade: number
 }
 
+/** 板块归属与边界类型（plateId 0–plateCount−1；boundary 0 内部/1 碰撞/2 张裂/3 转换），含地震/火山带派生。 */
+export interface PlatesResult {
+  width: number
+  height: number
+  /** 小网格给二维数组；大网格给 packed 串（解包见 unpackDelta8）。 */
+  plateId?: number[][]
+  boundary?: number[][]
+  plateIdPacked?: string
+  boundaryPacked?: string
+  boundaryCounts: { collision: number; divergence: number; transform: number }
+  seismic: { count: number; sample: Array<{ x: number; y: number }> }
+  volcanic: { count: number; sample: Array<{ x: number; y: number }> }
+}
+
 /** 结果。 */
 export interface WorldMapResult {
   width: number
@@ -432,6 +501,8 @@ export interface WorldMapResult {
   }
   /** 国界统计（边界格数 / 国家数）。 */
   borders?: { cells: number; nations: number }
+  /** 板块归属与边界类型（每格 plateId + boundaryType，含地震/火山带派生）。 */
+  plates?: PlatesResult
   /** ASCII 地形图（可选：不给这个键，而不是给 undefined）。 */
   ascii?: string
   /** ASCII 国界图（数字=国家编号，| = 边界）。 */
@@ -1135,8 +1206,10 @@ export function generateWorldMap(input: WorldMapInput = {}): WorldMapResult {
   const continentality = Math.max(0.1, Math.min(1, typeof input.continentality === 'number' ? input.continentality : 0.45))
   const plateWarp = Math.max(0, Math.min(0.2, typeof input.plateWarp === 'number' ? input.plateWarp : 0.035))
   /** 锚点场：先在固定 1024×512 上把板块构造驱动地形算完，再按目标分辨率双线性采样。 */
-  const anchor = buildAnchorHeight(seed, plateCount, continentality, plateWarp, topology, mountainScale)
-  const heightField = sampleAnchorHeight(anchor, width, height)
+  const anchorField = buildAnchorField(seed, plateCount, continentality, plateWarp, topology, mountainScale)
+  const heightField = sampleAnchorHeight(anchorField.height, width, height)
+  /** 板块归属与边界类型：从锚点场采样到目标分辨率（与高度同一次构造）。 */
+  const plateField = sampleAnchorPlateField(anchorField, width, height)
   /** 面积加权用的纬度余弦（高纬格实际面积小）。 */
   const cosLat = new Float32Array(height)
   for (let y = 0; y < height; y += 1) cosLat[y] = Math.max(0.01, Math.cos((((y + 0.5) / height) - 0.5) * Math.PI))
@@ -1293,20 +1366,47 @@ export function generateWorldMap(input: WorldMapInput = {}): WorldMapResult {
     terrainCode[y * width + x] = 6
   }
 
-  /** 矿产：按地质带分配。 */
+  /** 矿产：内部格维持按地形分配的既有口径；边界带按板块成因选矿种。 */
   const minerals: MineralDeposit[] = []
   for (let y = 0; y < height; y += 1) {
     for (let x = 0; x < width; x += 1) {
       if (roll(prng) > mineralDensity) continue
       const kindOfCell = terrain[y][x]
       let kind = ''
-      if (kindOfCell === 'mountain') kind = ['铜', '铁', '金', '银', '锡'][rollInt(prng, 0, 4)]
+      const boundaryType = plateField.boundary[y * width + x]
+      if (boundaryType === 1) kind = ['铜', '铁', '金', '银', '锡'][rollInt(prng, 0, 4)]
+      else if (boundaryType === 2) kind = ['石油', '天然气'][rollInt(prng, 0, 1)]
+      else if (boundaryType === 3) kind = ['铜', '铁', '金', '煤'][rollInt(prng, 0, 3)]
+      else if (kindOfCell === 'mountain') kind = ['铜', '铁', '金', '银', '锡'][rollInt(prng, 0, 4)]
       else if (kindOfCell === 'plateau') kind = ['煤', '铀', '稀土'][rollInt(prng, 0, 2)]
       else if (kindOfCell === 'plain' || kindOfCell === 'hill') kind = ['煤', '石油', '天然气'][rollInt(prng, 0, 2)]
       else if (kindOfCell === 'valley') kind = ['砂金', '钻石'][rollInt(prng, 0, 1)]
       if (kind === '') continue
       minerals.push({ x, y, kind, grade: rollInt(prng, 1, 3) })
     }
+  }
+
+  /** 板块边界派生：地震带 = 全部边界带，火山带 = 边界带中碰撞/张裂的活跃子集。 */
+  const boundaryCounts = { collision: 0, divergence: 0, transform: 0 }
+  for (let index = 0; index < plateField.boundary.length; index += 1) {
+    const code = plateField.boundary[index]
+    if (code === 1) boundaryCounts.collision += 1
+    else if (code === 2) boundaryCounts.divergence += 1
+    else if (code === 3) boundaryCounts.transform += 1
+  }
+  const seismicCells = boundaryCounts.collision + boundaryCounts.divergence + boundaryCounts.transform
+  const volcanicCells = boundaryCounts.collision + Math.round(boundaryCounts.divergence * 0.6)
+  const seismicSample: Array<{ x: number; y: number }> = []
+  const volcanicSample: Array<{ x: number; y: number }> = []
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const code = plateField.boundary[y * width + x]
+      if (code === 0) continue
+      if (seismicSample.length < 12) seismicSample.push({ x, y })
+      if ((code === 1 || code === 2) && volcanicSample.length < 12) volcanicSample.push({ x, y })
+      if (seismicSample.length >= 12 && volcanicSample.length >= 12) break
+    }
+    if (seismicSample.length >= 12 && volcanicSample.length >= 12) break
   }
 
   /** edits 坐标校验：必须网格整数索引（越界/小数报可读错误，不静默）。 */
@@ -1460,6 +1560,7 @@ export function generateWorldMap(input: WorldMapInput = {}): WorldMapResult {
     '山地 ' + (stats.mountainRatio * 100).toFixed(1) + '%、平原 ' + (stats.plainRatio * 100).toFixed(1) + '%',
     '河流 ' + rivers.length + ' 条（' + stats.riverCells + ' 格水道）、矿产 ' + minerals.length + ' 处',
     '国家 ' + stats.nationCount + ' 个（Voronoi 分区；河流/山脉可作自然边界）',
+    '板块边界：碰撞 ' + boundaryCounts.collision + ' 格、张裂 ' + boundaryCounts.divergence + ' 格、转换 ' + boundaryCounts.transform + ' 格；地震带 ' + seismicCells + ' 格、火山带 ' + volcanicCells + ' 格（见 plates 字段）',
     '编辑：edits 可改 height/seaLevel/nation/mineral（矿 1–3 级，0 清除）',
     '国界 ' + borderCells + ' 段（相邻格归属不同处）',
     '图例（ascii）：空白海洋 . 海岸 · 平原 : 丘陵 ^ 山地 # 高原 ~ 河谷；asciiBorders：数字=国家编号，| = 边界',
@@ -1482,6 +1583,9 @@ export function generateWorldMap(input: WorldMapInput = {}): WorldMapResult {
   for (let index = 0; index < heightField.length; index += 1) flatHeights[index] = Math.round(heightField[index] * 255)
   const packed = large ? packDelta8(flatHeights, 4) : undefined
   const terrainPacked = large ? packDelta8(terrainCode, 6) : undefined
+  /** 板块归属与边界类型：同样走 delta8 + gzip（大网格才给 packed）。 */
+  const plateIdPacked = large ? packDelta8(plateField.plateId, 6) : undefined
+  const boundaryPacked = large ? packDelta8(plateField.boundary, 6) : undefined
   /**
    * 国家：int16 → uint16（值 +1 后无主 −1 变 0），再拆高低字节按 delta8 压。
    * 直接对 Int16 的原始缓冲做 delta 会在 −1 处产生 0xFF/0xFF 突变，压不动。
@@ -1546,6 +1650,9 @@ export function generateWorldMap(input: WorldMapInput = {}): WorldMapResult {
     nations: large ? [] : nationsGrid(),
     ...(terrainPacked !== undefined ? { terrainPacked } : {}),
     ...(nationsPacked !== undefined ? { nationsPacked } : {}),
+    plates: large
+      ? { width, height, plateIdPacked, boundaryPacked, boundaryCounts, seismic: { count: seismicCells, sample: seismicSample }, volcanic: { count: volcanicCells, sample: volcanicSample } }
+      : { width, height, plateId: toUint8Grid(plateField.plateId, width, height), boundary: toUint8Grid(plateField.boundary, width, height), boundaryCounts, seismic: { count: seismicCells, sample: seismicSample }, volcanic: { count: volcanicCells, sample: volcanicSample } },
     rivers,
     minerals,
     stats,
@@ -1619,7 +1726,7 @@ export function generateWorldMap(input: WorldMapInput = {}): WorldMapResult {
     result.vertical = vertical
   }
   if (input.focusQuery !== undefined) {
-    result.focusQuery = buildFocusQuery(input, anchor, width, height, effectiveSea, landBand, mountainScale, planetRadiusKm, maxElevationM)
+    result.focusQuery = buildFocusQuery(input, anchorField.height, width, height, effectiveSea, landBand, mountainScale, planetRadiusKm, maxElevationM)
   }
   if (input.ascii !== false) {
     /**
@@ -1726,7 +1833,7 @@ export function generateWorldMap(input: WorldMapInput = {}): WorldMapResult {
       const rowsOut = Math.max(1, Math.round((cols * windowH) / windowW))
       const scaleY = rowsOut / windowH
       const sampleY = windowH / rowsOut
-      const heightL = (fx: number, fy: number): number => sampleAnchorAt(anchor, width, height, fx, fy)
+      const heightL = (fx: number, fy: number): number => sampleAnchorAt(anchorField.height, width, height, fx, fy)
       const windowLines: string[] = []
       for (let ry = 0; ry < rowsOut; ry += 1) {
         const fy = y0 + (ry + 0.5) * sampleY - 0.5
