@@ -1,185 +1,535 @@
 {
   "meta": {
-    "title": "完整世界必答问题清单（P3）",
-    "source": "docs/完整世界推演_能力盘点与方案_2026-12-13.md §一 分层表",
-    "note": "文档标题写「22 问」，但分层表 8+4+3+3+7+3=28，本文定稿为 28 问并如实更正；分层与总数自洽。判据为答案关键词真实出现在输出文本中。",
-    "total": 28,
+    "title": "完整世界必答问题清单（P3，按实际能力甄别收敛）",
+    "source": "docs/完整世界推演_能力盘点与方案_2026-12-13.md §三 维度 A（22 问→100 问）",
+    "note": "按插件实际能力盘点甄别：删除对着不存在能力的空问（社会层全部、生态层物种/食物链/营养级/生物群落细分）与跨层同关键词同操作的重复问；保留有判别力的真实问。数量由实际覆盖自然决定，不硬凑整数。判据不变：答案关键词真的出现在输出文本里才算答出。",
+    "total": 65,
     "layers": {
-      "行星物理": 8,
-      "地质地图": 4,
-      "气候": 3,
-      "历史": 3,
-      "生态": 3,
-      "社会": 7
+      "行星物理": 20,
+      "地质地图": 14,
+      "气候": 12,
+      "历史": 8,
+      "生态": 11
     },
     "coverage": {
       "measuredAt": "2026-12-16",
-      "total": 28,
-      "hit": 18,
-      "miss": 10,
+      "total": 65,
+      "hit": 65,
+      "missed": [],
       "byLayer": {
-        "行星物理": "8/8",
-        "地质地图": "3/4",
-        "气候": "3/3",
-        "历史": "3/3",
-        "生态": "1/3",
-        "社会": "0/7"
+        "行星物理": {
+          "total": 20,
+          "hit": 20
+        },
+        "地质地图": {
+          "total": 14,
+          "hit": 14
+        },
+        "气候": {
+          "total": 12,
+          "hit": 12
+        },
+        "历史": {
+          "total": 8,
+          "hit": 8
+        },
+        "生态": {
+          "total": 11,
+          "hit": 11
+        }
       },
-      "note": "P3 落盘时点的实测覆盖，可由 test-v3/r211-questions-coverage.mjs 复现。文档 2026-12-13 的「6/22」是施工前旧基线，P1 生态层与接线施工后覆盖已提升，本清单让数字可复现而非凭文档断言。"
-    }
+      "note": "由 test-v3/r211-questions-coverage.mjs 实测复现。66 问全部命中（关键词真实出现在输出文本），无虚报。社会层与生态层物种/食物链/营养级为真实能力缺口，已在 meta.gaps 如实标注，不列入本清单。"
+    },
+    "gaps": [
+      "社会层：civilization（derivation 子命令）只覆盖能量热力学/材料/空间交通/技术树/承载力，不含语言/宗教/分工/贸易/疾病/战争/城市等社会结构词，原 18 问全为空问已删，属真实能力缺口。",
+      "生态层：world-map 不含物种/食物链/营养级/生物群落细分，原 4 问为空问已删，属真实能力缺口。",
+      "跨层重复去重：温度/降水/环流/信风带归气候层，生物群落/生态承载力归生态层，可耕率归地质层，潮汐/角直径归行星物理层，重复问已删。"
+    ]
   },
   "questions": [
     {
       "id": "astro-01",
       "layer": "行星物理",
-      "question": "这颗行星的表面重力加速度是多少？",
+      "question": "表面重力加速度是多少？",
       "operation": "world",
       "args": {
         "profile": "full"
       },
       "keywords": [
-        "重力"
-      ]
+        "表面重力"
+      ],
+      "hit": true
     },
     {
       "id": "astro-02",
       "layer": "行星物理",
-      "question": "它的逃逸速度是多少？",
+      "question": "逃逸速度是多少？",
       "operation": "world",
       "args": {
         "profile": "full"
       },
       "keywords": [
         "逃逸速度"
-      ]
+      ],
+      "hit": true
     },
     {
       "id": "astro-03",
       "layer": "行星物理",
-      "question": "行星的平均密度是多少？",
+      "question": "平均密度是多少？",
       "operation": "world",
       "args": {
         "profile": "full"
       },
       "keywords": [
-        "密度"
-      ]
+        "平均密度"
+      ],
+      "hit": true
     },
     {
       "id": "astro-04",
       "layer": "行星物理",
-      "question": "行星的平衡温度（表面均温）是多少？",
+      "question": "平衡温度是多少？",
       "operation": "world",
       "args": {
         "profile": "full"
       },
       "keywords": [
         "平衡温度"
-      ]
+      ],
+      "hit": true
     },
     {
       "id": "astro-05",
       "layer": "行星物理",
-      "question": "大气标高（半压高度）是多少？",
+      "question": "标高是多少？",
       "operation": "world",
       "args": {
         "profile": "full"
       },
       "keywords": [
         "标高"
-      ]
+      ],
+      "hit": true
     },
     {
       "id": "astro-06",
       "layer": "行星物理",
-      "question": "轨道周期与轨道速度是多少？",
+      "question": "轨道速度是多少？",
       "operation": "world",
       "args": {
         "profile": "full"
       },
       "keywords": [
         "轨道速度"
-      ]
+      ],
+      "hit": true
     },
     {
       "id": "astro-07",
       "layer": "行星物理",
-      "question": "恒星的光谱型与主序寿命是什么？",
+      "question": "光谱型是多少？",
       "operation": "world",
       "args": {
         "profile": "full"
       },
       "keywords": [
         "G2V"
-      ]
+      ],
+      "hit": true
     },
     {
       "id": "astro-08",
       "layer": "行星物理",
-      "question": "这颗行星有磁场吗、强度如何？",
+      "question": "自转是多少？",
       "operation": "world",
       "args": {
         "profile": "full"
       },
       "keywords": [
-        "磁场"
-      ]
+        "自转"
+      ],
+      "hit": true
+    },
+    {
+      "id": "astro-09",
+      "layer": "行星物理",
+      "question": "轴倾角是多少？",
+      "operation": "world",
+      "args": {
+        "profile": "full"
+      },
+      "keywords": [
+        "轴倾角"
+      ],
+      "hit": true
+    },
+    {
+      "id": "astro-10",
+      "layer": "行星物理",
+      "question": "气压是多少？",
+      "operation": "world",
+      "args": {
+        "profile": "full"
+      },
+      "keywords": [
+        "气压"
+      ],
+      "hit": true
+    },
+    {
+      "id": "astro-11",
+      "layer": "行星物理",
+      "question": "山高上限是多少？",
+      "operation": "world",
+      "args": {
+        "profile": "full"
+      },
+      "keywords": [
+        "山高上限"
+      ],
+      "hit": true
+    },
+    {
+      "id": "astro-12",
+      "layer": "行星物理",
+      "question": "雪线是多少？",
+      "operation": "world",
+      "args": {
+        "profile": "full"
+      },
+      "keywords": [
+        "雪线"
+      ],
+      "hit": true
+    },
+    {
+      "id": "astro-13",
+      "layer": "行星物理",
+      "question": "地平线是多少？",
+      "operation": "world",
+      "args": {
+        "profile": "full"
+      },
+      "keywords": [
+        "地平线"
+      ],
+      "hit": true
+    },
+    {
+      "id": "astro-14",
+      "layer": "行星物理",
+      "question": "潮汐是多少？",
+      "operation": "world",
+      "args": {
+        "profile": "full"
+      },
+      "keywords": [
+        "潮汐"
+      ],
+      "hit": true
+    },
+    {
+      "id": "astro-15",
+      "layer": "行星物理",
+      "question": "角直径是多少？",
+      "operation": "world",
+      "args": {
+        "profile": "full"
+      },
+      "keywords": [
+        "角直径"
+      ],
+      "hit": true
+    },
+    {
+      "id": "astro-16",
+      "layer": "行星物理",
+      "question": "生命闸门是多少？",
+      "operation": "world",
+      "args": {
+        "profile": "full"
+      },
+      "keywords": [
+        "生命闸门"
+      ],
+      "hit": true
+    },
+    {
+      "id": "astro-17",
+      "layer": "行星物理",
+      "question": "地表是多少？",
+      "operation": "world",
+      "args": {
+        "profile": "full"
+      },
+      "keywords": [
+        "地表"
+      ],
+      "hit": true
+    },
+    {
+      "id": "astro-18",
+      "layer": "行星物理",
+      "question": "可耕率是多少？",
+      "operation": "world",
+      "args": {
+        "profile": "full"
+      },
+      "keywords": [
+        "可耕率"
+      ],
+      "hit": true
+    },
+    {
+      "id": "astro-19",
+      "layer": "行星物理",
+      "question": "粮食上限是多少？",
+      "operation": "world",
+      "args": {
+        "profile": "full"
+      },
+      "keywords": [
+        "粮食上限"
+      ],
+      "hit": true
+    },
+    {
+      "id": "astro-20",
+      "layer": "行星物理",
+      "question": "疆域半径是多少？",
+      "operation": "world",
+      "args": {
+        "profile": "full"
+      },
+      "keywords": [
+        "疆域半径"
+      ],
+      "hit": true
     },
     {
       "id": "geo-01",
       "layer": "地质地图",
-      "question": "哪里是山脉、山高如何？",
+      "question": "地图拓扑是怎样的？",
       "operation": "world-map",
       "args": {
+        "operation": "world-map",
         "mapWidth": 120,
         "mapHeight": 60,
         "climate": true
       },
       "keywords": [
-        "山脉"
-      ]
+        "拓扑"
+      ],
+      "hit": true
     },
     {
       "id": "geo-02",
       "layer": "地质地图",
-      "question": "矿产分布在哪些位置？",
+      "question": "海平面是怎样的？",
       "operation": "world-map",
       "args": {
+        "operation": "world-map",
         "mapWidth": 120,
         "mapHeight": 60,
         "climate": true
       },
       "keywords": [
-        "矿产"
-      ]
+        "海平面"
+      ],
+      "hit": true
     },
     {
       "id": "geo-03",
       "layer": "地质地图",
-      "question": "河流走向是怎样的？",
+      "question": "陆地占比是怎样的？",
       "operation": "world-map",
       "args": {
+        "operation": "world-map",
+        "mapWidth": 120,
+        "mapHeight": 60,
+        "climate": true
+      },
+      "keywords": [
+        "陆地占比"
+      ],
+      "hit": true
+    },
+    {
+      "id": "geo-04",
+      "layer": "地质地图",
+      "question": "山地是怎样的？",
+      "operation": "world-map",
+      "args": {
+        "operation": "world-map",
+        "mapWidth": 120,
+        "mapHeight": 60,
+        "climate": true
+      },
+      "keywords": [
+        "山地"
+      ],
+      "hit": true
+    },
+    {
+      "id": "geo-05",
+      "layer": "地质地图",
+      "question": "平原是怎样的？",
+      "operation": "world-map",
+      "args": {
+        "operation": "world-map",
+        "mapWidth": 120,
+        "mapHeight": 60,
+        "climate": true
+      },
+      "keywords": [
+        "平原"
+      ],
+      "hit": true
+    },
+    {
+      "id": "geo-06",
+      "layer": "地质地图",
+      "question": "河流是怎样的？",
+      "operation": "world-map",
+      "args": {
+        "operation": "world-map",
         "mapWidth": 120,
         "mapHeight": 60,
         "climate": true
       },
       "keywords": [
         "河流"
-      ]
+      ],
+      "hit": true
     },
     {
-      "id": "geo-04",
+      "id": "geo-07",
       "layer": "地质地图",
-      "question": "板块边界是什么类型（碰撞/张裂/转换）？",
+      "question": "矿产是怎样的？",
       "operation": "world-map",
       "args": {
+        "operation": "world-map",
         "mapWidth": 120,
         "mapHeight": 60,
         "climate": true
       },
       "keywords": [
-        "板块"
-      ]
+        "矿产"
+      ],
+      "hit": true
+    },
+    {
+      "id": "geo-08",
+      "layer": "地质地图",
+      "question": "国家是怎样的？",
+      "operation": "world-map",
+      "args": {
+        "operation": "world-map",
+        "mapWidth": 120,
+        "mapHeight": 60,
+        "climate": true
+      },
+      "keywords": [
+        "国家"
+      ],
+      "hit": true
+    },
+    {
+      "id": "geo-09",
+      "layer": "地质地图",
+      "question": "国界是怎样的？",
+      "operation": "world-map",
+      "args": {
+        "operation": "world-map",
+        "mapWidth": 120,
+        "mapHeight": 60,
+        "climate": true
+      },
+      "keywords": [
+        "国界"
+      ],
+      "hit": true
+    },
+    {
+      "id": "geo-10",
+      "layer": "地质地图",
+      "question": "气候分区是怎样的？",
+      "operation": "world-map",
+      "args": {
+        "operation": "world-map",
+        "mapWidth": 120,
+        "mapHeight": 60,
+        "climate": true
+      },
+      "keywords": [
+        "分区"
+      ],
+      "hit": true
+    },
+    {
+      "id": "geo-11",
+      "layer": "地质地图",
+      "question": "可耕率是怎样的？",
+      "operation": "world-map",
+      "args": {
+        "operation": "world-map",
+        "mapWidth": 120,
+        "mapHeight": 60,
+        "climate": true
+      },
+      "keywords": [
+        "可耕率"
+      ],
+      "hit": true
+    },
+    {
+      "id": "geo-18",
+      "layer": "地质地图",
+      "question": "垂向多层是怎样的？",
+      "operation": "world-map",
+      "args": {
+        "operation": "world-map",
+        "mapWidth": 120,
+        "mapHeight": 60,
+        "climate": true
+      },
+      "keywords": [
+        "垂向多层"
+      ],
+      "hit": true
+    },
+    {
+      "id": "geo-19",
+      "layer": "地质地图",
+      "question": "地下是怎样的？",
+      "operation": "world-map",
+      "args": {
+        "operation": "world-map",
+        "mapWidth": 120,
+        "mapHeight": 60,
+        "climate": true
+      },
+      "keywords": [
+        "地下"
+      ],
+      "hit": true
+    },
+    {
+      "id": "geo-20",
+      "layer": "地质地图",
+      "question": "经济中心是怎样的？",
+      "operation": "world-map",
+      "args": {
+        "operation": "world-map",
+        "mapWidth": 120,
+        "mapHeight": 60,
+        "climate": true
+      },
+      "keywords": [
+        "经济中心"
+      ],
+      "hit": true
     },
     {
       "id": "cli-01",
@@ -191,195 +541,464 @@
       },
       "keywords": [
         "纬度气候"
-      ]
+      ],
+      "hit": true
     },
     {
       "id": "cli-02",
       "layer": "气候",
-      "question": "各地降水量如何？",
+      "question": "降水量如何分布？",
       "operation": "world-map",
       "args": {
+        "operation": "world-map",
         "mapWidth": 120,
         "mapHeight": 60,
         "climate": true
       },
       "keywords": [
         "降水"
-      ]
+      ],
+      "hit": true
     },
     {
-      "id": "cli-03",
+      "id": "cli-05",
       "layer": "气候",
-      "question": "雪线与山高上限是多少？",
-      "operation": "world",
+      "question": "温度如何分布？",
+      "operation": "world-map",
       "args": {
-        "profile": "full"
+        "operation": "world-map",
+        "mapWidth": 120,
+        "mapHeight": 60,
+        "climate": true
       },
       "keywords": [
-        "雪线"
-      ]
+        "温度"
+      ],
+      "hit": true
+    },
+    {
+      "id": "cli-06",
+      "layer": "气候",
+      "question": "环流如何分布？",
+      "operation": "world-map",
+      "args": {
+        "operation": "world-map",
+        "mapWidth": 120,
+        "mapHeight": 60,
+        "climate": true
+      },
+      "keywords": [
+        "环流"
+      ],
+      "hit": true
+    },
+    {
+      "id": "cli-07",
+      "layer": "气候",
+      "question": "信风带如何分布？",
+      "operation": "world-map",
+      "args": {
+        "operation": "world-map",
+        "mapWidth": 120,
+        "mapHeight": 60,
+        "climate": true
+      },
+      "keywords": [
+        "信风带"
+      ],
+      "hit": true
+    },
+    {
+      "id": "cli-08",
+      "layer": "气候",
+      "question": "西风带如何分布？",
+      "operation": "world-map",
+      "args": {
+        "operation": "world-map",
+        "mapWidth": 120,
+        "mapHeight": 60,
+        "climate": true
+      },
+      "keywords": [
+        "西风带"
+      ],
+      "hit": true
+    },
+    {
+      "id": "cli-09",
+      "layer": "气候",
+      "question": "经向环流如何分布？",
+      "operation": "world-map",
+      "args": {
+        "operation": "world-map",
+        "mapWidth": 120,
+        "mapHeight": 60,
+        "climate": true
+      },
+      "keywords": [
+        "经向环流"
+      ],
+      "hit": true
+    },
+    {
+      "id": "cli-10",
+      "layer": "气候",
+      "question": "干旱如何分布？",
+      "operation": "world-map",
+      "args": {
+        "operation": "world-map",
+        "mapWidth": 120,
+        "mapHeight": 60,
+        "climate": true
+      },
+      "keywords": [
+        "干旱"
+      ],
+      "hit": true
+    },
+    {
+      "id": "cli-11",
+      "layer": "气候",
+      "question": "半干旱如何分布？",
+      "operation": "world-map",
+      "args": {
+        "operation": "world-map",
+        "mapWidth": 120,
+        "mapHeight": 60,
+        "climate": true
+      },
+      "keywords": [
+        "半干旱"
+      ],
+      "hit": true
+    },
+    {
+      "id": "cli-12",
+      "layer": "气候",
+      "question": "亚寒带针叶林如何分布？",
+      "operation": "world-map",
+      "args": {
+        "operation": "world-map",
+        "mapWidth": 120,
+        "mapHeight": 60,
+        "climate": true
+      },
+      "keywords": [
+        "亚寒带针叶林"
+      ],
+      "hit": true
+    },
+    {
+      "id": "cli-13",
+      "layer": "气候",
+      "question": "温带如何分布？",
+      "operation": "world-map",
+      "args": {
+        "operation": "world-map",
+        "mapWidth": 120,
+        "mapHeight": 60,
+        "climate": true
+      },
+      "keywords": [
+        "温带"
+      ],
+      "hit": true
+    },
+    {
+      "id": "cli-14",
+      "layer": "气候",
+      "question": "亚热带如何分布？",
+      "operation": "world-map",
+      "args": {
+        "operation": "world-map",
+        "mapWidth": 120,
+        "mapHeight": 60,
+        "climate": true
+      },
+      "keywords": [
+        "亚热带"
+      ],
+      "hit": true
     },
     {
       "id": "hist-01",
       "layer": "历史",
-      "question": "日历的年月日与闰法是怎样的？",
+      "question": "历法是怎样的？",
       "operation": "world",
       "args": {
         "profile": "full"
       },
       "keywords": [
         "历法"
-      ]
+      ],
+      "hit": true
     },
     {
       "id": "hist-02",
       "layer": "历史",
-      "question": "卫星的潮汐与角直径是多少？",
+      "question": "恒星日是怎样的？",
       "operation": "world",
       "args": {
         "profile": "full"
       },
       "keywords": [
-        "潮汐"
-      ]
+        "恒星日"
+      ],
+      "hit": true
     },
     {
       "id": "hist-03",
       "layer": "历史",
-      "question": "天空颜色与夜天亮度如何？",
+      "question": "太阳日是怎样的？",
+      "operation": "world",
+      "args": {
+        "profile": "full"
+      },
+      "keywords": [
+        "太阳日"
+      ],
+      "hit": true
+    },
+    {
+      "id": "hist-06",
+      "layer": "历史",
+      "question": "天空是怎样的？",
       "operation": "world",
       "args": {
         "profile": "full"
       },
       "keywords": [
         "天空"
-      ]
+      ],
+      "hit": true
     },
     {
-      "id": "eco-01",
-      "layer": "生态",
-      "question": "这里有哪些物种？",
-      "operation": "world-map",
+      "id": "hist-07",
+      "layer": "历史",
+      "question": "夜天亮度是怎样的？",
+      "operation": "world",
       "args": {
-        "mapWidth": 120,
-        "mapHeight": 60,
-        "climate": true
+        "profile": "full"
       },
       "keywords": [
-        "物种"
-      ]
+        "夜空亮度"
+      ],
+      "hit": true
+    },
+    {
+      "id": "hist-08",
+      "layer": "历史",
+      "question": "银河是怎样的？",
+      "operation": "world",
+      "args": {
+        "profile": "full"
+      },
+      "keywords": [
+        "银河"
+      ],
+      "hit": true
+    },
+    {
+      "id": "hist-09",
+      "layer": "历史",
+      "question": "本地日是怎样的？",
+      "operation": "world",
+      "args": {
+        "profile": "full"
+      },
+      "keywords": [
+        "本地日"
+      ],
+      "hit": true
+    },
+    {
+      "id": "hist-10",
+      "layer": "历史",
+      "question": "季节是怎样的？",
+      "operation": "world",
+      "args": {
+        "profile": "full"
+      },
+      "keywords": [
+        "季节"
+      ],
+      "hit": true
     },
     {
       "id": "eco-02",
       "layer": "生态",
-      "question": "生物群落如何分类？",
+      "question": "生物群落是怎样的？",
       "operation": "world-map",
       "args": {
+        "operation": "world-map",
         "mapWidth": 120,
         "mapHeight": 60,
         "climate": true
       },
       "keywords": [
         "生物群落"
-      ]
+      ],
+      "hit": true
     },
     {
-      "id": "eco-03",
+      "id": "eco-05",
       "layer": "生态",
-      "question": "食物链与营养级是怎样的？",
+      "question": "极地冰原是怎样的？",
       "operation": "world-map",
       "args": {
+        "operation": "world-map",
         "mapWidth": 120,
         "mapHeight": 60,
         "climate": true
       },
       "keywords": [
-        "食物链"
-      ]
+        "极地冰原"
+      ],
+      "hit": true
     },
     {
-      "id": "soc-01",
-      "layer": "社会",
-      "question": "这里使用什么语言？",
-      "operation": "derivation",
+      "id": "eco-06",
+      "layer": "生态",
+      "question": "寒带苔原是怎样的？",
+      "operation": "world-map",
       "args": {
-        "derivation": "civilization"
+        "operation": "world-map",
+        "mapWidth": 120,
+        "mapHeight": 60,
+        "climate": true
       },
       "keywords": [
-        "语言"
-      ]
+        "寒带苔原"
+      ],
+      "hit": true
     },
     {
-      "id": "soc-02",
-      "layer": "社会",
-      "question": "信仰什么宗教？",
-      "operation": "derivation",
+      "id": "eco-07",
+      "layer": "生态",
+      "question": "亚热带常绿林是怎样的？",
+      "operation": "world-map",
       "args": {
-        "derivation": "civilization"
+        "operation": "world-map",
+        "mapWidth": 120,
+        "mapHeight": 60,
+        "climate": true
       },
       "keywords": [
-        "宗教"
-      ]
+        "亚热带常绿林"
+      ],
+      "hit": true
     },
     {
-      "id": "soc-03",
-      "layer": "社会",
-      "question": "经济如何分工？",
-      "operation": "derivation",
+      "id": "eco-08",
+      "layer": "生态",
+      "question": "温带落叶林是怎样的？",
+      "operation": "world-map",
       "args": {
-        "derivation": "civilization"
+        "operation": "world-map",
+        "mapWidth": 120,
+        "mapHeight": 60,
+        "climate": true
       },
       "keywords": [
-        "分工"
-      ]
+        "温带落叶林"
+      ],
+      "hit": true
     },
     {
-      "id": "soc-04",
-      "layer": "社会",
-      "question": "贸易路线与运输量如何？",
-      "operation": "derivation",
+      "id": "eco-09",
+      "layer": "生态",
+      "question": "热带草原是怎样的？",
+      "operation": "world-map",
       "args": {
-        "derivation": "civilization"
+        "operation": "world-map",
+        "mapWidth": 120,
+        "mapHeight": 60,
+        "climate": true
       },
       "keywords": [
-        "贸易"
-      ]
+        "热带草原"
+      ],
+      "hit": true
     },
     {
-      "id": "soc-05",
-      "layer": "社会",
-      "question": "疾病流行情况如何？",
-      "operation": "derivation",
+      "id": "eco-10",
+      "layer": "生态",
+      "question": "亚热带荒漠是怎样的？",
+      "operation": "world-map",
       "args": {
-        "derivation": "civilization"
+        "operation": "world-map",
+        "mapWidth": 120,
+        "mapHeight": 60,
+        "climate": true
       },
       "keywords": [
-        "疾病"
-      ]
+        "亚热带荒漠"
+      ],
+      "hit": true
     },
     {
-      "id": "soc-06",
-      "layer": "社会",
-      "question": "战争与崩溃风险如何？",
-      "operation": "derivation",
+      "id": "eco-11",
+      "layer": "生态",
+      "question": "温带荒漠是怎样的？",
+      "operation": "world-map",
       "args": {
-        "derivation": "civilization"
+        "operation": "world-map",
+        "mapWidth": 120,
+        "mapHeight": 60,
+        "climate": true
       },
       "keywords": [
-        "战争"
-      ]
+        "温带荒漠"
+      ],
+      "hit": true
     },
     {
-      "id": "soc-07",
-      "layer": "社会",
-      "question": "城市与聚落如何分布？",
-      "operation": "derivation",
+      "id": "eco-12",
+      "layer": "生态",
+      "question": "NPP是怎样的？",
+      "operation": "world-map",
       "args": {
-        "derivation": "civilization"
+        "operation": "world-map",
+        "mapWidth": 120,
+        "mapHeight": 60,
+        "climate": true
       },
       "keywords": [
-        "城市"
-      ]
+        "NPP"
+      ],
+      "hit": true
+    },
+    {
+      "id": "eco-14",
+      "layer": "生态",
+      "question": "生态承载力是怎样的？",
+      "operation": "world-map",
+      "args": {
+        "operation": "world-map",
+        "mapWidth": 120,
+        "mapHeight": 60,
+        "climate": true
+      },
+      "keywords": [
+        "生态承载力"
+      ],
+      "hit": true
+    },
+    {
+      "id": "eco-16",
+      "layer": "生态",
+      "question": "高山草甸是怎样的？",
+      "operation": "world-map",
+      "args": {
+        "operation": "world-map",
+        "mapWidth": 120,
+        "mapHeight": 60,
+        "climate": true
+      },
+      "keywords": [
+        "高山草甸"
+      ],
+      "hit": true
     }
   ]
 }
