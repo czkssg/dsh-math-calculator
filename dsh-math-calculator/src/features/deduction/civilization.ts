@@ -344,6 +344,65 @@ export function carryingCapacity(world: Record<string, unknown>): { value: numbe
 }
 
 /**
+ * 社会层·可算约束版（P5）。
+ *
+ * ## 只给约束边界，不模拟社会演化
+ *
+ * 社会层没有物理第一性原理，本函数**只输出可由粮食产量与运输速度算出的可行性边界**：
+ * 最大城市人口、非农人口比例、贸易半径。**不输出**语言、宗教、战争等演化预测——
+ * 那些没有物理约束可依，做了也只是随机数配故事，会误导使用者当成「推演结果」。
+ *
+ * 三个量都由可算参数推出，不写故事：
+ * - 非农人口比例：由农业剩余决定。一农养 farmerSupport 人，剩余比例 = 1 − 1/farmerSupport（默认 1.2 → 约 17%，与前工业社会的 10–20% 吻合）。
+ * - 最大城市人口：承载力 × 非农人口比例（非农人口理论上可集中于城市，粮食靠运输调入）。
+ * - 贸易半径：运输速度 × 可运输天数（默认 30 km/h × 7 天）。超出该半径，粮食调运成本使其难以维持大规模城市。
+ *
+ * 可调参数：transportSpeedKmh（运输速度）、farmerSupport（一农养几人）、tradeTravelDays（可运输天数）。
+ *
+ * @param world - 世界参数
+ * @param eco - carryingCapacity 的承载力结果
+ * @returns 社会层可算约束（3 条 category:society 极限）
+ */
+export function societyLimits(world: Record<string, unknown>, eco: { value: number }): CivilLimit[] {
+  const out: CivilLimit[] = []
+  /** 一农能养活的人数（含自己）；1.2 = 刚过自给，剩余约 17%。 */
+  const farmerSupport = Math.max(1.01, num(world, "farmerSupport", 1.2))
+  /** 非农人口比例 = 农业剩余能养出的非农人口占比。 */
+  const nonFarmRatio = Math.min(0.9, Math.max(0, 1 - 1 / farmerSupport))
+  const capacity = Math.max(0, eco.value)
+  out.push({
+    category: 'society',
+    name: '非农人口比例',
+    value: nonFarmRatio,
+    unit: '无量纲（比例）',
+    basis: "农业剩余决定：一农养 " + farmerSupport.toFixed(2) + " 人，非农比例 = 1 − 1/farmerSupport ≈ " + (nonFarmRatio * 100).toFixed(1) + "%（前工业社会约 10–20%）；这是可算约束，不是社会演化预测",
+    sensitiveTo: ['农业效率', '人均粮食'],
+    breakthrough: "提高农业效率（品种、灌溉、化肥）可上调 farmerSupport，从而扩大非农比例",
+  })
+  out.push({
+    category: 'society',
+    name: '最大城市人口',
+    value: capacity * nonFarmRatio,
+    unit: '人',
+    basis: "粮食承载力 " + capacity.toExponential(2) + " 人 × 非农比例 " + (nonFarmRatio * 100).toFixed(1) + "%：非农人口理论上可集中于城市，粮食靠运输调入；这是上限，实际受运输与治安约束",
+    sensitiveTo: ['恒星光度', '轨道距离', '农业效率', '运输速度'],
+    breakthrough: "提高承载力或非农比例可扩大城市规模上限",
+  })
+  const speed = Math.max(1, num(world, "transportSpeedKmh", 30))
+  const days = Math.max(1, num(world, "tradeTravelDays", 7))
+  const radiusKm = speed * days * 24
+  out.push({
+    category: 'society',
+    name: '贸易半径',
+    value: radiusKm,
+    unit: 'km',
+    basis: "运输速度 " + speed + " km/h × 可运输 " + days + " 天 = " + radiusKm.toFixed(0) + " km；超出该半径粮食调运成本使其难以维持大规模城市（可算约束，不预测贸易路线）",
+    sensitiveTo: ['运输速度', '运输技术'],
+    breakthrough: "提升运输速度（轮式、航运、铁路、空运）或延长可运输天数可扩大贸易半径",
+  })
+  return out
+}
+/**
  * 跑完整文明推演。
  *
  * @param world - 世界参数
@@ -363,6 +422,8 @@ export function runCivilization(world: Record<string, unknown>): CivilizationRes
     sensitiveTo: ['恒星光度', '轨道距离', '肉食比例', '农业效率'],
     breakthrough: eco.verdict === 'ample' ? '承载力充足，人口瓶颈不在食物' : '承载力紧张，需提高农业效率或降低人口',
   })
+  /** 社会层可算约束（粮食→城市规模→贸易半径），只给边界、不模拟演化。 */
+  limits.push(...societyLimits(world, eco))
   const locked = tech.filter((item) => item.status === 'locked').length
   const open = tech.filter((item) => item.status === 'open').length
   const conditional = tech.filter((item) => item.status === 'conditional').length

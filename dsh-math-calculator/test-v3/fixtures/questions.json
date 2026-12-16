@@ -3,18 +3,19 @@
     "title": "完整世界必答问题清单（P3，按实际能力甄别收敛）",
     "source": "docs/完整世界推演_能力盘点与方案_2026-12-13.md §三 维度 A（22 问→100 问）",
     "note": "按插件实际能力盘点甄别：删除对着不存在能力的空问（社会层全部、生态层物种/食物链/营养级/生物群落细分）与跨层同关键词同操作的重复问；保留有判别力的真实问。数量由实际覆盖自然决定，不硬凑整数。判据不变：答案关键词真的出现在输出文本里才算答出。",
-    "total": 66,
+    "total": 69,
     "layers": {
       "行星物理": 20,
       "地质地图": 15,
       "气候": 12,
       "历史": 8,
-      "生态": 11
+      "生态": 11,
+      "社会": 3
     },
     "coverage": {
       "measuredAt": "2026-12-16",
-      "total": 66,
-      "hit": 66,
+      "total": 69,
+      "hit": 69,
       "missed": [],
       "byLayer": {
         "行星物理": {
@@ -36,6 +37,10 @@
         "生态": {
           "total": 11,
           "hit": 11
+        },
+        "社会": {
+          "total": 3,
+          "hit": 3
         }
       },
       "note": "由 test-v3/r211-questions-coverage.mjs 实测复现。66 问全部命中（关键词真实出现在输出文本），无虚报。社会层与生态层物种/食物链/营养级为真实能力缺口，已在 meta.gaps 如实标注，不列入本清单。"
@@ -1012,6 +1017,45 @@
       },
       "keywords": [
         "高山草甸"
+      ],
+      "hit": true
+    },
+    {
+      "id": "soc-01",
+      "layer": "社会",
+      "question": "最大城市规模是多少？",
+      "operation": "derivation",
+      "args": {
+        "derivation": "civilization"
+      },
+      "keywords": [
+        "最大城市人口"
+      ],
+      "hit": true
+    },
+    {
+      "id": "soc-02",
+      "layer": "社会",
+      "question": "非农人口比例是多少？",
+      "operation": "derivation",
+      "args": {
+        "derivation": "civilization"
+      },
+      "keywords": [
+        "非农人口比例"
+      ],
+      "hit": true
+    },
+    {
+      "id": "soc-03",
+      "layer": "社会",
+      "question": "贸易半径是多少？",
+      "operation": "derivation",
+      "args": {
+        "derivation": "civilization"
+      },
+      "keywords": [
+        "贸易半径"
       ],
       "hit": true
     }
