@@ -1,7 +1,13 @@
 process.env.DSH_MATH_CALC_LOG = 'off'
-import { readFileSync, writeFileSync } from 'node:fs'
+import { readFileSync, writeFileSync, existsSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
 const ROOT = 'D:/0cengxu/5/dsh-math-calculator'
+const OUT_PATH = ROOT + '/src/data/formula-web.json'
+/** --check：只重建不写盘，与磁盘现文件比对，守护公式网与真源不漂移。 */
+const CHECK = process.argv.includes('--check')
+/** check 时用磁盘的 builtAt 对齐，避免「今天 vs 重建日」误报；重建时用今天。 */
+const DISK_META = CHECK && existsSync(OUT_PATH) ? JSON.parse(readFileSync(OUT_PATH, 'utf8')).meta : null
+const BUILT_AT = CHECK ? (DISK_META && DISK_META.builtAt ? DISK_META.builtAt : '') : new Date().toISOString().slice(0, 10)
 const formulas = JSON.parse(readFileSync(ROOT + '/src/data/formulas.json', 'utf8'))
 const constants = JSON.parse(readFileSync(ROOT + '/src/data/constants-graph.json', 'utf8'))
 const systems = JSON.parse(readFileSync(ROOT + '/src/data/systems.json', 'utf8'))
@@ -192,7 +198,7 @@ const withIn = new Set(formulaEdges.map((e) => e[1]))
 const withOut = new Set(formulaEdges.map((e) => e[0]))
 const web = {
   meta: {
-    builtAt: '2026-11-19', formulas: mains.length, constants: constants.length, aliasCount: aliasMap.size,
+    builtAt: BUILT_AT, formulas: formulas.length, mainFormulas: mains.length, constants: constants.length, aliasCount: aliasMap.size,
     constantEdges: constEdges.length, formulaEdges: formulaEdges.length, groups: GROUPS.length,
     chainCount: chains.length, chainEdges: chainEdges.length, crossCandidates: crossCandidates.length,
     semanticCandidates: crossCandidates.filter((item) => item[6] === true).length,
@@ -216,8 +222,29 @@ const web = {
   /** 跨链自动候选：[链 id, 步号, 公式, 参数, 组, [[其他链, 步号, 公式], …]]。 */
   crossCandidates,
 }
-writeFileSync(ROOT + '/src/data/formula-web.json', JSON.stringify(web))
-const bytes = JSON.stringify(web).length
-console.log('formulaEdges', formulaEdges.length, '| constantEdges', constEdges.length, '| chainEdges', chainEdges.length, '| crossCandidates', crossCandidates.length, '| cycleEdges', cycleEdges)
-console.log('无入边', web.meta.sources, '| 无出边', web.meta.sinks, '| 文件字节', bytes)
-console.log('样例环:', sampleCycles.slice(0, 3).map((c) => c.join('→')).join(' | '))
+if (CHECK) {
+  if (!existsSync(OUT_PATH)) {
+    console.error('✗ --check 失败：formula-web.json 不存在')
+    process.exit(1)
+  }
+  const rebuilt = JSON.stringify(web)
+  const disk = readFileSync(OUT_PATH, 'utf8')
+  if (rebuilt === disk) {
+    console.log('✓ formula-web.json 与真源一致（formulas ' + web.meta.formulas + ' / 主公式 ' + web.meta.mainFormulas + ' | chains ' + web.meta.chainCount + '）')
+    process.exit(0)
+  }
+  const dm = JSON.parse(disk).meta
+  const diffs = []
+  for (const k of ['formulas', 'mainFormulas', 'aliasCount', 'chainCount', 'constantEdges', 'formulaEdges', 'chainEdges', 'crossCandidates', 'cycleEdges', 'sources', 'sinks', 'isolatedNoIn']) {
+    if (dm[k] !== web.meta[k]) diffs.push(k + ' ' + dm[k] + '→' + web.meta[k])
+  }
+  console.error('✗ --check 失败：formula-web.json 与真源不一致')
+  console.error('  ' + (diffs.length ? diffs.join('; ') : '内容字段一致但序列化不同（检查格式）'))
+  process.exit(1)
+} else {
+  writeFileSync(OUT_PATH, JSON.stringify(web))
+  const bytes = JSON.stringify(web).length
+  console.log('formulaEdges', formulaEdges.length, '| constantEdges', constEdges.length, '| chainEdges', chainEdges.length, '| crossCandidates', crossCandidates.length, '| cycleEdges', cycleEdges)
+  console.log('无入边', web.meta.sources, '| 无出边', web.meta.sinks, '| 文件字节', bytes)
+  console.log('样例环:', sampleCycles.slice(0, 3).map((c) => c.join('→')).join(' | '))
+}

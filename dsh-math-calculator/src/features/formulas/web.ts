@@ -31,6 +31,7 @@ export interface FormulaWeb {
   meta?: {
     builtAt?: string
     formulas?: number
+    mainFormulas?: number
     constants?: number
     constantEdges?: number
     formulaEdges?: number
@@ -171,7 +172,7 @@ export function runFormulaWeb(web: FormulaWeb, formulas: WebFormula[], query: We
     const lines = [
       '═══ 公式网（物理常数 → 公式 → 公式）═══',
       '',
-      '  节点：常数 ' + web.constants.length + ' · 公式 ' + (web.meta?.formulas ?? formulas.length) + ' · 物理量组 ' + groups.size,
+      '  节点：常数 ' + web.constants.length + ' · 公式 ' + (web.meta?.mainFormulas ?? formulas.length) + '（含 ' + (web.meta?.aliasCount ?? 0) + ' 个别名，库共 ' + (web.meta?.formulas ?? formulas.length) + ' 条） · 物理量组 ' + groups.size,
       '  边：常数边 ' + constantEdges.length + ' · 公式边 ' + formulaEdges.length + ' · 链边 ' + (web.meta?.chainEdges ?? 0) + '（' + (web.meta?.chainCount ?? 0) + ' 条链）',
       '  跨链接点：声明步 ' + (web.meta?.chainEdges ?? 0) + ' 条边、自动候选 ' + (web.meta?.crossCandidates ?? 0) + ' 条（语义 ' + (web.meta?.semanticCandidates ?? 0) + ' 条）',
       '  从常数可达的公式：' + seen.size,
@@ -188,6 +189,7 @@ export function runFormulaWeb(web: FormulaWeb, formulas: WebFormula[], query: We
       value: {
         constants: web.constants.length,
         formulas: web.meta?.formulas ?? formulas.length,
+        mainFormulas: web.meta?.mainFormulas ?? formulas.length,
         aliasCount: web.meta?.aliasCount ?? 0,
         groups: groups.size,
         constantEdges: constantEdges.length,

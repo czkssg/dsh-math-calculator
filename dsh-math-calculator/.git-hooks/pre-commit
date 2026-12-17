@@ -53,6 +53,14 @@ npm run --silent gen:skill-ref >/dev/null 2>&1 || {
   echo "✗ gen:skill-ref 失败——提交已阻止。"
   exit 1
 }
+echo "[pre-commit] 计数一致性（operation / help / formulas / chains 与派生快照）..."
+node scripts/sync-counts.mjs --check || {
+  echo ""
+  echo "✗ 计数一致性检查失败——提交已阻止。"
+  echo "  提示：同步文档/索引/formula-web.json 后重试（node scripts/sync-counts.mjs）。"
+  exit 1
+}
+
 if ! git diff --quiet -- skills/world-deduction/reference; then
   echo ""
   echo "✗ 技能索引已过期：reference/*.md 与当前 operation / 公式 / help 不一致。"
@@ -60,4 +68,4 @@ if ! git diff --quiet -- skills/world-deduction/reference; then
   exit 1
 fi
 
-echo "[pre-commit] ✓ 四项通过（typecheck / doccheck / preflight / 技能索引；全量测试请手动跑 npm run test:report）"
+echo "[pre-commit] ✓ 五项通过（typecheck / doccheck / preflight / 技能索引 / 计数一致性；全量测试请手动跑 npm run test:report）"
