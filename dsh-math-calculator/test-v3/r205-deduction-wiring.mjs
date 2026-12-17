@@ -11,7 +11,7 @@
  *  A2 历法：太阳日口径（恒星日 → 太阳日）、朔望月与恒星月两行都对、两路入口同值
  *  A3 astrotech 六条精度链（含 pendulum 的 precision 真正接线）
  *  A4 多行星系统：希尔球 / 稳定性判定正反两向
- *  G2 schema 可见性：14 个 action 与关键字段名都能被 AI 看到
+ *  G2 可见性：action 与关键字段名在 schema 顶层键或 help args 文档里能被 AI 看到
  */
 import { pathToFileURL } from 'node:url'
 import { join } from 'node:path'
@@ -139,13 +139,19 @@ const moon = await run({ operation: 'astro', astro: { action: 'system', system: 
 check('A4 越界卫星报警', moon.value.warnings.length === 1 && String(moon.value.warnings[0]).includes('希尔球'), JSON.stringify(moon.value.warnings))
 check('A4 正常卫星不报警', moon.value.planets[0].moons[1].outsideHill === false, JSON.stringify(moon.value.planets[0].moons))
 
-// ---------- G2 schema 可见性 ----------
+// ---------- G2 参数可见性（schema 常驻键 + help args 按需文档） ----------
+// FR-1 描述瘦身后，astro 子字段的说明迁到 help args 节；schema 仍需保留 astro 顶层键。
+const schemaProps = (mathExecuteTool.parameters && mathExecuteTool.parameters.properties) || {}
+const helpArgs = await run({ operation: 'help', helpTopic: 'args' })
+const helpArgsText = helpArgs && helpArgs.ok === true && typeof helpArgs.result === 'string' ? helpArgs.result : ''
 const schemaText = JSON.stringify(mathExecuteTool.parameters || {})
+const docText = schemaText + '\n' + helpArgsText
+check('G2 schema 暴露 astro 顶层参数', !!schemaProps.astro && !!schemaProps.world)
 for (const action of ['rise-set', 'orbit', 'binary', 'system', 'world-calendar', 'calendar-convert', 'gravity', 'relativity', 'tech']) {
-  check('G2 schema 含 action ' + action, schemaText.includes(action))
+  check('G2 可见性含 action ' + action, docText.includes(action))
 }
 for (const field of ['massKg', 'radiusM', 'device', 'precision', 'starMass', 'moonPeriodDays', 'moonSemiMajorAu']) {
-  check('G2 schema 含字段 ' + field, schemaText.includes(field))
+  check('G2 可见性含字段 ' + field, docText.includes(field))
 }
 
 console.log(results.join('\n'))

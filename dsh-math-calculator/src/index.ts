@@ -10,7 +10,7 @@
 import { createHash } from "node:crypto"
 import { mathExecuteTool, bindLegacy, setToolContext } from "./tool.js"
 import { createMathEngineService, MATH_ENGINE_SERVICE } from "./service.js"
-import { buildSystemPromptSection } from "./awareness.js"
+import { buildSystemPromptSection, setPromptMode } from "./awareness.js"
 import {
   buildReminderMessage,
   DEFAULT_DETECTOR_CONFIG,
@@ -25,6 +25,17 @@ import { runLogEnabled, writeDiagLog } from "./core/run-log.js"
 
 const PLUGIN_NAME = "dsh-math-calculator"
 const TOOL_NAME = "math_execute"
+
+/**
+ * NFR-4：chat 特化开关，默认开。
+ *
+ * 设 DSH_MATH_CALC_CHAT_SPECIALIZATION=0 可整体回退：chat 预设下不再静音
+ * detector 提醒（即回到非特化行为）。默认开启，符合「可回退开关默认开」。
+ */
+const chatSpecialization = process.env["DSH_MATH_CALC_CHAT_SPECIALIZATION"] !== "0"
+/** FR-2：DSH_MATH_CALC_PROMPT_MODE 是否被显式设过（显式设置优先于 chat 预设默认静音）。 */
+let promptModeExplicit = false
+
 let ctxRef: any = null
 let detectorConfig: Partial<DetectorConfig> = {}
 
@@ -193,6 +204,28 @@ function optionalService(ctx: any, name: string): any {
 }
 
 /**
+ * 读取当前 Agent 实际挂载的预设 id（FR-3 判定「现在是不是 chat」用）。
+ *
+ * 口径：取**当前 Agent 上下文**经 agentPresets 注册表的 composedPreset，
+ * 而非会话记录的 presetForSession——前者是「当前挂载」，后者是「历史记录」。
+ * FR-3 要判断的是「这一轮实际跑在哪个预设下」，所以用 composedPreset。
+ *
+ * @param agent - pre-step 载荷里的 agent（含 ctx）
+ * @returns 预设 id（如 "chat"），取不到返回 null
+ */
+function currentPresetId(agent: any): string | null {
+  try {
+    const agentCtx = agent?.ctx ?? agent
+    const presets = optionalService(agentCtx, "agentPresets")
+    if (!presets || typeof presets.composedPreset !== "function") return null
+    const id = presets.composedPreset(agentCtx)
+    return typeof id === "string" ? id : null
+  } catch {
+    return null
+  }
+}
+
+/**
  * 插件入口：注册工具 → 系统提示注入 → agent 提醒钩子。
  * 每一步独立 try/catch：任何一步失败都不能让插件判为未激活（否则工具注册不上）。
  *
@@ -204,6 +237,21 @@ export function apply(ctx: any): void {
   }
   ctxRef = ctx
   setToolContext(ctx)
+
+  // ── FR-2：教学提示档位按环境变量初始化（off/brief/full，缺省 brief）──
+  // awareness.ts 已实现三档与 setPromptMode/getPromptMode，这里补上运行期入口：
+  // DSH_MATH_CALC_PROMPT_MODE=off 可整体关掉教学提示，=full 拉满教学密度，
+  // 缺省走 brief（既有默认）。非法值不切换，保持缺省，避免误伤。
+  try {
+    const raw = process.env["DSH_MATH_CALC_PROMPT_MODE"]
+    if (raw === "off" || raw === "brief" || raw === "full") {
+      setPromptMode(raw)
+      promptModeExplicit = true
+      injectionLog("info", "prompt-mode-init", { mode: raw })
+    }
+  } catch (error) {
+    injectionLog("warn", "prompt-mode-init-failed", error)
+  }
 
   ctx.tools.register(mathExecuteTool)
 
@@ -302,6 +350,17 @@ export function apply(ctx: any): void {
               return decision
             }
 
+            // FR-3：chat 预设下 detector 主动提醒整体静音。
+            // 口径取「当前挂载」的 composedPreset；NFR-4 开关可整体回退，
+            // 取不到预设时不静音（保守：不误伤未挂预设的非 chat 会话）。
+            if (chatSpecialization) {
+              const preset = currentPresetId(payload?.agent)
+              if (preset === "chat") {
+                injectionLog("info", "skipped-chat-preset", { preset })
+                return decision
+              }
+            }
+
             const detection = shouldPromptNow(sessionKey, text, step, toolUsedInSession, detectorConfig)
             if (!detection.shouldPrompt) return decision
             if (aborted(payload)) {
@@ -361,7 +420,17 @@ export function apply(ctx: any): void {
       systemPrompt.section({
         name: "math-calculator",
         order: 180,
-        text: () => buildSystemPromptSection(),
+        // FR-2：chat 预设下教学提示默认不常驻（返回空串，教学内容改走 help 按需查）；
+        // 显式设置 DSH_MATH_CALC_PROMPT_MODE（brief/full/off）优先；取不到预设时按既有默认。
+        // 宿主以 context.agent / context.scope 传入当前 Agent（assembleContextFor）。
+        text: (context?: any) => {
+          try {
+            if (!promptModeExplicit && chatSpecialization && currentPresetId(context?.agent ?? context?.scope) === "chat") return ""
+          } catch {
+            /* 取不到预设按默认档 */
+          }
+          return buildSystemPromptSection()
+        },
       })
     } catch {
       /* 注入失败不影响工具 */
